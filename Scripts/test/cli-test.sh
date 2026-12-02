@@ -488,7 +488,32 @@ check "approvals counts both verdicts"      'echo "$OUT" | grep -q "1 allowed" &
 check "approvals reports the waiting"       'echo "$OUT" | grep -q "waited"'
 check "approvals --json carries the rows"   '"$CLI" approvals --json | grep -q "\"answered\": 2"'
 
-check "forget empties the ledger"           '"$CLI" forget | grep -q "Forgot 2 decisions" && [ ! -f "$LEDGER" ]'
+# The chain (docs/protocol.md, "The chain"): each row is linked to the one before
+# it; the CLI has no key, so its rows are linked and unsealed, and verify says so.
+check "the first row starts the chain"      'head -1 "$LEDGER" | grep -q "\"prev\":\"\""'
+check "the next row links to it"            '[ "$(sed -n 2p "$LEDGER" | sed "s/.*\"prev\":\"\([0-9a-f]*\)\".*/\1/")" = "$(head -1 "$LEDGER" | tr -d "\n" | shasum -a 256 | cut -c1-64)" ]'
+check "the CLI seals nothing"               '! grep -q "\"mac\"" "$LEDGER"'
+# Captured, not piped: verify exits non-zero on purpose, and pipefail is on.
+OUT="$("$CLI" ledger verify)"; RC=$?
+check "unsealed rows verify as partial (2)" '[ "$RC" = "2" ]'
+check "verify says why"                     'echo "$OUT" | grep -q "linked but not sealed"'
+OUT="$("$CLI" ledger verify --json)"
+check "verify --json names the head"        'echo "$OUT" | grep -q "\"headLine\": 2"'
+check "doctor reports the record"           '"$CLI" doctor --json | grep -q "\"ledger.chain\""'
+check "the export names the head"           '"$CLI" approvals --export --format jsonl | head -1 | grep -q "\"chain\":{\"head\""'
+check "and copies rows without the chain"   '! "$CLI" approvals --export --format jsonl | sed 1d | grep -q "\"prev\""'
+cp "$LEDGER" "$TESTROOT/ledger-copy"
+sed -i.bak "1s/\"decision\":\"allow\"/\"decision\":\"deny\"/" "$LEDGER"
+OUT="$("$CLI" ledger verify)"; RC=$?
+check "an edited row breaks the chain (1)"  '[ "$RC" = "1" ]'
+check "and verify names the line after it" 'echo "$OUT" | grep -q "Broken at line 2"'
+cp "$TESTROOT/ledger-copy" "$LEDGER"; rm -f "$LEDGER.bak"
+
+check "forget empties the ledger"           '"$CLI" forget | grep -q "Forgot 2 decisions" && [ -z "$("$CLI" approvals --export --format jsonl | sed 1d)" ]'
+# …and leaves one line that says so, linked to nothing and keeping no decision.
+check "forget leaves only its checkpoint"   '[ "$(wc -l < "$LEDGER" | tr -d " ")" = "1" ] && grep -q "\"reason\":\"forget\"" "$LEDGER" && grep -q "\"dropped\":2" "$LEDGER"'
+OUT="$("$CLI" ledger verify)"
+check "verify reports the emptying"        'echo "$OUT" | grep -q "emptied by agentbar forget"'
 
 # --- the journal lock (#28): the app prunes by read, write a copy, rename. A CLI
 # append landing between the read and the rename went into the file being replaced

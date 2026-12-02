@@ -40,8 +40,10 @@ guarantees worth knowing when auditing:
   `claude setup-token` instead. That token *is* stored — in AgentBar's own Keychain
   item (`AgentBar-claude-quota`), never in a file, never logged, used for nothing but
   that one request, and removed by the same button. Besides it, the app stores one
-  other secret — an ntfy access token, only if one is typed into Settings ▸ Phone —
-  and nothing is stored unless somebody pastes it in.
+  other secret somebody hands it — an ntfy access token, only if one is typed into
+  Settings ▸ Phone — and one it makes itself: the decision record's seal key
+  (`AgentBar-ledger-seal`, see "The sealed decision record" below), 32 random bytes
+  that never leave the Keychain and are sent nowhere.
   The third way in is **Settings ▸ Usage ▸ Sign in to Claude…**, which opens
   claude.ai's login page in a WebKit window and leaves the session cookie in
   AgentBar's own cookie store. Two GETs to `claude.ai/api/organizations` and
@@ -181,6 +183,61 @@ witness and nothing more:
   backed up and shown as a diff first, like every other settings write.
 
 Reports that break any of these guarantees are exactly what we want to hear about.
+
+## The sealed decision record
+
+Since 1.67.0 `~/.agentbar/decisions.jsonl` is hash-chained and sealed
+(`Sources/AgentBar/LedgerSeal.swift`, `LedgerVerify.swift`; the format is in
+[docs/protocol.md](docs/protocol.md#the-chain-1670-and-later)). Each row carries the
+SHA-256 of the line before it, and each row the app writes carries an HMAC-SHA256
+under a 32-byte key the app made once and keeps in **its own** Keychain item
+(service `AgentBar-ledger-seal`, read by exact account name, never a search of
+another app's record — the same posture as `AgentBar-claude-quota`). The hash of the
+last line it sealed is kept in the Keychain too.
+
+**What a verified record proves.** That since each sealed row was written, nothing
+that lacks the key has changed it, removed it, inserted a row before it, moved it,
+or cut the file short behind it; and that the rows the CLI wrote without the key
+have not changed since a sealed row followed them. A break is reported with the
+first line it shows up on, and a prune never launders one: the prune's checkpoint
+records that the record it pruned was broken, sealed, and every later check repeats
+it.
+
+**What it does not prove, plainly:**
+
+- **Code running as AgentBar itself.** The key is readable by the app, so anything
+  that runs inside it, or replaces it with a build that keeps the Keychain's trust,
+  can write rows that verify. The seal guards the file against other processes
+  running as you, not the app against itself.
+- **Someone who deletes the Keychain items too.** Without the head, cutting the tail
+  off leaves a shorter record that still links; without the key, the old seals cannot
+  be checked and the app makes a new key. Both show up — "sealed under a key this
+  Mac no longer has", or a new key's checkpoint — but as unproven, not as an edit.
+  Anyone who can delete your Keychain items can do a great deal more.
+- **That a row is true.** A seal says the row is what AgentBar wrote, not that the
+  decision was wise, and only what reached `answers.d` is ever written (keystroke
+  approvals still write nothing).
+- **The record's continued existence.** `agentbar forget` empties it, and so can
+  anyone who can write the file: what is left is a checkpoint saying it was emptied,
+  when and of how many rows, which every later verification reports. Deleting the file
+  outright is reported as broken while the head says rows were sealed.
+- **Rows nobody could seal.** The Linux CLI has no key, so its rows are linked but
+  unsealed, and a verification says exactly that (`partial`, exit 2) rather than
+  passing or failing them. On macOS, `agentbar ledger verify` checks the links itself
+  and takes the seals' verdict from the app's `decisions.verified.json` — a claim the
+  app wrote, only used while the line it names is still in the file byte for byte,
+  and labelled as the app's in the output.
+
+**It never touches the approval path.** The key is loaded once at launch, off the
+main thread. A row written before it is loaded, or while the Keychain refuses (a
+locked keychain, an item this build may not read), goes in linked and unsealed, and
+Diagnostics says rows are going in unsealed. No Keychain call is made between a
+decision and its row, the head is saved on a queue of its own after the row is on
+disk, every Keychain call is made with interaction forbidden (never a dialog), and
+an existing key that cannot be read is never replaced. Whether a row is written, and
+what it says, is decided before the chain is consulted; a chain that cannot be
+computed costs the seal, never the row, the answer or the rule's audit row
+(contract clause F22 is unchanged).
 
 ## Verifying a download
 

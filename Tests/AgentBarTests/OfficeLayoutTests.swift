@@ -4,8 +4,12 @@ import Testing
 
 private func session(_ id: String, agent: String = "claude", state: String = "tool",
                      label: String = "Editing", extra: [String: Any] = [:]) throws -> Session {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(id).json")
-    defer { try? FileManager.default.removeItem(at: url) }
+    // A folder of its own: tests run in parallel and share ids like "a" and "s0", so a
+    // shared temp dir let one test delete the file another was about to read.
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("office-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("\(id).json")
+    defer { try? FileManager.default.removeItem(at: dir) }
     var o: [String: Any] = ["agent": agent, "state": state, "label": label, "started": true, "ts": 1_000,
                             "project": "proj-\(id)", "cwd": NSTemporaryDirectory(), "pid": 4242,
                             "sessionId": id, "term_program": "iTerm.app"]

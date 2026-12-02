@@ -111,6 +111,18 @@ enum ReceiptRenderer {
             }
         }
 
+        // The record those decisions came from, and whether it still says what it
+        // said: the chain head as of the period's end, quoted so anybody holding
+        // the file can check the two match (`LedgerVerify`).
+        if let l = w.ledger, l.status != .empty {
+            out.append(.rule)
+            out.append(.pair("RECORD", l.status == .intact ? "INTACT" : l.status == .partial ? "PARTIAL" : "BROKEN"))
+            out.append(.item("chain head", l.head))
+            if l.rows > 0 { out.append(.item("sealed", "\(S.grouped(l.sealed)) of \(S.grouped(l.rows))")) }
+            if let b = l.brokenAt { out.append(.note(b > 0 ? "broken at line \(b)" : "cut short or replaced")) }
+            out.append(.note("check: agentbar ledger verify"))
+        }
+
         out.append(.total("TOTAL DECISIONS", S.grouped(decided + stopped)))
         out.append(.clawd)
         out.append(.center("THANK YOU FOR WATCHING"))

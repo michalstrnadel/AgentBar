@@ -157,9 +157,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HookInstaller.installIfNeeded()
         // Off the main queue: it reads and may rewrite a file that has had a month
         // to grow, and nothing on screen is waiting for it.
+        // The ledger's seal key is loaded here, before the prune that re-seals what
+        // it keeps, and never on the approval path (`LedgerSeal`). The check after
+        // it leaves its verdict for `agentbar ledger verify`, which has no key.
         DispatchQueue.global(qos: .utility).async {
+            LedgerSeal.shared.warm()
             HistoryStore.prune()
             DecisionLedger.prune()
+            LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
         }
         // And again every six hours: a menu bar app runs for weeks, and the Claude
         // Code mod writes a ledger row per tool call, so the ceilings only held
@@ -168,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.global(qos: .utility).async {
                 HistoryStore.prune()
                 DecisionLedger.prune()
+                LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
             }
         }
         antigravityWatcher.start()

@@ -1,0 +1,237 @@
+{
+  "about": "decisions.jsonl chains and the verdict each must get, with the key (the app) and without it (the CLI, or the app with no Keychain). Lines are written one per line, each followed by a newline. `line` is the first bad line. Read by SharedFixtureTests.swift and Scripts/test/shared-fixtures.test.js.",
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "cases": [
+    {
+      "name": "sealed chain",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"deny\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\",\"mac\":\"b9fc23b3c309a8ff4391ad3178147f5c77e24243e60cad66a08f15fc6aa7494a\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"9b597b54ef0eb8d23fe460125688736d5a85ca0fc0576602fc5e66adac3c4e78\",\"mac\":\"b13d6d4d313585b4fe0a08a23ccd2c75939d80655e0f5cd4d85c1cebaff09bc0\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "intact"
+      }
+    },
+    {
+      "name": "rows the CLI wrote",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"allow\",\"waited\":3,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"11750dd11846f3f4537326fa6ac122b12917f5de49940ffb2980973af8e12379\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      }
+    },
+    {
+      "name": "the CLI's rows covered by the app's seal",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"allow\",\"waited\":3,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"11750dd11846f3f4537326fa6ac122b12917f5de49940ffb2980973af8e12379\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"c21f0d98af4646b9bb385a764aa043b7e0391ac885b9788615985bc391a14b9f\",\"mac\":\"bb18a50c5562998bf4eb3a924b35a2c0d586e70176f9726f8e9a44b37f0639d9\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "intact"
+      }
+    },
+    {
+      "name": "a sealed row edited",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\",\"mac\":\"b9fc23b3c309a8ff4391ad3178147f5c77e24243e60cad66a08f15fc6aa7494a\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"9b597b54ef0eb8d23fe460125688736d5a85ca0fc0576602fc5e66adac3c4e78\",\"mac\":\"b13d6d4d313585b4fe0a08a23ccd2c75939d80655e0f5cd4d85c1cebaff09bc0\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 3
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 2
+      }
+    },
+    {
+      "name": "an edit that relinks the next row",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\",\"mac\":\"b9fc23b3c309a8ff4391ad3178147f5c77e24243e60cad66a08f15fc6aa7494a\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"9a24d46196ee605088f18c49e953b020f139d9af09c2c2d447ed1eba1537ecb8\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 2
+      }
+    },
+    {
+      "name": "two rows swapped",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"9b597b54ef0eb8d23fe460125688736d5a85ca0fc0576602fc5e66adac3c4e78\",\"mac\":\"b13d6d4d313585b4fe0a08a23ccd2c75939d80655e0f5cd4d85c1cebaff09bc0\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"deny\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\",\"mac\":\"b9fc23b3c309a8ff4391ad3178147f5c77e24243e60cad66a08f15fc6aa7494a\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 2
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 2
+      }
+    },
+    {
+      "name": "a row removed",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"9b597b54ef0eb8d23fe460125688736d5a85ca0fc0576602fc5e66adac3c4e78\",\"mac\":\"b13d6d4d313585b4fe0a08a23ccd2c75939d80655e0f5cd4d85c1cebaff09bc0\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 2
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 2
+      }
+    },
+    {
+      "name": "rows from before the chain, then the chain",
+      "lines": [
+        "{\"v\":1,\"ts\":1789640000,\"shape\":\"bash:ls\",\"decision\":\"allow\"}",
+        "{\"v\":1,\"ts\":1789640100,\"shape\":\"bash:rm\",\"decision\":\"deny\"}",
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"start\",\"ts\":1789646400,\"by\":\"app\",\"prev\":\"c0175e277bd662880bcfad4d5bbb1cb3a75b4ad6bf31ff762eb7c3388c25e849\",\"before\":\"7a9912e8aae17efc67391afa8f138a1b929847c3e35664d7692668d8c310e2f1\",\"mac\":\"8e45ff65fdf7d4d687a8984a7c37da66f0bad20da140ad21d6090278fdefa7c5\"}",
+        "{\"v\":1,\"ts\":1789646405,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"1e75492a74a5acb3408f3a08cfe6735ef677814fea30573022ef41ff1a1f815e\",\"mac\":\"67fc8331861428b361b96282eeb86ce5e5083be88acb83d5c3383e7011aa5165\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "intact"
+      }
+    },
+    {
+      "name": "a row from before the chain edited after it began",
+      "lines": [
+        "{\"v\":1,\"ts\":1789640000,\"shape\":\"bash:ls\",\"decision\":\"deny\"}",
+        "{\"v\":1,\"ts\":1789640100,\"shape\":\"bash:rm\",\"decision\":\"deny\"}",
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"start\",\"ts\":1789646400,\"by\":\"app\",\"prev\":\"c0175e277bd662880bcfad4d5bbb1cb3a75b4ad6bf31ff762eb7c3388c25e849\",\"before\":\"7a9912e8aae17efc67391afa8f138a1b929847c3e35664d7692668d8c310e2f1\",\"mac\":\"8e45ff65fdf7d4d687a8984a7c37da66f0bad20da140ad21d6090278fdefa7c5\"}",
+        "{\"v\":1,\"ts\":1789646405,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"1e75492a74a5acb3408f3a08cfe6735ef677814fea30573022ef41ff1a1f815e\",\"mac\":\"67fc8331861428b361b96282eeb86ce5e5083be88acb83d5c3383e7011aa5165\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 3
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 3
+      }
+    },
+    {
+      "name": "rows from before the chain only",
+      "lines": [
+        "{\"v\":1,\"ts\":1789640000,\"shape\":\"bash:ls\",\"decision\":\"allow\"}",
+        "{\"v\":1,\"ts\":1789640100,\"shape\":\"bash:rm\",\"decision\":\"deny\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      }
+    },
+    {
+      "name": "emptied by forget",
+      "lines": [
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"forget\",\"ts\":1789646400,\"before\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"dropped\":12,\"replaced\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"by\":\"cli\",\"prev\":\"\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      }
+    },
+    {
+      "name": "emptied by forget, then sealed again",
+      "lines": [
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"forget\",\"ts\":1789646400,\"before\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"dropped\":12,\"replaced\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"by\":\"cli\",\"prev\":\"\"}",
+        "{\"v\":1,\"ts\":1789646409,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"32fbf40fcc811227055df34d33ff61e01f1fa099efc3a40ca1eeb4c07d67b8ac\",\"mac\":\"6cd3cedb6c76fc5249030cc372d86f113c784aba73b36704197527b51758e84f\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "intact"
+      }
+    },
+    {
+      "name": "a forget in the middle",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"forget\",\"ts\":1789646400,\"before\":\"138b366132a8d39b9e04b98fc1eb70ee2aa6883cc3cd5cdc0331430b183ab050\",\"dropped\":1,\"by\":\"cli\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 2
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 2
+      }
+    },
+    {
+      "name": "a prune of a broken record",
+      "lines": [
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"prune\",\"ts\":1789646400,\"dropped\":3,\"prior\":\"broken\",\"priorNote\":\"Broken at line 4: its seal does not match.\",\"replaced\":\"a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa\",\"by\":\"app\",\"prev\":\"\",\"before\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"mac\":\"30c0226061f2c65860e748bb14d2d4f9bd0aa522bf81c64ee6c51ce2b453c68f\"}",
+        "{\"v\":1,\"ts\":1789646403,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"f37c97ae5fdd9d304e7b1a7def6f8b6a768f673510d5d6144c0b478a90fc89a8\",\"mac\":\"62cd1717778464243bf0c856541591e1e8fd5e9b4b92fbb04e95ef1ddb85dd64\"}"
+      ],
+      "noKey": {
+        "status": "broken",
+        "line": 1
+      },
+      "withKey": {
+        "status": "broken",
+        "line": 1
+      }
+    },
+    {
+      "name": "a prune nobody sealed",
+      "lines": [
+        "{\"v\":1,\"kind\":\"checkpoint\",\"reason\":\"prune\",\"ts\":1789646400,\"dropped\":3,\"prior\":\"intact\",\"replaced\":\"a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa\",\"by\":\"app\",\"prev\":\"\",\"before\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}",
+        "{\"v\":1,\"ts\":1789646403,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"a9ca869c30304db5b00196b80ff4a9eb6ff05aaf28bd9633fc31363fc8ad509f\",\"mac\":\"0507bf1119db2796e06d0034e3e5019355f23a8a0ec57c8c115bd1182e0d5da0\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      }
+    },
+    {
+      "name": "a torn line inside the chain",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: bash:ls\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\",\"mac\":\"490fbb0a7b3bc7addfbe292b82589adf1b93221e5499a11991918923fd380dc3\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:rm\",\"display\":\"Bash: bash:rm\",\"decision\":\"deny\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"02e66e0b301cddef1ff9303382c0fc7b9df69d4344d53ffedf33c11e694ac2f7\",\"mac\":\"b9fc23b3c309a8ff4391ad3178147f5c77e24243e60cad66a08f15fc6aa7494a\"}",
+        "{\"shape\":\"bash:incomp",
+        "{\"v\":1,\"ts\":1789646403,\"agent\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:make\",\"display\":\"Bash: bash:make\",\"decision\":\"allow\",\"waited\":3,\"via\":\"app\",\"rule\":\"\",\"would\":\"\",\"prev\":\"2cfe1dae9fab1acba0914c5634e2809633ef81f13b3d5e91359d02ff66896ce8\",\"mac\":\"9f5d0ffec54f037a284f13f8fa19bf989c88af12f5ae33910e8d2898ba468f0a\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      }
+    }
+  ]
+}

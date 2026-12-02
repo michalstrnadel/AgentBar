@@ -301,7 +301,12 @@ import Testing
         handle.write(Data((future + "\n").utf8))
         try handle.close()
         DecisionLedger.prune(url: url, now: now)
-        #expect(try String(contentsOf: url, encoding: .utf8) == future + "\n")
+        // Word for word, ahead of the checkpoint that says what the prune dropped.
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(lines.first == future)
+        #expect(lines.count == 2)
+        #expect(lines.last?.contains("\"reason\":\"prune\"") == true)
+        #expect(DecisionLedger.read(url: url).isEmpty)
     }
 
     /// A hand-edited `ts` of `1e19` or NaN is read as no time: prune does `Int(ts)`

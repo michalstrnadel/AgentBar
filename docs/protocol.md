@@ -16,7 +16,8 @@ locks. All timestamps (`ts`) are Unix seconds.
   answers.d/   one JSON per user decision       (writer: frontends; reader: the hook)
   watcher.json frontend presence heartbeat      (writer: CLI watch/waybar)
   history.jsonl  one line per ended session     (writer: frontends only)
-  decisions.jsonl one line per permission decision (writer: frontends only)
+  decisions.jsonl one line per permission decision (writer: frontends only; hash-chained, see "The chain")
+  decisions.verified.json  the macOS app's last check of the ledger's seals (writer: the app; reader: the CLI)
   *.jsonl.lock   the journals' flock sidecars (see "Locking the journals"; never written to)
   history-seen.json  the CLI's previous tick, so one-shot commands can diff
   config-changes.json  the macOS installer's last settings writes, as diffs (writer: the app only; mode 0600)
@@ -605,6 +606,89 @@ session as "nothing was ever approved there".
 Rows are the user's own record of their own decisions. Nothing is sent anywhere, a
 frontend MAY offer a switch to stop writing them (AgentBar: **Settings ▸
 Approvals**), and `agentbar forget` empties the file.
+
+### The chain (1.67.0 and later)
+
+The ledger is the record of every permission an agent was given, so it also has to
+be able to say that nobody has edited it since. Every line written from 1.67.0 on
+carries two more fields:
+
+```json
+{"decision":"allow", …, "prev":"9b1f…64 hex","mac":"3c0e…64 hex"}
+```
+
+- `prev` is the SHA-256, in lowercase hex, of **the previous non-empty line's exact
+  bytes** (without its newline) — whatever that line is, a row from an older version
+  included. The file's first line has `"prev":""`. A writer computes it under the
+  journal lock, from the file as it is at that moment.
+- `mac` is an HMAC-SHA256, lowercase hex, over **the line's own bytes without the
+  seal**: the writer serialises the row (with `prev`) to one JSON line, computes the
+  HMAC over exactly those bytes, and then replaces the closing `}` with
+  `,"mac":"<hex>"}`. So the seal is always the last field, and a verifier takes the
+  last 74 bytes off and puts the `}` back to get the sealed bytes; no canonical JSON
+  is needed, in any language. The key is 32 random bytes the macOS app makes once and
+  keeps in its own Keychain item (service `AgentBar-ledger-seal`, account `key`); it
+  never leaves the Keychain and never appears in a file.
+- **A writer without the key writes the row linked and unsealed** — no `mac`. The
+  Linux CLI always does; the app does in the moments before its key is loaded, and
+  whenever the Keychain refuses (locked, or an item this build may not read). A
+  missing seal never stops a row from being written, delays it, or changes it.
+- **Checkpoints** are lines with `"kind":"checkpoint"`, linked and (by the app)
+  sealed like any other. They carry no `shape`, so every reader of decisions already
+  skips them. `before` is the SHA-256 of every byte in the file above the
+  checkpoint. `reason` is one of:
+  - `start` — the first linked line in a file that already had rows from before
+    1.67. It freezes those rows as they were (`before`) without vouching for what
+    they say.
+  - `prune` — written by a prune, which drops rows and re-links the rest: the lines
+    a reader could not parse stay first, word for word, then this checkpoint, then
+    the rows kept. It carries `dropped` (how many rows went), `replaced` (the hash
+    of the last line of the file it replaced) and `prior`, how that file verified
+    before the drop: `intact`, `partial`, `broken` or `unchecked` (no key), with
+    `priorNote` when it was not intact. A kept row is sealed again only when the
+    pruner can vouch for it — it was sealed, or covered by a later seal on a chain
+    that was not broken. A record that was broken **stays** broken: every later
+    verification reports the checkpoint's `prior`. Only the app prunes the ledger.
+  - `forget` — what `agentbar forget` leaves: the file is replaced by this one line,
+    at line 1, with `dropped` and `replaced`. No decision survives it. The emptying
+    is itself on the record, and a reader says so instead of seeing a vanished file.
+  - `rekey` — the app made a new key while the file holds seals made with another
+    (its Keychain item was deleted). Seals above it are reported as made under a key
+    this Mac no longer has, never as edits.
+- The app also keeps **the chain head** in its Keychain (account `head-<16 hex>`, one
+  per ledger path): the hash and line number of the last line it sealed. Links alone
+  cannot see the tail being cut off — what is left still links — so a head that is no
+  longer in the file is a break. It is saved after the row is on disk, on a queue of
+  its own.
+
+**Verifying.** A verifier walks the lines and reports one of four states, with the
+first bad line by number:
+
+| State | Means | `agentbar ledger verify` exits |
+|---|---|---|
+| `intact` | every link holds, every seal it can check matches, nothing is unsealed after the last seal | 0 |
+| `partial` | nothing contradicts the record, but part of it is unproven: rows linked but not sealed after the last seal, seals it has no key to check, rows with no link after the chain began, rows sealed under an old key, a prune or a replacement nobody sealed, or no chain at all yet | 2 |
+| `broken` | a link does not hold (a line changed, removed, inserted or moved), a seal does not match, a checkpoint's `before` does not match, a `start` after the chain began, a `forget` anywhere but line 1, a prune whose `prior` was `broken`, or the head is missing from the file | 1 |
+| `empty` | no file, or nothing in it (and no head says otherwise) | 0 |
+
+Rows above the chain's first line are counted as "rows before the chain began" and
+are not tampering. Unsealed rows **followed by** a sealed one are covered by it — the
+seal is over a `prev` that is over them — and count toward `intact`.
+
+`agentbar ledger verify [file] [--json]` checks the links and cannot check the seals:
+on macOS the key is in a Keychain item only AgentBar may read without a prompt. So the
+app checks the seals itself, at launch and with every six-hourly prune, and leaves its
+verdict in `decisions.verified.json`: `status`, `line` and `hash` (the last line it
+checked), `sealsChecked`, and `brokenAt`/`why` when it found a break. The CLI counts
+seals as checked only up to that line, and only when that line is still in the file
+byte for byte; otherwise it reports them as unchecked. The verdict file is a claim the
+app made, not a proof the CLI made, and the CLI's output says which is which. The
+app's **Diagnostics ▸ Decision record** row and `agentbar doctor` both report the
+same verification under the id `ledger.chain`.
+
+Exports carry the head, not the chain: the JSONL export's header line has a `chain`
+object (`head`, `line`, `state`, `summary`, `verify`), and its rows are copies without
+`prev` or `mac`. The Trust Receipt prints the head as of the end of its period.
 
 ## mods.d — what Claude Code decided without asking, and what it measures
 
