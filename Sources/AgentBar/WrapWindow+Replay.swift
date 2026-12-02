@@ -37,6 +37,7 @@ extension WrapWindow {
     func leaveReplay() {
         guard let pane = ReplayPane.current, let window = pane.window, let card = ReplayPane.card else { return }
         pane.player.stop()
+        pane.cancelExport()
         window.contentView = card
         window.title = "Your Day"
         ReplayPane.current = nil
@@ -77,6 +78,12 @@ final class ReplayPane: NSView {
     private var slider: NSSlider!
     private var status: NSTextField!
     private var shareButton: NSButton!
+    /// While a GIF or a video renders: how far, and the way to stop it.
+    private var progress: NSProgressIndicator!
+    private var cancelButton: NSButton!
+    private var export: ReplayExport.Cancel?
+    /// The shape the last clip was saved in, offered again the next time.
+    private static var lastAspect: ReplayExport.Aspect = .wide
     fileprivate var subject: ReplayTurn.Subject?
     /// Off by default, as on the card: a clip you post should not say what the
     /// agent said or name your repositories.
@@ -113,8 +120,21 @@ final class ReplayPane: NSView {
         shareButton.imagePosition = .imageLeading
         shareButton.bezelStyle = .rounded
         shareButton.toolTip = "Save this moment or the whole replay, or send it somewhere"
+        progress = NSProgressIndicator()
+        progress.style = .bar
+        progress.isIndeterminate = false
+        progress.minValue = 0
+        progress.maxValue = 1
+        progress.controlSize = .small
+        progress.isHidden = true
+        progress.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        progress.setAccessibilityLabel("Rendering")
+        cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancelExport))
+        cancelButton.bezelStyle = .rounded
+        cancelButton.isHidden = true
+        cancelButton.toolTip = "Stop rendering; nothing is saved"
 
-        let bar = NSStackView(views: [playButton, slider, status, shareButton])
+        let bar = NSStackView(views: [playButton, slider, status, progress, cancelButton, shareButton])
         bar.orientation = .horizontal
         bar.alignment = .centerY
         bar.spacing = 10
@@ -147,6 +167,9 @@ final class ReplayPane: NSView {
         for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(windowWentAway), name: name, object: window)
         }
+        // A render nobody can see finish, or stop, is not left running.
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelExport),
+                                               name: NSWindow.willCloseNotification, object: window)
     }
 
     @objc private func windowWentAway() {
@@ -216,8 +239,8 @@ final class ReplayPane: NSView {
         menu.addItem(.separator())
         item("Save Image…", #selector(saveImage(_:)), "photo", "story")
         item("Save Square Image…", #selector(saveImage(_:)), "square", "square")
-        item("Save Video…", #selector(saveVideo), "film")
-        item("Save GIF…", #selector(saveGIF), "sparkles.rectangle.stack")
+        item("Save as GIF…", #selector(saveGIF), "sparkles.rectangle.stack")
+        item("Save as Video…", #selector(saveVideo), "film")
         menu.addItem(.separator())
         let names = NSMenuItem(title: "Include Project Names and Words", action: #selector(toggleNames),
                                keyEquivalent: "")
@@ -264,20 +287,89 @@ final class ReplayPane: NSView {
 
     @objc private func saveVideo() {
         guard let r = exported else { return }
-        save(name: fileName("mp4"), type: .mpeg4Movie) { [weak self] url in
-            try ReplayExport.writeMP4(r, to: url) { p in
-                DispatchQueue.main.async { self?.say("Rendering video… \(Int(p * 100)) %", hold: false) }
-            }
+        saveClip(ext: "mp4", type: .mpeg4Movie, what: "video") { url, aspect, cancel, progress in
+            try ReplayExport.writeMP4(r, to: url, aspect: aspect, cancel: cancel, progress: progress)
         }
     }
 
     @objc private func saveGIF() {
         guard let r = exported else { return }
-        save(name: fileName("gif"), type: .gif) { [weak self] url in
-            try ReplayExport.writeGIF(r, to: url) { p in
-                DispatchQueue.main.async { self?.say("Rendering GIF… \(Int(p * 100)) %", hold: false) }
+        saveClip(ext: "gif", type: .gif, what: "GIF") { url, aspect, cancel, progress in
+            try ReplayExport.writeGIF(r, to: url, aspect: aspect, cancel: cancel, progress: progress)
+        }
+    }
+
+    /// The clip, in the shape picked under the save panel's name field, rendered
+    /// off the main thread with its progress in the bar and a Cancel beside it.
+    /// Done, the file is shown in Finder, as every other save here is; cancelled,
+    /// nothing was written.
+    private func saveClip(ext: String, type: UTType, what: String,
+                          work: @escaping (URL, ReplayExport.Aspect, ReplayExport.Cancel,
+                                           @escaping (Double) -> Void) throws -> Void) {
+        guard let window, export == nil else { return }
+        player.stop()
+        sync()
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName(ext, Self.lastAspect.suffix)
+        panel.allowedContentTypes = [type]
+        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        let picker = AspectPicker(selected: Self.lastAspect) { [weak self, weak panel] aspect in
+            guard let self, let panel else { return }
+            // The name follows the shape unless the person has typed their own.
+            for a in ReplayExport.Aspect.allCases where panel.nameFieldStringValue == self.fileName(ext, a.suffix) {
+                panel.nameFieldStringValue = self.fileName(ext, aspect.suffix)
             }
         }
+        panel.accessoryView = picker
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            let aspect = picker.aspect
+            Self.lastAspect = aspect
+            let cancel = ReplayExport.Cancel()
+            self.setExporting(cancel)
+            self.say("Rendering \(what)…", hold: false)
+            let report: (Double) -> Void = { [weak self] p in
+                DispatchQueue.main.async {
+                    guard let self, self.export === cancel else { return }
+                    self.progress.doubleValue = p
+                    self.say("Rendering \(what)… \(Int(p * 100)) %", hold: false)
+                }
+            }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let error: Error?
+                do { try work(url, aspect, cancel, report); error = nil } catch let e { error = e }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if self.export === cancel { self.setExporting(nil) }
+                    if cancel.isCancelled || error is CancellationError {
+                        self.say("Cancelled — nothing saved.")
+                    } else if let error {
+                        self.say("Not saved: \(error.localizedDescription)")
+                    } else {
+                        self.say("Saved \(url.lastPathComponent)")
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stops a GIF or a video mid-render. Also called when the window closes and
+    /// when Your Day takes the window back.
+    @objc func cancelExport() {
+        guard let e = export else { return }
+        e.cancel()
+        setExporting(nil)
+        say("Cancelled — nothing saved.")
+    }
+
+    private func setExporting(_ e: ReplayExport.Cancel?) {
+        export = e
+        let busy = e != nil
+        progress.doubleValue = 0
+        progress.isHidden = !busy
+        cancelButton.isHidden = !busy
+        shareButton.isEnabled = !busy
     }
 
     private func fileName(_ ext: String, _ suffix: String = "") -> String {
@@ -325,6 +417,40 @@ final class ReplayPane: NSView {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.1) { [weak self] in self?.sync() }
         }
     }
+}
+
+/// "Shape: 16:9 / 9:16" under a clip's save panel name field.
+private final class AspectPicker: NSView {
+    private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let changed: (ReplayExport.Aspect) -> Void
+
+    var aspect: ReplayExport.Aspect {
+        ReplayExport.Aspect.allCases[max(0, popup.indexOfSelectedItem)]
+    }
+
+    init(selected: ReplayExport.Aspect, changed: @escaping (ReplayExport.Aspect) -> Void) {
+        self.changed = changed
+        super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 44))
+        popup.addItems(withTitles: ReplayExport.Aspect.allCases.map(\.title))
+        popup.selectItem(at: ReplayExport.Aspect.allCases.firstIndex(of: selected) ?? 0)
+        popup.target = self
+        popup.action = #selector(picked)
+        popup.setAccessibilityLabel("Shape")
+        let label = NSTextField(labelWithString: "Shape:")
+        let row = NSStackView(views: [label, popup])
+        row.orientation = .horizontal
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func picked() { changed(aspect) }
 }
 
 /// The replay itself: plays once when it opens and stops at the flag. Space plays

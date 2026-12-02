@@ -49,11 +49,16 @@ enum ReplayRenderer {
         var W: CGFloat { size.width }
         var H: CGFloat { size.height }
         var u: CGFloat { min(W, H) / 1080 }
+        /// Square, or wider than tall: the compact type sizes. A portrait canvas
+        /// (9:16, the window) is the tall layout.
         var square: Bool { H / max(1, W) < 1.3 }
-        var m: CGFloat { (square ? 72 : 96) * u }
+        /// 16:9 and the like: a level twice as long as it is tall, so the words
+        /// move up beside the time instead of stacking over the ground.
+        var wide: Bool { W / max(1, H) > 1.3 }
+        var m: CGFloat { (wide ? 96 : square ? 72 : 96) * u }
         var inner: CGFloat { W - 2 * m }
         /// One of Clawd's pixels.
-        var px: CGFloat { (square ? 10 : 15) * u }
+        var px: CGFloat { (wide ? 12 : square ? 10 : 15) * u }
     }
 
     static func draw(at t: Double, replay: Replay, size: CGSize, in ctx: CGContext) {
@@ -62,14 +67,21 @@ enum ReplayRenderer {
         ctx.clip(to: CGRect(origin: .zero, size: size))
         S.fill(CGRect(origin: .zero, size: size), S.paper)
         let top = header(f, top: (f.square ? 56 : 104) * f.u)
-        let below = hero(f, y: top + (f.square ? 34 : 64) * f.u)
+        let heroTop = top + (f.square ? 34 : 64) * f.u
+        let below = hero(f, y: heroTop)
         // The ground sits low enough for a bubble and a gate above Clawd.
-        let ground = f.square
-            ? max(below + 330 * f.u, f.H * 0.70)
-            : max(below + 560 * f.u, f.H * 0.60)
-        caption(f, y: (below + ground - (f.square ? 300 : 330) * f.u) / 2 - 20 * f.u)
+        let ground: CGFloat
+        if f.wide {
+            ground = max(below + 300 * f.u, f.H * 0.68)
+            caption(f, y: heroTop + 40 * f.u, align: .right)
+        } else {
+            ground = f.square
+                ? max(below + 330 * f.u, f.H * 0.70)
+                : max(below + 560 * f.u, f.H * 0.60)
+            caption(f, y: (below + ground - (f.square ? 300 : 330) * f.u) / 2 - 20 * f.u)
+        }
         level(f, ground: ground)
-        track(f, y: ground + (f.square ? 120 : 210) * f.u)
+        track(f, y: ground + (f.wide ? 132 : f.square ? 120 : 210) * f.u)
         footer(f)
         ctx.restoreGState()
     }
@@ -90,12 +102,14 @@ enum ReplayRenderer {
     private static func hero(_ f: Frame, y: CGFloat) -> CGFloat {
         let l = f.r.level
         let big = l.steps == 0 && l.errors == 0 ? "A quiet turn" : clockLength(l.realSeconds)
-        let font = S.fitting(big, max: (f.square ? 130 : 180) * f.u, width: f.inner, weight: .semibold, tracking: -35)
+        // Wide, the left half: what Clawd is doing takes the right.
+        let width = f.wide ? f.inner * 0.55 : f.inner
+        let font = S.fitting(big, max: (f.square ? 130 : 180) * f.u, width: width, weight: .semibold, tracking: -35)
         let h = S.text(big, font, S.ink, x: f.m - 4 * f.u, y: y, width: f.W * 2, tracking: -35, lineHeight: 0.95)
         let below = y + h - font.pointSize * 0.06
         let words = sentence(l)
         let h2 = S.text(words, S.font((f.square ? 28 : 34) * f.u, .regular), S.secondary, x: f.m, y: below,
-                        width: f.inner, lineHeight: 1.25)
+                        width: width, lineHeight: 1.25)
         return below + h2
     }
 
@@ -143,13 +157,14 @@ enum ReplayRenderer {
         }
     }
 
-    private static func caption(_ f: Frame, y: CGFloat) {
+    private static func caption(_ f: Frame, y: CGFloat, align: S.Align = .left) {
         let l = f.r.level
         let s = caption(at: f.t, in: l)
         let since = f.t - (l.beats.last(where: { $0.arrive <= f.t })?.arrive ?? 0)
         let a = CGFloat(S.easeOut(min(1, since / 0.25)))
-        S.text(s, S.font((f.square ? 44 : 56) * f.u, .semibold), S.ink, x: f.m, y: y + (1 - a) * 10 * f.u, width: f.inner,
-               tracking: -15, alpha: 0.35 + 0.65 * a)
+        let width = align == .right ? f.inner * 0.42 : f.inner
+        S.text(s, S.font((f.wide ? 56 : f.square ? 44 : 56) * f.u, .semibold), S.ink, x: f.m + f.inner - width,
+               y: y + (1 - a) * 10 * f.u, width: width, align: align, tracking: -15, alpha: 0.35 + 0.65 * a)
     }
 
     // MARK: - The level
@@ -528,11 +543,14 @@ enum ReplayRenderer {
         let font = S.font((f.square ? 22 : 24) * f.u, .regular)
         S.text(DayWrap.clock(l.realStart), font, S.tertiary, x: f.m, y: y + 22 * f.u, width: f.inner)
         S.text(DayWrap.clock(l.realEnd), font, S.tertiary, x: f.m, y: y + 22 * f.u, width: f.inner, align: .right)
-        guard !f.square else { return }
-        // What the marks mean, once, quietly.
-        var lx = f.m
-        let ly = y + 96 * f.u
+        guard !f.square || f.wide else { return }
+        // What the marks mean, once, quietly: under the clocks when tall, between
+        // them when wide.
         let lf = S.font(22 * f.u, .regular)
+        let words = ["a step"] + (l.errors > 0 ? ["an error"] : []) + (l.waited >= 1 ? ["waited on you"] : [])
+        let keyWidth = words.reduce(0) { $0 + 22 * f.u + S.measure($1, lf).width + 30 * f.u } - 30 * f.u
+        var lx = f.wide ? f.m + (f.inner - keyWidth) / 2 : f.m
+        let ly = f.wide ? y + 22 * f.u + font.pointSize * 0.62 : y + 96 * f.u
         func key(_ swatch: () -> Void, _ s: String) {
             swatch()
             lx += 22 * f.u

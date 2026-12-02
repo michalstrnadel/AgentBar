@@ -38,8 +38,10 @@ enum WrapExport {
 
     /// Any deterministic drawing as an H.264 MP4: `draw` is called once per frame
     /// with its time, into a flipped context. The card and a replay both go
-    /// through here.
+    /// through here. `isCancelled` is asked before every frame: once it says yes
+    /// the writer is abandoned, its file removed, and `CancellationError` thrown.
     static func writeMP4(to url: URL, size: CGSize, seconds: Double, fps: Int = 30,
+                         isCancelled: () -> Bool = { false },
                          progress: (Double) -> Void = { _ in },
                          draw: (Double, CGSize, CGContext) -> Void) throws {
         try? FileManager.default.removeItem(at: url)
@@ -65,6 +67,11 @@ enum WrapExport {
 
         let total = Int(seconds * Double(fps))
         for n in 0..<total {
+            if isCancelled() {
+                writer.cancelWriting()
+                try? FileManager.default.removeItem(at: url)
+                throw CancellationError()
+            }
             while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
             guard let pool = adaptor.pixelBufferPool else { throw ExportError("no pixel buffer pool") }
             var buffer: CVPixelBuffer?
@@ -84,6 +91,8 @@ enum WrapExport {
             if n % 15 == 0 { progress(Double(n) / Double(total)) }
         }
         input.markAsFinished()
+        // The last frame is shown for its whole 1/fps: the clip lasts `total` frames.
+        writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: CMTimeScale(fps)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
@@ -123,34 +132,82 @@ enum WrapExport {
     /// Any deterministic drawing as a looping GIF: `frame` gives the bitmap for a
     /// moment. A frame that comes out the same as the one before is the one before
     /// shown for longer. Flat pixel art needs no dither; a fade does.
+    ///
+    /// Frames go to ImageIO as they are drawn — one held back to learn how long it
+    /// stays — so a long clip never sits in memory whole. ImageIO writes nothing
+    /// to `url` before the last frame is in, so a cancel (`isCancelled`, asked
+    /// before every frame, throws `CancellationError`) leaves no file behind.
     static func writeGIF(to url: URL, seconds: Double, fps: Double = 15, dither shouldDither: Bool = false,
+                         isCancelled: () -> Bool = { false },
                          progress: (Double) -> Void = { _ in },
                          frame: (Double) -> NSBitmapImageRep?) throws {
         let count = max(1, Int(seconds * fps))
-        var images: [(image: CGImage, delay: Double)] = []
-        var lastBytes: Data?
-        for n in 0..<count {
-            guard let rep = frame(Double(n) / fps) else { continue }
-            if shouldDither { dither(rep) }
-            let bytes = rep.bitmapData.map { Data(bytes: $0, count: rep.bytesPerRow * rep.pixelsHigh) }
-            if let bytes, bytes == lastBytes, !images.isEmpty {
-                images[images.count - 1].delay += 1 / fps
-            } else if let cg = rep.cgImage {
-                images.append((cg, 1 / fps))
-                lastBytes = bytes
-            }
-            progress(Double(n + 1) / Double(count))
-        }
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString,
-                                                         images.count, nil)
+                                                         count, nil)
         else { throw ExportError("the GIF could not be created") }
         CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary:
             [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        for (cg, delay) in images {
-            CGImageDestinationAddImage(dest, cg, [kCGImagePropertyGIFDictionary:
+        var held: (image: CGImage, from: Int, bytes: Data?)?
+        var added = 0
+        // A GIF counts delays in hundredths: each frame's is its end minus its
+        // start, both rounded, so 15 fps alternates 7s and 6s and the clip runs
+        // its true length instead of drifting 5 % long.
+        func hundredths(_ frame: Int) -> Int { Int((Double(frame) * 100 / fps).rounded()) }
+        func flush(until end: Int) {
+            guard let h = held else { return }
+            let delay = Double(max(2, hundredths(end) - hundredths(h.from))) / 100
+            CGImageDestinationAddImage(dest, h.image, [kCGImagePropertyGIFDictionary:
                 [kCGImagePropertyGIFDelayTime: delay, kCGImagePropertyGIFUnclampedDelayTime: delay]] as CFDictionary)
+            added += 1
         }
-        guard CGImageDestinationFinalize(dest) else { throw ExportError("the GIF could not be written") }
+        for n in 0..<count {
+            if isCancelled() { throw CancellationError() }
+            guard let rep = frame(Double(n) / fps) else { continue }
+            if shouldDither { dither(rep) }
+            let bytes = rep.bitmapData.map { Data(bytes: $0, count: rep.bytesPerRow * rep.pixelsHigh) }
+            if let bytes, let h = held, bytes == h.bytes {
+                // The same picture again: the one held stays up longer.
+            } else if let cg = rep.cgImage {
+                flush(until: n)
+                held = (cg, n, bytes)
+            }
+            progress(Double(n + 1) / Double(count))
+        }
+        flush(until: count)
+        if isCancelled() { throw CancellationError() }
+        guard added > 0, CGImageDestinationFinalize(dest) else { throw ExportError("the GIF could not be written") }
+        try markGIF89a(url)
+    }
+
+    /// ImageIO heads its GIFs "GIF87a" while writing the frame delays and the
+    /// loop, which only 89a defines. Browsers forgive it; a strict decoder plays
+    /// such a file once, or as a still. Three bytes say what the file already is.
+    static func markGIF89a(_ url: URL) throws {
+        let h = try FileHandle(forUpdating: url)
+        defer { try? h.close() }
+        guard try h.read(upToCount: 6) == Data("GIF87a".utf8) else { return }
+        try h.seek(toOffset: 3)
+        try h.write(contentsOf: Data("89a".utf8))
+    }
+
+    /// Writes through `body` into a private folder on `url`'s own volume, then
+    /// moves the finished file onto `url` in one step. Whatever `body` throws — a
+    /// cancel included — `url` is left as it was: never a half-written file.
+    static func writeAtomically(to url: URL, _ body: (URL) throws -> Void) throws {
+        let fm = FileManager.default
+        let dir = (try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                               appropriateFor: url.deletingLastPathComponent(), create: true))
+            ?? fm.temporaryDirectory.appendingPathComponent("agentbar-export-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let tmp = dir.appendingPathComponent(url.lastPathComponent)
+        try body(tmp)
+        guard fm.fileExists(atPath: tmp.path) else { throw ExportError("nothing was written") }
+        if fm.fileExists(atPath: url.path) {
+            _ = try fm.replaceItemAt(url, withItemAt: tmp)
+        } else {
+            try fm.moveItem(at: tmp, to: url)
+        }
     }
 
     /// A GIF has 256 colours, and a fading element passes through more than that:
