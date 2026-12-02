@@ -1,6 +1,6 @@
 # <img src="docs/assets/app-icon.png?v=2026-09-23" width="42" alt="" align="top"> AgentBar
 
-[![CI](https://github.com/michalstrnadel/AgentBar/actions/workflows/ci.yml/badge.svg)](https://github.com/michalstrnadel/AgentBar/actions/workflows/ci.yml)
+![Notarized by Apple](https://img.shields.io/badge/notarized-by%20Apple-black?logo=apple)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-black)
 ![Linux CLI](https://img.shields.io/badge/Linux-CLI-yellow)
@@ -11,6 +11,53 @@
 <p align="center">
   <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
 </p>
+
+### New for the end of 2026
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Collision Radar.** Claude Code in one terminal, Codex in another, both editing
+`auth.ts` — whichever writes last wins. AgentBar sees every agent at once, so it
+says so on both rows. A click brings the other session forward; nothing is paused.
+
+<img src="docs/assets/collision-radar.gif" width="100%" alt="The island with Claude and Codex in the same checkout: a quiet 'same working tree' line under each row turns into 'also editing auth.ts' with an amber marker when both touch one file">
+
+</td>
+<td width="50%" valign="top">
+
+**AgentBar Wrapped 2026.** Your year with agents: hours, approvals, the longest
+hands-off run, the night shift, who you were — and an **Agent Arena** of Claude,
+Codex, Gemini and Copilot side by side on your own Mac. Saves as a 9:16 video.
+
+<img src="docs/assets/wrapped-2026.gif" width="48%" alt="AgentBar Wrapped 2026 slides on plain paper"> <img src="docs/assets/arena.png" width="48%" alt="Agent Arena: Claude, Codex, Gemini and Copilot side by side">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**`agentbar statusline`.** One line under Claude Code's prompt: which *other*
+sessions wait on you, how many work, what's left of your quota.
+`agentbar statusline --install` and it's there.
+
+<img src="docs/assets/statusline.png" width="100%" alt="Claude Code's prompt with AgentBar's status line: Codex waits 2m, Gemini asks, 2 working, 5h 38% left">
+
+</td>
+<td width="50%" valign="top">
+
+**Replay, shareable.** Any Claude Code turn plays back as a little level — errors
+are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16.
+
+<img src="docs/assets/replay.gif" width="100%" alt="A Replay of one Claude Code turn as a level on paper">
+
+</td>
+</tr>
+</table>
+
+Every decision is on record, too: the **sealed decision record** links and seals
+each approval so `agentbar ledger verify` can tell whether anyone edited it since.
 
 **Why.** Your agents stop and ask before they run something, and the question waits
 in whichever terminal tab they happen to be in. AgentBar is where they ask — every
@@ -53,8 +100,11 @@ with a CLI for Linux.
 | Fail a test, then fix it | Clawd sweats through the failures and celebrates the comeback — once, a hop and a little confetti |
 | Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
 | The island's ⋯ ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
-| Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video |
+| Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
 | **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, the cost |
+| Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
+| **Your Day ▸ Year** (or `open agentbar://year`) | **AgentBar Wrapped 2026** plays in the window, with the Agent Arena; Share saves it as a 9:16 video |
+| `agentbar statusline --install` | A line under Claude Code's prompt naming the *other* sessions that wait on you |
 | `open agentbar://focus` from Shortcuts or Raycast | Jumps to the session waiting on you — and no link can approve or deny anything |
 
 **What it covers.** Agents: Claude Code and Claude Cowork, Codex, Cursor CLI, Gemini
@@ -431,6 +481,32 @@ thirty days.
 - `agentbar://day`, `agentbar://week` and `agentbar://month` open it from Shortcuts
   or Raycast.
 
+### AgentBar Wrapped
+
+**Your Day ▸ Year** (or `agentbar://year`) is your year with agents as a short run
+of slides on the same paper: agent hours, the approvals you gave and how long
+agents waited on you, the longest stretch they ran without you, the night shift,
+which agents did what, your top projects and who you were this year. It plays once
+in the window and saves as a 9:16 video and GIF, or as one card. History keeps a
+month of detail, so AgentBar also keeps one line of totals per day
+(`~/.agentbar/days.jsonl`: counts and project names, no prompts or commands), and
+the card says where that record begins.
+
+**Agent Arena** puts your agents side by side on this Mac — median turn, how often
+a turn waited on you, errors, cost per working hour where it is known. Agents with
+fewer than ten turns are listed, not ranked. It is a comparison, not a verdict.
+
+## Collision Radar
+
+Run agents side by side and sooner or later two of them edit the same file. Each
+row involved gets a line — "also editing auth.ts: Codex · webshop" — on the island
+and in the menu, and a quieter one when two sessions share a checkout instead of
+working in worktrees of their own (separate worktrees never count). Codex's edits
+come from its own rollout, so no hook changed. A click brings the other session's
+terminal forward; nothing is paused or answered. Settings ▸ General switches it
+off; a banner for a collision that began while you were away is opt-in under
+Notifications.
+
 ## Keep Mac Awake
 
 <p align="center">
@@ -623,8 +699,16 @@ agentbar approvals       # the prompts you keep answering (--days N, --json)
 agentbar rules           # the rules you wrote and what each has done (--json)
 agentbar forget          # empty the decision ledger
 agentbar ledger verify   # has the ledger been edited? exit 0 intact, 1 broken, 2 partly unproven
+agentbar statusline --install   # a line under Claude Code's prompt: who else waits on you
 agentbar doctor          # why an agent isn't showing up; --json for a bug report
 ```
+
+**Claude Code status line.** `agentbar statusline --install` puts one line under
+Claude Code's prompt saying which *other* sessions wait on you, how many are
+working, and what is left of your quota. It never lists the session it is drawn
+in and reads without writing. Already have a status line? `--compose` keeps yours
+and adds AgentBar's after it; `--force` replaces it; `--uninstall` puts back what
+was there. Details: [docs/statusline.md](docs/statusline.md).
 
 `agentbar doctor` is the thing to run when an agent simply never appears. It
 re-derives the whole installation from disk — is `node` where the configs say it

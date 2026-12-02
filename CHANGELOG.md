@@ -3,6 +3,77 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.68.0 - 2026-12-03
+
+### Added
+
+- **AgentBar Wrapped 2026.** Your Day has a **Year** tab (and `agentbar://year`,
+  which only opens it): the year with your agents as a short run of slides on the
+  same paper as Your Day — agent hours, your approvals (allowed, denied, time
+  agents waited on you), the longest stretch they worked with nothing from you,
+  the night shift, the agent split, top projects, who you were this year, and a
+  summary. It plays once when you open it and stops on the summary. **Share ▸ Save
+  Wrapped as Video…** writes a 9:16 MP4 and a GIF beside it; **Save Card…** writes
+  the summary as a PNG. Project names stay out unless you tick Include Project
+  Names.
+- **A year of days, kept honestly.** History and decisions keep 30 days, so
+  AgentBar now keeps one line of totals per day in `~/.agentbar/days.jsonl`
+  (counts, seconds, project names — no prompts, commands or paths), back-filled
+  from what the journals still hold. Wrapped says where its record starts ("2026 ·
+  since 14 Oct") instead of passing ten weeks off as a year. See
+  `docs/protocol.md`.
+- **Agent Arena.** The agents on this Mac side by side over the year, or over
+  today, the week or the month: median turn length, turns finished, the share of
+  turns that waited on you, sessions that ended in error, and cost per working
+  hour where a cost is known. Only agents with 10 or more turns are ranked (by
+  turns finished); the rest are listed as "not enough data". A slide in Wrapped,
+  and **Share ▸ Save Agent Arena…** as its own card.
+- **Collision Radar.** Two live sessions editing the same file within ten minutes
+  of each other — Claude Code in one terminal, Codex in another, any mix of agents
+  — each get a line under their row, on the island and in the menu: "also editing
+  auth.ts: Codex · webshop", with a flat amber marker. Two sessions working in the
+  same git checkout get a quieter grey line, "same working tree: …"; separate
+  worktrees of one repository never do, because that is the right way to run
+  agents side by side. Paths are compared after resolving symbolic links. A click
+  on the line brings the *other* session's terminal forward and does nothing else
+  — nothing is paused, answered or deferred. Codex's edits are read from its own
+  rollout (`apply_patch`), so no hook changed; agents that report no edits count
+  in their folder's checkout while they work. On by default in Settings ▸ General
+  ("Show when two sessions edit the same files"). The 1.64 "also edited by" chip
+  is folded into it.
+- **A banner for a collision that began while you were away** — Settings ▸
+  Notifications, off by default like the others. Only for the same file, never for
+  a shared checkout, once per pair, and never for a collision that started while
+  you were at the keyboard.
+- **`agentbar statusline` — AgentBar under Claude Code's prompt.** A command for
+  Claude Code's `statusLine` that prints one line: the *other* sessions waiting on
+  you, most urgent first (`⏳ Codex waits 2m · api/` — never the session it is
+  drawn in), how many other agents are working, what is left of the quota when
+  anything on the machine knows it (Claude Code's own figures, or the mod's), and
+  a small Clawd. It reads and never writes, never fails (an empty line at worst),
+  honours `NO_COLOR`, and has printed and exited within 300 ms whatever the disk
+  does. Works on macOS and Linux.
+- **`agentbar statusline --install`** adds it to Claude Code's settings (every
+  config directory `install-hooks` writes, `CLAUDE_CONFIG_DIR` included), printing
+  the diff and keeping the file beside itself. A status line you already have is
+  refused unless you say `--force` (replace it) or `--compose` (keep it and add
+  AgentBar's segment after it). `--uninstall` takes it out and gives a composed
+  line back as it was. Off until you run it: the app never installs it.
+- **Replay as a GIF or a video, wide or tall.** In Your Day, a Replay's Share menu
+  now has **Save as GIF…** and **Save as Video…**, and the save panel asks for the
+  shape: 16:9 (1920 × 1080) or 9:16 (1080 × 1920, for stories and shorts). Each
+  shape gets its own layout, not black bars, and every frame comes from the same
+  drawing the window shows, with github.com/michalstrnadel/AgentBar in the footer.
+  The video is H.264 at 30 fps. The GIF loops and stays under 8 MB: if a turn
+  would come out bigger, it is drawn smaller and slower until it fits. Rendering
+  shows its progress and has a Cancel button; a cancelled render leaves no half-
+  written file and keeps any file that was already there.
+
+### Fixed
+
+- **Replay GIFs play at the clip's own length** (they ran about 5% long) and are
+  labelled GIF89a, which looping needs.
+
 ## 1.67.0 - 2026-12-02
 
 ### Added

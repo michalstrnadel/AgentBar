@@ -72,6 +72,10 @@ stars.
 
 ### Done this cycle
 
+- 1.68.0: AgentBar Wrapped 2026 and the Agent Arena, Collision Radar across vendors,
+  `agentbar statusline` for Claude Code, Replay as GIF or video (2026-12-03).
+- 1.67.0: the sealed decision record, `agentbar ledger verify` (2026-12-02).
+- 1.66.0: notarized by Apple (2026-12-02).
 - Claude Code's MCP input requests, API-error turn ends and subagent start/stop
   are on the row (1.65.0).
 - Keystroke approval for Codex verified at a real prompt; Copilot answers by its
