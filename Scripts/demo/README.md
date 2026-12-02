@@ -7,7 +7,7 @@ recording permission.
 
 | Output | Generator | How it draws |
 |---|---|---|
-| `agentbar-tour.gif` / `.mp4` / `.jpg`, `deny-with-note.gif`, `rules-try-it.gif`, `hand-a-file.gif`, `keep-awake.gif` / `.mp4` / `.jpg` / `-triggers.png` | `feature-gifs.swift` via `make-gifs.sh` | **the app's own views**, compiled in |
+| `agentbar-tour.gif` / `.mp4` / `.jpg`, `deny-with-note.gif`, `rules-try-it.gif`, `hand-a-file.gif`, `keep-awake.gif` / `.mp4` / `.jpg` / `-triggers.png`, `collision-radar.gif` | `feature-gifs.swift` via `make-gifs.sh` | **the app's own views**, compiled in |
 | `demo-claude-codex.gif` | `demo-gif.swift` | hand-drawn stage, mascot frames from the sprite sources |
 | `demo-island.gif` | `demo-island-gif.swift` | hand-drawn stage and island |
 | `approval-menu.png`, `welcome-appearance.png`, `menu-bar.gif` | `Scripts/dev/promo.swift --readme docs/assets` (see its header) | **the app's own views**; the menu's titled rows are typeset from the real `NSMenuItem`s, since AppKit cannot draw a menu offscreen |

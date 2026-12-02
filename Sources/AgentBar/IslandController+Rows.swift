@@ -43,6 +43,9 @@ extension IslandController {
             // Its identity across rebuilds, so a row that moves can be seen moving.
             row.identifier = IslandContentView.rowID(s.id)
             out.append(row)
+            // Another session on the same file or in the same checkout
+            // (`Collisions`): a line under the row, before any card it raised.
+            if let note = collisionNote(for: s, width: rowW) { out.append(note) }
             out.append(contentsOf: approvalViews(for: s))
             if let q = questionView(for: s) { out.append(q) }
         }
@@ -278,5 +281,21 @@ extension IslandController {
 
     func click(_ s: Session) {
         AgentActions.focus(s, requests: requests)
+    }
+
+    /// The Collision Radar line under a row. Its click brings the other session's
+    /// terminal forward and nothing else: no defer, no answer (`bringForward`).
+    func collisionNote(for s: Session, width: CGFloat) -> NSView? {
+        guard let mark = s.collision else { return nil }
+        let note = IslandCollisionNote(mark: mark) { [weak self] in
+            guard let other = self?.sessions.first(where: { $0.id == mark.target }) else {
+                NSSound.beep()
+                return
+            }
+            AgentActions.bringForward(other)
+        }
+        note.translatesAutoresizingMaskIntoConstraints = false
+        note.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return note
     }
 }

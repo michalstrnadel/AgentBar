@@ -47,6 +47,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// the strongest possible signal that nobody is watching the island.
     private var screenLocked = false
     private var quietTimer: Timer?
+    /// The file-collision pairs on the rows at the last pass (`collisionEvents`).
+    private var collisionsSeen: Set<String> = []
 
     // MARK: - Preferences
 
@@ -71,7 +73,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             get { UserDefaults.standard.bool(forKey: "notifyQuiet") }
             set { UserDefaults.standard.set(newValue, forKey: "notifyQuiet") }
         }
-        static var anyEnabled: Bool { approvals || failures || quiet }
+        /// Two sessions began editing one file while you were away (`Collisions`).
+        /// Wants no answer, so it is the away-only half of rule 2: at the keyboard,
+        /// the line on the row has already said it.
+        static var collisions: Bool {
+            get { UserDefaults.standard.bool(forKey: "notifyCollisions") }
+            set { UserDefaults.standard.set(newValue, forKey: "notifyCollisions") }
+        }
+        static var anyEnabled: Bool { approvals || failures || quiet || collisions }
 
         /// `notifyDone` is gone. Someone who ticked it wanted to hear about endings,
         /// so they get both of the switches that replaced it — once, and never again
@@ -195,7 +204,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - What deserves a notification (pure, so it can be tested)
 
     struct Event: Equatable {
-        enum Kind: Equatable { case approval, question, failed, quiet }
+        enum Kind: String, Equatable { case approval, question, failed, quiet, collision }
         let id: String
         let kind: Kind
         let title: String
@@ -262,6 +271,36 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                          body: s.label.isEmpty ? "The turn ended with an error." : s.label,
                          sessionId: s.id)
         }
+    }
+
+    // MARK: - Collisions
+
+    /// File collisions that **began** while nobody was at the keyboard. `previous`
+    /// is every pair key seen on the last pass, posted or not: a collision that
+    /// started while you were looking is on the row already and is never announced
+    /// later just because you then walked away. Keys that are gone drop out, so a
+    /// pair that parts and collides again is a new collision. Tree overlaps are
+    /// never announced — same checkout is not yet same file.
+    static func collisionEvents(previous: Set<String>, sessions: [Session], away: Bool,
+                                enabled: Bool) -> (post: [Event], seen: Set<String>) {
+        let pairs = Collisions.pairs(sessions)
+        let seen = Set(pairs.map(\.key))
+        guard enabled, away else { return ([], seen) }
+        let post = pairs.filter { !previous.contains($0.key) }.map { p -> Event in
+            // The later editor first: it may have written over the other.
+            let (later, earlier) = (p.later, p.earlier)
+            let file = (p.path as NSString).lastPathComponent
+            let who = later.agentID == earlier.agentID && later.agentName == earlier.agentName
+                ? "Two \(later.agent.name) sessions" : "\(later.agent.name) and \(earlier.agent.name)"
+            let projects = Array(NSOrderedSet(array: [later.project, earlier.project].filter { !$0.isEmpty }))
+                as? [String] ?? []
+            return Event(id: "collision:\(p.key)", kind: .collision,
+                         title: "\(who) are both editing \(file)",
+                         body: (projects.isEmpty ? "" : projects.joined(separator: " · ") + " — ")
+                             + "while you were away. Whichever writes last wins.",
+                         sessionId: later.id)
+        }
+        return (post, seen)
     }
 
     // MARK: - All quiet
@@ -336,11 +375,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         defer { lastStates = Dictionary(sessions.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a }) }
         // The launch snapshot is a baseline; every failed session already on disk did
         // not just fail, and a relaunch must not fire a dozen banners.
-        guard primed else { primed = true; return }
+        guard primed else {
+            primed = true
+            collisionsSeen = Set(Collisions.pairs(sessions).map(\.key))
+            return
+        }
 
         for e in Self.failureEvents(previous: lastStates, sessions: sessions, enabled: Prefs.failures) {
             post(e)
         }
+        let (collided, seen) = Self.collisionEvents(
+            previous: collisionsSeen, sessions: sessions,
+            away: screenLocked || InputIdle.seconds() >= Self.quietSettle, enabled: Prefs.collisions)
+        collisionsSeen = seen
+        for e in collided { post(e) }
         stepQuiet(sessions)
     }
 
@@ -431,7 +479,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         // would double up on every approval.
         content.categoryIdentifier = e.kind == .approval ? Self.approvalCategory : Self.plainCategory
         content.userInfo = ["sessionId": e.sessionId, "requestId": e.id,
-                            "requestIdentity": e.requestIdentity]
+                            "requestIdentity": e.requestIdentity, "kind": e.kind.rawValue]
         let request = UNNotificationRequest(identifier: e.id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }
@@ -482,6 +530,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
 
         let live = sessions?() ?? []
+        // A collision banner points at a session; it never stands for a request,
+        // so its tap brings that session forward and writes nothing — not even
+        // the defer a row click would.
+        if info["kind"] as? String == Event.Kind.collision.rawValue {
+            if let session = live.first(where: { $0.id == sessionId }) { AgentActions.bringForward(session) }
+            return
+        }
         guard let behavior else {
             // Tapping the body means "take me there", for an approval and a question
             // alike — a question's answer is a list or free text, which a banner

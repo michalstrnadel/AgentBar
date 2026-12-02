@@ -3,7 +3,7 @@ import Testing
 @testable import AgentBar
 
 /// Crossed paths: two sessions on one file within minutes. Found, worded and
-/// put on a live row — and nothing more than that.
+/// worded — and nothing more than that. The live rows are `CollisionsTests`.
 @Suite struct FlybyTests {
     private func e(_ ts: TimeInterval, _ path: String, _ session: String, _ agent: String = "claude")
     -> Flyby.EditEvent {
@@ -76,22 +76,4 @@ import Testing
         #expect(s.edits == [WorkSpans.Edit(ts: 4_000, path: "/r/a.swift")])
     }
 
-    @Test func aLiveRowCarriesTheOtherSessionsEdit() throws {
-        let a = try session("a", agent: "claude", edits: [["path": "/r/Auth.swift", "ts": 4_000]])
-        let b = try session("b", agent: "codex", edits: [["path": "/r/Auth.swift", "ts": 4_180]])
-        let c = try session("c", agent: "gemini", edits: [["path": "/r/Other.swift", "ts": 4_100]])
-        let marked = Flyby.mark([a, b, c], now: 4_360)
-        let byID = Dictionary(uniqueKeysWithValues: marked.map { ($0.id, $0) })
-        #expect(byID["a"]?.crossedBy?.chip(now: 4_360) == "also edited by Codex · 3m")
-        #expect(byID["b"]?.crossedBy?.agent == "Claude")
-        #expect(byID["c"]?.crossedBy == nil)
-        // Gone once the later edit is old news.
-        #expect(Flyby.mark([a, b], now: 4_180 + Flyby.fresh + 1).allSatisfy { $0.crossedBy == nil })
-    }
-
-    @Test func twoSessionsOfOneAgentAreToldApart() throws {
-        let a = try session("a", agent: "claude", edits: [["path": "/r/x.swift", "ts": 4_000]])
-        let b = try session("b", agent: "claude", edits: [["path": "/r/x.swift", "ts": 4_030]])
-        #expect(Flyby.live([a, b], now: 4_100)["a"]?.agent == "another Claude")
-    }
 }

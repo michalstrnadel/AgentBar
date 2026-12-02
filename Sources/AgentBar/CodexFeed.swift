@@ -166,22 +166,32 @@ enum CodexFeed {
     /// patch's relative paths resolved against `cwd`. Direct calls and those inside
     /// an `exec` cell alike; a call whose line has no time is left out. Pure.
     static func edits<S: Sequence>(_ lines: S, cwd: String) -> [WorkSpans.Edit] where S.Element == Substring {
-        var out: [WorkSpans.Edit] = []
-        for line in lines where line.contains("apply_patch") {
-            guard let data = line.data(using: .utf8),
-                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let p = o["payload"] as? [String: Any], p["type"] as? String == "custom_tool_call",
-                  let ts = (o["timestamp"] as? String).flatMap(WeightReader.parseISO)?.timeIntervalSince1970
-            else { continue }
-            let input = p["input"] as? String ?? ""
-            guard p["name"] as? String == "apply_patch" || input.contains("tools.apply_patch(") else { continue }
-            for file in matches(#"\*\*\* (?:Add|Update|Delete) File: ([^\n\\"]+)"#, in: input) {
-                let path = file.hasPrefix("/") ? file
-                    : cwd.isEmpty ? "" : (cwd as NSString).appendingPathComponent(file)
-                if !path.isEmpty { out.append(WorkSpans.Edit(ts: ts, path: (path as NSString).standardizingPath)) }
-            }
+        lines.flatMap { line in patchTouches(line).compactMap { resolve($0, cwd: cwd) } }
+    }
+
+    /// One rollout line's `apply_patch` files as the patch spelled them (relative
+    /// ones too), with the line's time; [] for any other line. `CodexRollout` keeps
+    /// them raw: it folds lines before it knows the row's `cwd`.
+    static func patchTouches<L: StringProtocol>(_ line: L) -> [WorkSpans.Edit] {
+        guard line.contains("apply_patch"),
+              let data = String(line).data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let p = o["payload"] as? [String: Any], p["type"] as? String == "custom_tool_call",
+              let ts = (o["timestamp"] as? String).flatMap(WeightReader.parseISO)?.timeIntervalSince1970
+        else { return [] }
+        let input = p["input"] as? String ?? ""
+        guard p["name"] as? String == "apply_patch" || input.contains("tools.apply_patch(") else { return [] }
+        return matches(#"\*\*\* (?:Add|Update|Delete) File: ([^\n\\"]+)"#, in: input).map {
+            WorkSpans.Edit(ts: ts, path: $0)
         }
-        return out
+    }
+
+    /// A patch's file made absolute against the session's directory; nil for a
+    /// relative one with no directory to read it against.
+    static func resolve(_ e: WorkSpans.Edit, cwd: String) -> WorkSpans.Edit? {
+        let path = e.path.hasPrefix("/") ? e.path
+            : cwd.isEmpty ? "" : (cwd as NSString).appendingPathComponent(e.path)
+        return path.isEmpty ? nil : WorkSpans.Edit(ts: e.ts, path: (path as NSString).standardizingPath)
     }
 
     private static let editsLock = NSLock()

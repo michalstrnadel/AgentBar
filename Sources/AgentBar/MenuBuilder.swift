@@ -34,6 +34,12 @@ enum MenuBuilder {
                 row.toolTip = rowToolTip(s)
                 item.view = row
                 item.title = SessionRowView.plainTitle(row.content)
+                // The row, then — right under it, before any approval strip — the
+                // Collision Radar line when another session is on the same file.
+                func addRow() {
+                    menu.addItem(item)
+                    if let note = collisionItem(for: s, controller: controller) { menu.addItem(note) }
+                }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
                 // Cloud rows get no approval affordances: there is no local hook a
                 // keystroke or answer file could reach — the plain row (which opens
@@ -41,7 +47,7 @@ enum MenuBuilder {
                 if s.state == .permission, s.entrypoint != "cloud" {
                     if !sessionRequests.isEmpty {
                         // Row click defers to the session's own UI; actions live right below.
-                        menu.addItem(item)
+                        addRow()
                         addInlineApproval(to: menu, for: s, requests: sessionRequests,
                                           allRequests: requests, allSessions: sessions,
                                           controller: controller)
@@ -51,7 +57,7 @@ enum MenuBuilder {
                     // the row gets a Claude-style inline strip; otherwise an info
                     // submenu is all we can offer.
                     if s.agent.approveKeys != nil {
-                        menu.addItem(item)
+                        addRow()
                         addKeystrokeApproval(to: menu, for: s, controller: controller)
                         continue
                     }
@@ -60,12 +66,12 @@ enum MenuBuilder {
                 if s.state == .question,
                    let r = sessionRequests.first(where: { $0.questions != nil }),
                    let qs = r.questions {
-                    menu.addItem(item)
+                    addRow()
                     addInlineQuestion(to: menu, for: s, request: r, questions: qs,
                                       controller: controller)
                     continue
                 }
-                menu.addItem(item)
+                addRow()
             }
         }
 

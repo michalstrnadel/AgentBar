@@ -25,6 +25,9 @@
 //   office.gif         — the island opened into the Office: a desk per session,
 //                        each in the pose it is in, and a hand going up at one
 //                        desk while the room stays open. Also .mp4 and a .jpg.
+//   collision-radar.gif — Claude and Codex in one checkout: a quiet "same working
+//                        tree" line, then both on auth.ts and the amber line on
+//                        both rows, and a click on it bringing Codex forward.
 //
 // Run: Scripts/demo/make-gifs.sh [out-dir] [scene]. The optional scene (the
 // output's name without extension, e.g. `hand-a-file`) renders only that one. How it works and how to add a GIF:
@@ -48,6 +51,7 @@ enum FeatureGIFs {
             ("hand-a-file", { HandAFile.write(to: out.appendingPathComponent("hand-a-file.gif")) }),
             ("keep-awake", { KeepAwakeScene.write(to: out.appendingPathComponent("keep-awake")) }),
             ("office", { OfficeScene.write(to: out.appendingPathComponent("office")) }),
+            ("collision-radar", { CollisionRadarScene.write(to: out.appendingPathComponent("collision-radar.gif")) }),
         ]
         guard only == nil || scenes.contains(where: { $0.0 == only }) else {
             fatalError("no scene \(only!) — one of \(scenes.map(\.0).joined(separator: ", "))")
@@ -1550,5 +1554,178 @@ enum OfficeScene {
         Stage.writeGIF(frames, delay: delay, to: base.appendingPathExtension("gif"))
         Stage.writeMP4(frames, delay: delay, to: base.appendingPathExtension("mp4"))
         if let poster { Stage.writeJPEG(poster, to: base.appendingPathExtension("jpg")) }
+    }
+}
+
+// MARK: - Collision Radar
+
+/// Two agents in one checkout: first a quiet line (same working tree), then Codex
+/// edits the file Claude is in and both rows turn to the file, and a click on the
+/// line brings Codex's terminal forward — nothing paused, nothing answered. The
+/// rows, the lines and the words are `Collisions.mark` over fixture rows, drawn by
+/// the real `IslandRowView` and `IslandCollisionNote`.
+enum CollisionRadarScene {
+    static let W: CGFloat = 1200, H: CGFloat = 900
+
+    static func write(to url: URL) {
+        NSApp.appearance = NSAppearance(named: .aqua)
+        let now = Date().timeIntervalSince1970
+        let t = Int(now)
+        // A folder that does not exist, so nothing real is read (branch, history);
+        // the tree is named by the `Paths` below instead of a `.git` on disk.
+        let repo = "/tmp/agentbar-demo-webshop"
+        let paths = Collisions.Paths(canonical: { ($0 as NSString).standardizingPath },
+                                     toplevel: { $0.hasPrefix(repo) ? repo : nil })
+        func session(_ id: String, _ o: [String: Any], edits: [(String, Double)]) -> Session {
+            var o = o
+            o.merge(["pid": 1, "started": true, "ts": t, "term_program": "iTerm.app"]) { a, _ in a }
+            o["edits"] = edits.map { ["path": repo + "/" + $0.0, "ts": now - $0.1] }
+            return Session(fileURL: Stage.tmp(id, o))!
+        }
+        func rows(codexOnAuth: Bool) -> [Session] {
+            let claude = session("radar-claude", ["agent": "claude", "state": "tool", "label": "Edit: src/auth.ts",
+                "project": "webshop", "cwd": repo, "started_at": t - 1500,
+                "prompt": "move the session check into middleware", "model": "claude-opus-5"],
+                edits: [("src/middleware.ts", 200), ("src/auth.ts", 40)])
+            let codex = session("radar-codex", ["agent": "codex", "state": "tool",
+                "label": codexOnAuth ? "Editing src/auth.ts" : "Editing src/cart.ts",
+                "project": "webshop", "cwd": repo, "started_at": t - 900,
+                "prompt": "add a guest checkout"],
+                edits: codexOnAuth ? [("src/cart.ts", 90), ("src/auth.ts", 5)] : [("src/cart.ts", 90)])
+            let gemini = session("radar-gemini", ["agent": "gemini", "state": "thinking", "label": "Thinking",
+                "project": "docs", "cwd": "/tmp/agentbar-demo-docs", "started_at": t - 300,
+                "prompt": "document the refunds endpoint"], edits: [])
+            return Collisions.mark([claude, codex, gemini], now: now, enabled: true, paths: paths,
+                                   isLive: { _ in true })
+        }
+
+        let rowW: CGFloat = 460 - IslandContentView.hPad * 2
+        /// The panel the way `IslandController.rows` lays it out: each row, then its note.
+        func panel(_ sessions: [Session]) -> (IslandContentView, note: IslandCollisionNote?) {
+            var views: [NSView] = []
+            var first: IslandCollisionNote?
+            for (i, s) in sessions.enumerated() {
+                let r = IslandRowView(session: s, mark: IconRenderer.shared.sprite(for: s.agent).restingColor,
+                                      style: i == 0 ? .hero : .compact, onClick: { _ in })
+                r.translatesAutoresizingMaskIntoConstraints = false
+                r.widthAnchor.constraint(equalToConstant: rowW).isActive = true
+                views.append(r)
+                if let m = s.collision {
+                    let n = IslandCollisionNote(mark: m, onClick: {})
+                    n.translatesAutoresizingMaskIntoConstraints = false
+                    n.widthAnchor.constraint(equalToConstant: rowW).isActive = true
+                    views.append(n)
+                    if first == nil { first = n }
+                }
+            }
+            return (Stage.openPanel(views), first)
+        }
+        let before = rows(codexOnAuth: false)
+        let after = rows(codexOnAuth: true)
+        guard before.first(where: { $0.id == "radar-claude" })?.collision?.kind == .tree,
+              after.first(where: { $0.id == "radar-claude" })?.collision?.kind == .file,
+              after.first(where: { $0.id == "radar-gemini" })?.collision == nil
+        else { fatalError("the fixture rows did not collide the way the scene needs") }
+        let (treePanel, _) = panel(before)
+        let (filePanel, fileNote) = panel(after)
+        let treeImg = Stage.snapshot(treePanel)
+        let fileImg = Stage.snapshot(filePanel)
+        guard let fileNote else { fatalError("no note") }
+        let noteAt = Stage.rect(of: fileNote, in: filePanel)
+
+        let topY = H - Stage.barH
+        func panelRect(_ img: NSImage) -> NSRect {
+            NSRect(x: (W - img.size.width) / 2, y: topY - img.size.height,
+                   width: img.size.width, height: img.size.height)
+        }
+        let fileRect = panelRect(fileImg)
+        // The pointer's tip just under the words, so it never covers them.
+        let notePt = NSPoint(x: fileRect.minX + (noteAt.minX + IslandCollisionNote.textInset + 150) * 2,
+                             y: fileRect.minY + noteAt.minY * 2 + 4)
+        let shadow = NSShadow(); shadow.shadowBlurRadius = 22
+        shadow.shadowOffset = NSSize(width: 0, height: -8)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        func island(_ img: NSImage) {
+            let r = panelRect(img)
+            let outline = Stage.island(r, ear: IslandShape.earWidth)
+            NSGraphicsContext.saveGraphicsState(); shadow.set()
+            Stage.fill(outline, .black)
+            NSGraphicsContext.restoreGraphicsState()
+            NSGraphicsContext.saveGraphicsState(); Stage.clip(outline)
+            img.draw(in: r)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        // Two terminals on the desktop, one per agent; the click brings Codex's up.
+        func terminal(_ r: NSRect, title: String, lines: [(String, NSColor)], front: Bool) {
+            NSGraphicsContext.saveGraphicsState()
+            let sh = NSShadow(); sh.shadowBlurRadius = front ? 26 : 14
+            sh.shadowOffset = NSSize(width: 0, height: -8)
+            sh.shadowColor = NSColor.black.withAlphaComponent(front ? 0.4 : 0.22); sh.set()
+            Stage.rgb(front ? 0x1E1E22 : 0x2A2A2F).setFill()
+            Stage.rounded(r, 18).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            for (i, c) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() {
+                (front ? Stage.rgb(UInt32(c)) : Stage.rgb(0x5A5A60)).setFill()
+                NSBezierPath(ovalIn: NSRect(x: r.minX + 22 + CGFloat(i) * 26, y: r.maxY - 32,
+                                            width: 16, height: 16)).fill()
+            }
+            let tt = Stage.text(title, 19, Stage.rgb(front ? 0xD0D0D0 : 0x8A8A8A), weight: .medium)
+            tt.draw(at: NSPoint(x: r.midX - tt.size().width / 2, y: r.maxY - 36))
+            var y = r.maxY - 82
+            for (s, c) in lines {
+                Stage.text(s, 19, front ? c : c.withAlphaComponent(0.55), mono: true)
+                    .draw(at: NSPoint(x: r.minX + 26, y: y))
+                y -= 30
+            }
+        }
+        let grey = Stage.rgb(0x9A9A9A), light = Stage.rgb(0xE8E8E8)
+        let claudeTerm = NSRect(x: 40, y: 100, width: 640, height: 230)
+        let codexTerm = NSRect(x: 520, y: 70, width: 640, height: 230)
+        func terminals(codexFront: Bool, codexOnAuth: Bool) {
+            let claude = { terminal(claudeTerm, title: "webshop — claude", lines: [
+                ("> move the session check into middleware", grey),
+                ("⏺ Update(src/auth.ts)", light),
+                ("  ⎿  Updated src/auth.ts with 14 additions", grey)], front: !codexFront) }
+            let codex = { terminal(codexTerm, title: "webshop — codex", lines: [
+                ("> add a guest checkout", grey),
+                ("• Edited src/cart.ts (+22 -3)", light),
+                codexOnAuth ? ("• Edited src/auth.ts (+6 -9)", light) : ("• Working (1m 12s)", grey)],
+                front: codexFront) }
+            if codexFront { claude(); codex() } else { codex(); claude() }
+        }
+
+        func caption(_ s: String) {
+            let tx = Stage.text(s, 27, .white, weight: .semibold)
+            let r = NSRect(x: (W - tx.size().width) / 2 - 20, y: 8, width: tx.size().width + 40, height: 50)
+            Stage.rgb(0x000000, 0.38).setFill(); Stage.rounded(r, 16).fill()
+            tx.draw(at: NSPoint(x: r.minX + 20, y: r.midY - tx.size().height / 2))
+        }
+
+        // 0–35 one checkout, 36–89 one file, 90–139 the click. Each holds 3 s or more.
+        let rest = NSPoint(x: W - 150, y: 430)
+        var frames: [CGImage] = []
+        for f in 0..<140 {
+            frames.append(Stage.frame(W, H) {
+                Stage.wallpaper(W, H)
+                let onAuth = f >= 36
+                let clicked = f >= 100
+                terminals(codexFront: clicked, codexOnAuth: onAuth)
+                Stage.menuBar(W, H, app: "iTerm2", notch: true)
+                island(onAuth ? fileImg : treeImg)
+                switch f {
+                case ..<36:
+                    caption("Two agents in one checkout · a quiet line says so")
+                    Stage.cursor(at: rest)
+                case ..<90:
+                    caption("Codex edits the file Claude is in · both rows say so")
+                    Stage.cursor(at: Stage.lerp(rest, notePt, Stage.smooth(CGFloat(f - 72) / 16)))
+                default:
+                    caption("A click brings the other terminal forward · nothing is paused")
+                    Stage.cursor(at: notePt, pressed: (96..<101).contains(f))
+                }
+            })
+        }
+        Stage.writeGIF(frames, delay: 0.085, to: url)
     }
 }
