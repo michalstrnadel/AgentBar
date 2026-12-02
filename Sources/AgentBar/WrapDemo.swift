@@ -98,4 +98,131 @@ enum WrapDemo {
         return DayWrap.make(range, history: records, ledger: ledger, work: work, edits: edits, awake: awake,
                             now: range == .today ? end : end, calendar: calendar)
     }
+
+    // MARK: - A made-up year
+
+    /// 20 December 2026, 18:00 local: when the README's Wrapped was "made".
+    static func demoNow(_ calendar: Calendar = .current) -> TimeInterval {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18))?.timeIntervalSince1970
+            ?? Date().timeIntervalSince1970
+    }
+
+    /// A made-up year of day lines (`DayLog.Day`), every number from a fixed seed so
+    /// the README's GIF is the same picture every time it is rendered. Like the
+    /// made-up day, never shown in the app.
+    static func yearDays(now: TimeInterval? = nil, calendar: Calendar = .current) -> [DayLog.Day] {
+        let now = now ?? demoNow(calendar)
+        let (_, jan1) = Wrapped.yearStart(now, calendar)
+        var seed: UInt64 = 0x5EED_2026
+        func rnd() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * rnd() }
+        let projects = ["AgentBar", "landing-site", "api", "ml-notebooks", "dotfiles"]
+        var out: [DayLog.Day] = []
+        var day = Date(timeIntervalSince1970: jan1)
+        var index = 0
+        var cursorDays = 0
+        while day.timeIntervalSince1970 <= now {
+            defer {
+                day = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+                index += 1
+            }
+            let start = day.timeIntervalSince1970
+            let weekend = calendar.isDateInWeekend(day)
+            let r = rnd()
+            if (weekend && r < 0.6) || r < 0.07 { continue }
+            var d = DayLog.Day(day: DayLog.key(start, calendar), start: start)
+            func agent(_ id: String, sessions: Int, hours: Double, turn: (Double, Double), waited: Double,
+                       costPerHour: Double?, errorChance: Double) {
+                var a = DayLog.AgentDay()
+                a.sessions = sessions
+                a.seconds = (hours * 3_600).rounded()
+                var left = a.seconds
+                while left > 0 {
+                    let t = min(left, between(turn.0, turn.1).rounded())
+                    if t >= DayLog.minTurn { a.turns.append(Int(t)) }
+                    if rnd() < waited { a.waitedTurns += 1 }
+                    left -= max(t, 1)
+                }
+                a.waitedTurns = min(a.waitedTurns, a.turns.count)
+                if rnd() < errorChance { a.errors = 1 }
+                if let c = costPerHour {
+                    a.cost = (c * hours * between(0.8, 1.2) * 100).rounded() / 100
+                    a.costSessions = sessions
+                    a.costSeconds = a.seconds
+                }
+                d.agents[id] = a
+                d.sessions += sessions
+                d.timed += sessions
+                d.agentSeconds += a.seconds
+                if a.seconds > d.longest { d.longest = (a.seconds * between(0.3, 0.6)).rounded(); d.longestAgent = id }
+                let p = projects[Int(rnd() * rnd() * Double(projects.count))]
+                d.projects[p, default: 0] += a.seconds
+            }
+            let light = weekend ? 0.4 : 1.0
+            agent("claude", sessions: 2 + Int(rnd() * 4), hours: between(1.5, 5.5) * light, turn: (40, 620),
+                  waited: 0.17, costPerHour: 4.1, errorChance: 0.04)
+            if rnd() < 0.62 {
+                agent("codex", sessions: 1 + Int(rnd() * 3), hours: between(0.6, 2.8) * light, turn: (90, 1_300),
+                      waited: 0.09, costPerHour: nil, errorChance: 0.06)
+            }
+            if rnd() < 0.28 {
+                agent("gemini", sessions: 1, hours: between(0.4, 1.4), turn: (30, 420), waited: 0,
+                      costPerHour: nil, errorChance: 0.08)
+            }
+            if rnd() < 0.2 {
+                agent("copilot", sessions: 1 + Int(rnd() * 2), hours: between(0.3, 1.0), turn: (40, 300),
+                      waited: 0.24, costPerHour: nil, errorChance: 0.03)
+            }
+            if index % 97 == 40, cursorDays < 3 {
+                cursorDays += 1
+                agent("cursor", sessions: 1, hours: 0.15, turn: (200, 300), waited: 0, costPerHour: nil, errorChance: 0)
+            }
+            d.busySeconds = d.agentSeconds * 0.7
+            d.prompts = Int(between(8, 46) * light)
+            d.answered = Int(between(3, 22) * light)
+            d.denied = Int(Double(d.answered) * between(0, 0.14))
+            d.allowed = d.answered - d.denied
+            d.byRules = index > 100 ? Int(between(0, 9)) : 0
+            d.autoRefused = rnd() < 0.3 ? Int(between(1, 4)) : 0
+            d.waits = (0..<d.answered).map { _ in Int(between(2, 22) * (rnd() < 0.1 ? 4 : 1)) }
+            d.waited = TimeInterval(d.waits.reduce(0, +))
+            if rnd() < 0.22 {
+                d.night = (between(0.4, 2.2) * 3_600).rounded()
+                if rnd() < 0.5 { d.nightTogether = (d.night * between(0.2, 0.6)).rounded(); d.nightPeak = 2 }
+            }
+            d.peak = 1 + Int(rnd() * 3)
+            d.peakAt = start + between(9, 17) * 3_600
+            d.handsOff = (between(0.3, 2.6) * 3_600).rounded()
+            d.handsOffAt = start + between(10, 15) * 3_600
+            d.handsOffAway = (d.busySeconds * between(0.2, 0.5)).rounded()
+            d.handsOffOf = d.busySeconds
+            out.append(d)
+        }
+        // A few days that stand out: four at once one spring afternoon, a long
+        // evening run with nobody at the keyboard, the busiest day of the year.
+        if out.count > 60 {
+            out[60].peak = 4
+            out[60].peakAt = out[60].start + 14.53 * 3_600
+            out[60].nightPeak = 3
+        }
+        if out.count > 150 {
+            out[150].handsOff = 4 * 3_600 + 12 * 60
+            out[150].handsOffAt = out[150].start + 19.1 * 3_600
+        }
+        if out.count > 200 {
+            out[200].agentSeconds += 3 * 3_600
+            out[200].agents["claude"]?.seconds += 3 * 3_600
+            out[200].projects["AgentBar", default: 0] += 3 * 3_600
+        }
+        return out
+    }
+
+    /// The made-up year, added up.
+    static func year(now: TimeInterval? = nil, calendar: Calendar = .current) -> Wrapped {
+        let now = now ?? demoNow(calendar)
+        return Wrapped.make(days: yearDays(now: now, calendar: calendar), now: now, calendar: calendar)
+    }
 }

@@ -46,6 +46,7 @@ may be allowed to do:
 | `agentbar://settings` | Opens Settings. |
 | `agentbar://settings/<page>` | Opens Settings on a page: `general`, `keep-awake`, `awake-triggers`, `agents`, `notifications`, `shortcuts`, `usage`, `approvals`, `rules`, `claude-code`, `diagnostics`, `whats-new`. |
 | `agentbar://day`, `agentbar://week`, `agentbar://month` | Opens Your Day — the recap of today, the last seven days or the last thirty. Nothing is exported or shared. |
+| `agentbar://year` | Opens Your Day on AgentBar Wrapped — this year, from where AgentBar's record begins — and plays its slides once inside that window. Nothing is exported or shared. |
 | `agentbar://appearance` (or `agentbar://welcome`) | Opens the Appearance window — the one a new install greets you with. |
 
 Details that matter:

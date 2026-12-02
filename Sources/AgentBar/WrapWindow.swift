@@ -7,11 +7,18 @@ import UniformTypeIdentifiers
 /// `agentbar://day` link — and nothing else ever does: a recap nobody asked for
 /// would be a window unfolding on its own (CLAUDE.md rule 2). The card builds once
 /// when it opens and then holds still; its clock runs only for those two seconds.
+///
+/// **Year** is AgentBar Wrapped (`WrappedView`): the same window, a run of slides
+/// instead of one card, played once from the click or `agentbar://year` link that
+/// opened it and stopped on the summary.
 final class WrapWindow: NSObject, NSWindowDelegate {
     static let shared = WrapWindow()
 
     private var window: NSWindow?
     private var player: WrapCardView!
+    private var wrapped: WrappedView!
+    /// Wrapped is on screen rather than a day, a week or a month.
+    private(set) var showingYear = false
     private var rangeControl: NSSegmentedControl!
     private var status: NSTextField!
     private var copyButton: NSButton!
@@ -34,11 +41,24 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         leaveReplay()   // WrapWindow+Replay.swift
         if window == nil { build() }
         self.range = range
+        showingYear = false
         rangeControl.selectedSegment = Self.ranges.firstIndex(of: range) ?? 0
         reload()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(player)
+    }
+
+    /// AgentBar Wrapped: this year, as far as the record goes.
+    func showYear() {
+        leaveReplay()   // WrapWindow+Replay.swift
+        if window == nil { build() }
+        showingYear = true
+        rangeControl.selectedSegment = Self.ranges.count
+        reload()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(wrapped)
     }
 
     @objc func openFromMenu(_ sender: Any?) { show(.today) }
@@ -56,6 +76,23 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         loading += 1
         let ticket = loading, range = self.range
         say("")
+        player.isHidden = showingYear
+        wrapped.isHidden = !showingYear
+        if showingYear {
+            player.stop()
+            wrapped.load(.placeholder())
+            wrapped.stop()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let year = Wrapped.load()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, ticket == self.loading else { return }
+                    self.wrapped.load(year)
+                    self.wrapped.play()
+                }
+            }
+            return
+        }
+        wrapped.stop()
         player.load(.placeholder(range))
         player.finish()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -90,17 +127,22 @@ final class WrapWindow: NSObject, NSWindowDelegate {
 
         player = WrapCardView(frame: NSRect(origin: NSPoint(x: 0, y: barHeight), size: size))
         player.autoresizingMask = [.width, .height]
+        wrapped = WrappedView(frame: player.frame)
+        wrapped.autoresizingMask = [.width, .height]
+        wrapped.isHidden = true
 
         // The bar: which recap on the left, what to do with it on the right — two
         // buttons, with every way out of the window behind the second.
-        rangeControl = NSSegmentedControl(labels: ["Today", "Week", "Month"], trackingMode: .selectOne,
+        rangeControl = NSSegmentedControl(labels: ["Today", "Week", "Month", "Year"], trackingMode: .selectOne,
                                           target: self, action: #selector(rangeChanged))
         rangeControl.segmentStyle = .rounded
         rangeControl.controlSize = .regular
-        rangeControl.setWidth(58, forSegment: 0)
-        rangeControl.setWidth(54, forSegment: 1)
-        rangeControl.setWidth(58, forSegment: 2)
+        rangeControl.setWidth(52, forSegment: 0)
+        rangeControl.setWidth(48, forSegment: 1)
+        rangeControl.setWidth(52, forSegment: 2)
+        rangeControl.setWidth(44, forSegment: 3)
         rangeControl.setToolTip("The last 30 days", forSegment: 2)
+        rangeControl.setToolTip("AgentBar Wrapped: this year, from where AgentBar's record begins", forSegment: 3)
 
         copyButton = NSButton(title: "Copy", target: self, action: #selector(copyCard))
         copyButton.bezelStyle = .rounded
@@ -138,6 +180,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
 
         let content = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height + barHeight))
         content.addSubview(player)
+        content.addSubview(wrapped)
         content.addSubview(bar)
         content.addSubview(line)
         NSLayoutConstraint.activate([
@@ -150,6 +193,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         w.contentAspectRatio = NSSize(width: size.width, height: size.height + barHeight)
         window = w
         player.onCopy = { [weak self] in self?.copyCard() }
+        wrapped.onCopy = { [weak self] in self?.copyCard() }
     }
 
     /// Everything that takes the card somewhere, in one menu.
@@ -164,6 +208,15 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         }
         item("Share…", #selector(shareCard), "square.and.arrow.up")
         menu.addItem(.separator())
+        if showingYear {
+            item("Save Card…", #selector(saveWrappedCard), "photo")
+            item("Save Wrapped as Video…", #selector(saveWrappedVideo), "film")
+            item("Save Agent Arena…", #selector(saveArena), "chart.bar.xaxis")
+            menu.addItem(.separator())
+            menu.addItem(namesItem())
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+            return
+        }
         item("Save Image…", #selector(saveImageShape(_:)), "photo", "story")
         item("Save Square Image…", #selector(saveImageShape(_:)), "square", "square")
         item("Save Video…", #selector(saveVideo), "film")
@@ -173,30 +226,39 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         // what was decided, what was stopped.
         item("Save Receipt…", #selector(saveReceipt), "doc.plaintext")
         item("Copy Receipt", #selector(copyReceipt), "doc.on.doc")
+        item("Save Agent Arena…", #selector(saveArena), "chart.bar.xaxis")
         if let more = moreItems?(player.wrap), !more.isEmpty {
             menu.addItem(.separator())
             more.forEach(menu.addItem)
         }
         menu.addItem(.separator())
+        menu.addItem(namesItem())
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    private func namesItem() -> NSMenuItem {
         let names = NSMenuItem(title: "Include Project Names", action: #selector(toggleNames), keyEquivalent: "")
         names.target = self
         names.state = includeNames ? .on : .off
         names.toolTip = "Off by default: a card you post should not name your private repositories."
-        menu.addItem(names)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        return names
     }
 
     @objc private func toggleNames() { includeNames.toggle() }
 
     // MARK: - Window
 
-    func windowWillClose(_ notification: Notification) { player.stop() }
-    func windowDidMiniaturize(_ notification: Notification) { player.stop() }
+    func windowWillClose(_ notification: Notification) { player.stop(); wrapped.stop() }
+    func windowDidMiniaturize(_ notification: Notification) { player.stop(); wrapped.stop() }
 
     @objc private func rangeChanged() {
-        range = Self.ranges.indices.contains(rangeControl.selectedSegment)
-            ? Self.ranges[rangeControl.selectedSegment] : .today
+        showingYear = rangeControl.selectedSegment == Self.ranges.count
+        if !showingYear {
+            range = Self.ranges.indices.contains(rangeControl.selectedSegment)
+                ? Self.ranges[rangeControl.selectedSegment] : .today
+        }
         reload()
+        window?.makeFirstResponder(showingYear ? wrapped : player)
     }
 
     // MARK: - Export
@@ -210,12 +272,72 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     /// Nothing leaves the Mac before the numbers are in: a copied placeholder would
     /// be a recap of nothing.
     private var ready: Bool {
-        if player.wrap.pending { say("Still adding up — one moment.") }
-        return !player.wrap.pending
+        let pending = showingYear ? wrapped.wrap.pending : player.wrap.pending
+        if pending { say("Still adding up — one moment.") }
+        return !pending
+    }
+
+    /// Wrapped as it leaves the Mac, by the same box.
+    private var exportedYear: Wrapped {
+        includeNames ? wrapped.wrap : wrapped.wrap.shareSafe()
+    }
+
+    /// The card on screen as a PNG: Your Day's, or Wrapped's summary.
+    private func cardPNG() -> Data? {
+        let rep = showingYear ? WrappedExport.summaryCard(exportedYear) : WrapExport.card(exported, shape: .story)
+        return rep.flatMap(WrapExport.png)
+    }
+
+    @objc private func saveWrappedCard() {
+        guard ready else { return }
+        let year = exportedYear
+        save(name: fileName("png"), type: .png) { url in
+            guard let rep = WrappedExport.summaryCard(year), let data = WrapExport.png(rep) else {
+                throw WrapExport.ExportError("the card could not be drawn")
+            }
+            try data.write(to: url)
+        }
+    }
+
+    /// The MP4, and the GIF beside it under the same name.
+    @objc private func saveWrappedVideo() {
+        guard ready else { return }
+        let year = exportedYear
+        save(name: fileName("mp4"), type: .mpeg4Movie) { [weak self] url in
+            try WrappedExport.writeVideo(year, to: url) { p in
+                DispatchQueue.main.async { self?.say("Rendering video and GIF… \(Int(p * 100)) %") }
+            }
+        }
+    }
+
+    /// The Agent Arena over what is on screen: the year's from its day lines; a
+    /// day's, a week's or a month's read from the journals when asked for.
+    @objc private func saveArena() {
+        guard ready else { return }
+        let year = showingYear ? wrapped.wrap : nil
+        let range = self.range, end = player.wrap.end
+        save(name: fileName("png", " arena"), type: .png) { url in
+            let arena: AgentArena, title: String, span: String
+            if let year {
+                arena = year.arena
+                title = "Agent Arena · \(year.year)"
+                span = year.partial ? "On this Mac, since \(Wrapped.shortDate(year.since ?? year.start))."
+                    : "On this Mac, in \(year.year)."
+            } else {
+                arena = AgentArena.load(range, now: end)
+                title = "Agent Arena · " + (range == .today ? "Today" : range == .week ? "Week" : "Month")
+                span = range == .today ? "On this Mac, today." : "On this Mac, the last \(range.days) days."
+            }
+            guard let rep = WrappedExport.arenaCard(arena, title: title, span: span),
+                  let data = WrapExport.png(rep) else {
+                throw WrapExport.ExportError("the arena could not be drawn")
+            }
+            try data.write(to: url)
+        }
     }
 
     @objc private func copyCard() {
-        guard ready, let rep = WrapExport.card(exported, shape: .story), let data = WrapExport.png(rep) else { return }
+        guard ready, let data = cardPNG() else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(data, forType: .png)
@@ -274,13 +396,14 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func shareCard() {
-        guard ready, let rep = WrapExport.card(exported, shape: .story), let data = WrapExport.png(rep) else { return }
+        guard ready, let data = cardPNG() else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName("png"))
         guard (try? data.write(to: url)) != nil else { return }
         NSSharingServicePicker(items: [url]).show(relativeTo: shareButton.bounds, of: shareButton, preferredEdge: .minY)
     }
 
     private func fileName(_ ext: String, _ suffix: String = "") -> String {
+        if showingYear { return "AgentBar Wrapped \(wrapped.wrap.year)\(suffix).\(ext)" }
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         let day = f.string(from: Date(timeIntervalSince1970: player.wrap.end))
@@ -306,7 +429,11 @@ final class WrapWindow: NSObject, NSWindowDelegate {
                     if let error {
                         self?.say("Not saved: \(error.localizedDescription)")
                     } else {
-                        self?.say("Saved \(url.lastPathComponent)")
+                        let gif = url.deletingPathExtension().appendingPathExtension("gif")
+                        let both = url.pathExtension == "mp4" && self?.showingYear == true
+                            && FileManager.default.fileExists(atPath: gif.path)
+                        self?.say(both ? "Saved \(url.lastPathComponent) and \(gif.lastPathComponent)"
+                                       : "Saved \(url.lastPathComponent)")
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                 }

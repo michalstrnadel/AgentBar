@@ -577,8 +577,8 @@ struct DayWrap: Equatable {
     /// Who you were today, by the first rule in this table that holds. Ordered from
     /// the rarest to the most ordinary, so a remarkable day is never called ordinary;
     /// each reason quotes the number that earned it.
-    static func persona(for w: DayWrap, calendar: Calendar = .current) -> Persona {
-        let day = w.range.phrase
+    static func persona(for w: DayWrap, calendar: Calendar = .current, phrase: String? = nil) -> Persona {
+        let day = phrase ?? w.range.phrase
         if w.peak >= 3 {
             return Persona(title: "The Orchestrator",
                            reason: "\(w.peak) agents working at once at \(clock(w.peakAt, calendar))"
