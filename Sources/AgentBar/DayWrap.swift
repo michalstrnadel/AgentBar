@@ -185,6 +185,10 @@ struct DayWrap: Equatable {
     /// Two sessions that edited one file minutes apart (`Flyby`), oldest first.
     var crossings: [Flyby.Crossing] = []
     var receipt = Receipt()
+    /// The decision record's chain head at the period's end and how it verifies,
+    /// for the Trust Receipt. Nil when nothing in the ledger is linked yet, and in
+    /// every recap made from rows rather than from the file.
+    var ledger: LedgerVerify.Stamp?
     /// Each bin's agent time by agent, in the order of `agents` — the skyline's
     /// stacks. Empty bins are empty arrays.
     var stacks: [[Slice]] = []
@@ -561,8 +565,11 @@ struct DayWrap: Equatable {
                 break
             }
         }
-        return make(range, history: history, ledger: DecisionLedger.read(), work: work, edits: edits,
-                    awake: AwakeLog.read(), now: now, calendar: calendar)
+        var w = make(range, history: history, ledger: DecisionLedger.read(), work: work, edits: edits,
+                     awake: AwakeLog.read(), now: now, calendar: calendar)
+        w.ledger = LedgerVerify.stamp(LedgerSeal.shared.verify(url: DecisionLedger.fileURL),
+                                      from: w.start, to: w.end)
+        return w
     }
 
     // MARK: - Persona

@@ -548,10 +548,9 @@ function recordDecision(r, decision) {
   // DecisionLedger.row: which subagent asked, only when one did.
   if (r.agentId && r.agentType) rec.agentType = String(r.agentType);
   else if (r.agentId) rec.agentType = "subagent";
-  // Under the journal lock, so the app's prune cannot replace the file around it.
-  withJournalLock(decisionsFile, () => {
-    try { fs.appendFileSync(decisionsFile, JSON.stringify(rec) + "\n"); } catch {}
-  });
+  // Under the journal lock, so the app's prune cannot replace the file around it,
+  // and linked to the line before it (unsealed: the key is the app's alone).
+  appendDecisionRows([rec]);
 }
 
 // Whether a row is the person's own answer. `rule` (an AgentBar rule answered) and
@@ -569,6 +568,238 @@ function readDecisions() {
     if (o && o.shape && o.decision) out.push(o);
   }
   return out;
+}
+
+// --- the chain through decisions.jsonl (docs/protocol.md, "The chain") ---
+// Every row carries `prev`, the SHA-256 of the line before it exactly as it sits in
+// the file, so a row edited, removed, inserted or moved breaks the link of the row
+// after it. The macOS app also seals its rows (`mac`, an HMAC under a key in its
+// Keychain); this CLI has no key, so its rows go in linked and unsealed, and its
+// verify checks the links and says plainly that the seals are not its to check.
+// LedgerSeal.swift / LedgerVerify.swift are the other half.
+
+const sha256hex = (buf) => require("crypto").createHash("sha256").update(buf).digest("hex");
+
+// The non-empty lines of a buffer, numbered as an editor numbers them, with where
+// each starts. Bytes, never re-encoded: a hash is only worth something over the
+// exact bytes.
+function ledgerLines(buf) {
+  const out = [];
+  let start = 0, number = 0;
+  while (start <= buf.length) {
+    let end = buf.indexOf(0x0a, start);
+    if (end < 0) end = buf.length;
+    number++;
+    if (end > start) out.push({ number, offset: start, bytes: buf.subarray(start, end) });
+    if (end === buf.length) break;
+    start = end + 1;
+  }
+  return out;
+}
+
+// A sealed line ends `,"mac":"<64 hex>"}` — the seal goes last, so it comes off
+// without re-encoding anything.
+const hasSeal = (bytes) => bytes.length > 75
+  && /^,"mac":"[0-9a-f]{64}"\}$/.test(bytes.subarray(bytes.length - 74).toString("latin1"));
+
+const ledgerDay = (ts) => (Number.isFinite(ts) && ts > 0
+  ? new Date(ts * 1000).toISOString().slice(0, 10) : "an unknown day");
+
+// The rows, linked onto what the file holds now. Called under the journal lock.
+// A file that has rows but no chain yet (written before 1.67) gets a `start`
+// checkpoint first, which freezes those rows by hashing every byte above it.
+function chainedLines(file, rows) {
+  let buf = Buffer.alloc(0);
+  try { buf = fs.readFileSync(file); } catch {}
+  const lines = ledgerLines(buf);
+  let last = lines.length ? lines[lines.length - 1].bytes : null;
+  const parts = [];
+  // A torn last line must not swallow the next row.
+  if (buf.length && buf[buf.length - 1] !== 0x0a) parts.push(Buffer.from("\n"));
+  const emit = (o) => {
+    const line = Buffer.from(JSON.stringify({ ...o, prev: last ? sha256hex(last) : "" }));
+    parts.push(line, Buffer.from("\n"));
+    last = line;
+  };
+  if (lines.length && !buf.includes('"prev":"')) {
+    const before = Buffer.concat([buf, ...parts]);
+    emit({ v: 1, kind: "checkpoint", reason: "start", ts: now(), before: sha256hex(before), by: "cli" });
+  }
+  for (const r of rows) emit(r);
+  return Buffer.concat(parts);
+}
+
+function appendDecisionRows(rows) {
+  withJournalLock(decisionsFile, () => {
+    try {
+      fs.mkdirSync(path.dirname(decisionsFile), { recursive: true });
+      fs.appendFileSync(decisionsFile, chainedLines(decisionsFile, rows));
+    } catch {}
+  });
+}
+
+// What the app found when it last checked the seals (`decisions.verified.json`,
+// LedgerSeal.verifyAndRecord). Used only when the line it names is still there,
+// byte for byte; otherwise it is about a file that no longer exists.
+function readVerdict(file) {
+  const v = readJSON(path.join(path.dirname(file), "decisions.verified.json"));
+  return v && typeof v === "object" && Number.isInteger(v.line) && typeof v.hash === "string" ? v : null;
+}
+
+// LedgerVerify.verify, clause for clause, without a key: the links are checked
+// here, and the seals count as checked only up to the line the app's own verdict
+// names. Status: empty | intact | partial | broken; exit 0 | 0 | 2 | 1.
+function verifyLedger(buf, verdict) {
+  const r = { status: "empty", lines: 0, rows: 0, preChain: 0, sealed: 0, sealedRows: 0, sealsChecked: 0,
+    uncheckedSeals: 0, unsealed: 0, unsealedTail: 0, unlinked: 0, firstUnlinked: 0, firstBreak: null,
+    gaps: [], facts: [], head: "", headLine: 0, lastSealedLine: 0, checkpoints: [], appChecked: null };
+  const lines = buf ? ledgerLines(buf) : [];
+  if (!lines.length) return r;
+  const parsed = lines.map((l) => {
+    let o = null;
+    try { o = JSON.parse(l.bytes.toString("utf8")); } catch {}
+    if (!o || typeof o !== "object" || Array.isArray(o)) o = null;
+    return { ...l, hash: sha256hex(l.bytes), o, sealed: hasSeal(l.bytes) };
+  });
+  let covered = 0;
+  if (verdict) {
+    const at = parsed.find((p) => p.number === verdict.line);
+    if (at && at.hash === verdict.hash) {
+      covered = verdict.line;
+      r.appChecked = { ts: verdict.ts, line: verdict.line, status: verdict.status };
+    }
+  }
+  const breakAt = (line, why) => { if (!r.firstBreak) r.firstBreak = { line, why }; };
+  const plural = (n, one, many) => (n === 1 ? one : many);
+  let started = false, previous = null, unsealedLines = [];
+  parsed.forEach((p, i) => {
+    r.lines++;
+    const isCp = !!p.o && p.o.kind === "checkpoint";
+    if (!isCp) r.rows++;
+    const prev = p.o && typeof p.o.prev === "string" ? p.o.prev : null;
+    if (prev === null) {
+      if (started) { r.unlinked++; if (!r.firstUnlinked) r.firstUnlinked = p.number; } else r.preChain++;
+      previous = p;
+      return;
+    }
+    if (prev !== (previous ? previous.hash : "")) {
+      breakAt(p.number, previous
+        ? `it does not follow line ${previous.number} — a row was changed, removed, inserted or moved there`
+        : "the lines that came before it are gone");
+    }
+    if (isCp) {
+      if (p.o.before !== sha256hex(buf.subarray(0, p.offset))) {
+        breakAt(p.number, "the lines above this checkpoint changed after it was written");
+      }
+      const when = ledgerDay(Number(p.o.ts));
+      const dropped = Number.isInteger(p.o.dropped) ? p.o.dropped : 0;
+      if (p.o.reason === "start") {
+        if (started) breakAt(p.number, "it starts the chain again after it had begun");
+      } else if (p.o.reason === "rekey") {
+        if (!p.sealed) breakAt(p.number, "a change of key that nobody sealed");
+      } else if (p.o.reason === "prune") {
+        if (!p.sealed) r.gaps.push(`${dropped} ${plural(dropped, "row was", "rows were")} pruned on ${when} by something without the key (line ${p.number})`);
+        const note = typeof p.o.priorNote === "string" ? p.o.priorNote : "";
+        if (p.o.prior === "broken") breakAt(p.number, `before the prune on ${when} the record was already broken${note ? ` (${note.replace(/\.$/, "")})` : ""}`);
+        else if (p.o.prior === "partial") r.facts.push(`before the prune on ${when} part of it could not be proven`);
+        else if (p.o.prior === "unchecked") r.facts.push(`the prune on ${when} could not check what it dropped`);
+      } else if (p.o.reason === "forget") {
+        if (i !== 0) breakAt(p.number, "the record was emptied in the middle of itself");
+        r.facts.push(`emptied by agentbar forget on ${when} (${dropped} ${plural(dropped, "row", "rows")})`);
+      } else {
+        r.gaps.push(`line ${p.number} is a checkpoint this version does not know`);
+      }
+      r.checkpoints.push({ line: p.number, reason: String(p.o.reason || ""), ts: Number(p.o.ts) || 0, dropped, sealed: p.sealed });
+    }
+    started = true;
+    if (p.sealed) {
+      r.sealed++;
+      if (!isCp) r.sealedRows++;
+      r.lastSealedLine = p.number;
+      if (p.number <= covered && r.appChecked.status !== "broken") r.sealsChecked++;
+      else r.uncheckedSeals++;
+    } else {
+      r.unsealed++;
+      unsealedLines.push(p.number);
+    }
+    previous = p;
+  });
+  const last = parsed[parsed.length - 1];
+  r.head = last.hash;
+  r.headLine = last.number;
+  r.unsealedTail = unsealedLines.filter((n) => n > r.lastSealedLine).length;
+  if (r.appChecked && r.appChecked.status === "broken") {
+    breakAt(Number.isInteger(verdict.brokenAt) ? verdict.brokenAt : 0,
+            `AgentBar found it broken on ${ledgerDay(Number(verdict.ts))}${verdict.why ? ": " + verdict.why : ""}`);
+  } else if (r.appChecked && r.appChecked.status === "partial" && typeof verdict.summary === "string") {
+    r.gaps.push(`AgentBar's own check on ${ledgerDay(Number(verdict.ts))}: ${verdict.summary.replace(/^Partial: /, "").replace(/\.$/, "")}`);
+  }
+  if (r.unsealedTail) {
+    const n = r.unsealedTail;
+    r.gaps.push(r.sealed === 0
+      ? `${n} ${plural(n, "row", "rows")} linked but not sealed — nothing that wrote them holds the key`
+      : `the last ${n} ${plural(n, "row is", "rows are")} linked but not sealed yet`);
+  }
+  if (r.uncheckedSeals) {
+    r.gaps.push(`${r.uncheckedSeals} ${plural(r.uncheckedSeals, "seal", "seals")} not checked — the key is in AgentBar's Keychain item, not here`);
+  }
+  if (r.unlinked) {
+    r.gaps.push(`${r.unlinked} ${plural(r.unlinked, "row", "rows")} with no link (first at line ${r.firstUnlinked}) — written by something older than AgentBar 1.67, or by hand`);
+  }
+  if (!started) r.gaps.push(`the chain has not begun: ${r.preChain} ${plural(r.preChain, "row", "rows")} from before AgentBar 1.67`);
+  r.status = r.firstBreak ? "broken" : r.gaps.length ? "partial" : "intact";
+  return r;
+}
+
+function ledgerSummary(r) {
+  if (r.status === "empty") return "No decisions recorded yet.";
+  if (r.status === "broken") {
+    const b = r.firstBreak;
+    return b.line > 0 ? `Broken at line ${b.line}: ${b.why}.` : `Broken: ${b.why}.`;
+  }
+  const parts = [`${r.rows} row${r.rows === 1 ? "" : "s"}, ${r.sealedRows} sealed`];
+  const covered = r.unsealed - r.unsealedTail;
+  if (covered > 0) parts.push(`${covered} written without the key, each covered by a later seal`);
+  if (r.preChain > 0 && r.status === "intact") parts.push(`${r.preChain} from before the chain began, unchanged since it did`);
+  parts.push(...r.facts);
+  return (r.status === "intact" ? "Intact: " : "Partial: ")
+    + (r.status === "partial" ? [...r.gaps, ...parts] : parts).join("; ") + ".";
+}
+
+const ledgerExit = (r) => ({ empty: 0, intact: 0, broken: 1, partial: 2 })[r.status];
+
+// `agentbar ledger verify [file] [--json]`.
+function ledgerCmd(argv, json) {
+  const [sub, ...rest] = argv.filter((a) => a !== "--json");
+  if (sub !== "verify") {
+    console.error("usage: agentbar ledger verify [file] [--json]");
+    process.exitCode = 64;
+    return;
+  }
+  const file = rest[0] ? path.resolve(rest[0]) : decisionsFile;
+  let buf = null;
+  try { buf = fs.readFileSync(file); } catch {}
+  const r = verifyLedger(buf, readVerdict(file));
+  const summary = ledgerSummary(r);
+  process.exitCode = ledgerExit(r);
+  if (json) {
+    const { appChecked, ...rest2 } = r;
+    console.log(JSON.stringify({ file, ...rest2, summary, appChecked, exit: process.exitCode }, null, 2));
+    return;
+  }
+  console.log(`${file}\n${summary}`);
+  if (r.status === "empty") return;
+  console.log(dim(`  head      ${r.head.slice(0, 12)} (line ${r.headLine}; full: ${r.head})`));
+  if (r.appChecked) {
+    console.log(dim(`  seals     checked by AgentBar on ${ledgerDay(Number(r.appChecked.ts))} through line ${r.appChecked.line}`));
+  } else if (r.sealed) {
+    console.log(dim("  seals     not checked here: the key never leaves AgentBar's Keychain item. AgentBar checks them"
+      + " at launch and every six hours, and leaves its verdict in decisions.verified.json."));
+  }
+  if (r.preChain) console.log(dim(`  before    ${r.preChain} row${r.preChain === 1 ? "" : "s"} from before the chain began`));
+  for (const c of r.checkpoints) {
+    console.log(dim(`  line ${c.line}    ${c.reason}${c.dropped ? `, ${c.dropped} dropped` : ""} on ${ledgerDay(c.ts)}${c.sealed ? ", sealed" : ""}`));
+  }
 }
 
 function answer(r, behavior, note) {
@@ -784,9 +1015,22 @@ function printApprovalsJsonl(argv) {
   const rows = readDecisions().filter((r) => since === null || r.ts >= since).sort((a, b) => a.ts - b.ts);
   const iso = (t) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const sortKeys = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
-  const out = [JSON.stringify(sortKeys({ agentbarExport: 1, generator: "agentbar CLI",
-    generated: iso(now()), rows: rows.length, since: since === null ? null : iso(since) }))];
-  for (const r of rows) out.push(JSON.stringify(sortKeys(r)));
+  const header = { agentbarExport: 1, generator: "agentbar CLI",
+    generated: iso(now()), rows: rows.length, since: since === null ? null : iso(since) };
+  // The rows below are a copy; the seal is on the file they came from. The header
+  // names that file's chain head now and how to check it (DecisionLedger.jsonl).
+  let buf = null;
+  try { buf = fs.readFileSync(decisionsFile); } catch {}
+  const chain = verifyLedger(buf, readVerdict(decisionsFile));
+  if (chain.status !== "empty") {
+    header.chain = { head: chain.head, line: chain.headLine, state: chain.status, summary: ledgerSummary(chain),
+      verify: `agentbar ledger verify ${shownBase}/decisions.jsonl (exit 0 intact, 1 broken, 2 partly unproven); its head must match this one` };
+  }
+  const out = [JSON.stringify(sortKeys(header))];
+  for (const r of rows) {
+    const { prev, mac, ...rest } = r;
+    out.push(JSON.stringify(sortKeys(rest)));
+  }
   process.stdout.write(out.join("\n") + "\n");
 }
 
@@ -1133,9 +1377,21 @@ function printRules(json) {
 function forget() {
   const n = readDecisions().length;
   // Locked like a prune, so a row the app is appending lands before the removal
-  // or after it, and is never half of either.
+  // or after it, and is never half of either. What is left is one line that keeps
+  // no decision: a checkpoint saying the record was emptied, when, of how many
+  // rows, and the hash of the line it ended on — so the emptying is itself on the
+  // record, and the app's seal check reads it as that rather than as a file that
+  // vanished (docs/protocol.md, "The chain").
   withJournalLock(decisionsFile, () => {
-    try { fs.rmSync(decisionsFile, { force: true }); } catch {}
+    let buf = null;
+    try { buf = fs.readFileSync(decisionsFile); } catch {}
+    const lines = buf ? ledgerLines(buf) : [];
+    if (!lines.length) { try { fs.rmSync(decisionsFile, { force: true }); } catch {} return; }
+    const mark = { v: 1, kind: "checkpoint", reason: "forget", ts: now(), before: sha256hex(Buffer.alloc(0)),
+      dropped: n, replaced: sha256hex(lines[lines.length - 1].bytes), by: "cli", prev: "" };
+    const t = decisionsFile + "." + process.pid + ".tmp";
+    try { fs.writeFileSync(t, JSON.stringify(mark) + "\n"); fs.renameSync(t, decisionsFile); }
+    catch { try { fs.rmSync(t, { force: true }); fs.rmSync(decisionsFile, { force: true }); } catch {} }
   });
   console.log(`Forgot ${n} decision${n === 1 ? "" : "s"} (${decisionsFile}).`);
 }
@@ -2234,6 +2490,20 @@ function doctor(json) {
           (counts.length ? counts.join(", ") : "none")
           + " — applied by the AgentBar app; this command only lists them.");
     }
+  }
+
+  // Whether the record of what agents were allowed still says what it said when it
+  // was written — the app's Diagnostics row of the same id. The links are checked
+  // here; the seals only as far as the app's own last verdict reaches.
+  {
+    let buf = null;
+    try { buf = fs.readFileSync(decisionsFile); } catch {}
+    const r = verifyLedger(buf, readVerdict(decisionsFile));
+    const summary = ledgerSummary(r);
+    const st = { empty: "skipped", intact: "ok", partial: "warn", broken: "fail" }[r.status];
+    add("ledger.chain", "Decision record", st, r.status === "empty" ? summary : `${summary} Head ${r.head.slice(0, 12)}.`,
+        r.status === "broken" ? `Something other than AgentBar changed ${shownBase}/decisions.jsonl. Copy it somewhere safe; \`agentbar ledger verify\` names the line.`
+        : r.status === "partial" ? "Nothing contradicts the record; the part named is just not proven. `agentbar ledger verify` lists it." : null);
   }
 
   const stale = [];
@@ -3428,7 +3698,7 @@ const json = argv.includes("--json");
 // file's half of every rule the app implements too to Tests/Fixtures — nothing
 // runs; the functions the fixtures pin are handed over instead.
 if (require.main !== module) {
-  module.exports = { readRules, decisionShape, decisionShapeOfCall, decisionVerb, parseWireDisabled, loadWireDisabled,
+  module.exports = { verifyLedger, ledgerSummary, chainedLines, readRules, decisionShape, decisionShapeOfCall, decisionVerb, parseWireDisabled, loadWireDisabled,
                      loadWireEnabled, effectiveDisabled, modWired, modUnwired,
                      displayName, sessions, plausibleTime, HOOK_WIRING, wiringVerdict, wiringCommand };
 } else switch (cmd) {
@@ -3444,6 +3714,7 @@ if (require.main !== module) {
   case "approvals": printApprovals(argv, json); break;
   case "rules": printRules(json); break;
   case "forget": forget(); break;
+  case "ledger": ledgerCmd(argv, json); break;
   case "doctor": doctor(json); break;
   case "install-hooks": refuseUnderCustomBase(cmd); installHooks({ args: argv }); break;
   case "wire": refuseUnderCustomBase(cmd); setWired(argv, true); break;
@@ -3467,6 +3738,8 @@ if (require.main !== module) {
                                   (--format jsonl: every field, one JSON object a line)
   agentbar rules                  the rules you wrote and what each one has done [--json]
   agentbar forget                 empty the decision ledger
+  agentbar ledger verify [file]   is the decision ledger as it was written? names the first bad line;
+                                  exits 0 intact, 1 broken, 2 partly unproven [--json]
   agentbar doctor [--json]        why an agent isn't showing up: hooks, node path, permissions
   agentbar report --agent ID --state STATE [--label L] [--name N] [--project P] [--cwd C]
                  [--session S] [--pid N] [--prompt T] [--recap T]

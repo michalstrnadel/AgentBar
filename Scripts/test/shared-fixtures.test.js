@@ -169,3 +169,13 @@ test("test run: the hook calls the same commands a test run", () => {
   assert.ok(f.cases.length >= 15);
   for (const c of f.cases) assert.equal(isTestRun(c.command), c.test, JSON.stringify(c.command));
 });
+
+test("ledger chain: the CLI's verdict without a key is the app's", () => {
+  const f = fixture("ledger-chain");
+  assert.ok(f.cases.length >= 12);
+  for (const c of f.cases) {
+    const r = cli.verifyLedger(Buffer.from(c.lines.map((l) => l + "\n").join("")), null);
+    assert.equal(r.status, c.noKey.status, `${c.name}: status`);
+    if (c.noKey.line !== undefined) assert.equal(r.firstBreak && r.firstBreak.line, c.noKey.line, `${c.name}: line`);
+  }
+});

@@ -214,6 +214,7 @@ enum Diagnostics {
         out += pluginChecks(home: home)
         out += claudeConfigDirCheck(home: home)
         out += ruleChecks(base: base)
+        out += [ledgerCheck(base: base)]
         out += orphanChecks(base: base, now: now)
         out += appChecks()
         return out
@@ -719,6 +720,35 @@ enum Diagnostics {
                           fix: "Fix ~/.agentbar/rules.json, or move it aside and write the "
                                + "rules again in Settings ▸ Rules. Nothing is applied "
                                + "while any of it is wrong.")]
+        }
+    }
+
+    /// Whether the record of what agents were allowed still says what it said when
+    /// it was written (`LedgerSeal`, `LedgerVerify`). A break fails, because it is
+    /// the one thing here nobody but an edit produces; anything only partly proven
+    /// warns and says which part. Reads the key and the head, writes nothing.
+    static func ledgerCheck(base: URL, seal: LedgerSeal = .shared) -> Check {
+        let title = "Decision record"
+        let url = base.appendingPathComponent("decisions.jsonl", isDirectory: false)
+        let r = seal.verify(url: url)
+        let trouble = seal.trouble.map { " Rows are going in unsealed. \($0)" } ?? ""
+        switch r.status {
+        case .empty:
+            return Check(id: "ledger.chain", title: title, status: trouble.isEmpty ? .skipped : .warn,
+                         detail: r.summary + trouble)
+        case .intact:
+            return Check(id: "ledger.chain", title: title, status: trouble.isEmpty ? .ok : .warn,
+                         detail: r.summary + " Head \(r.shortHead)." + trouble)
+        case .partial:
+            return Check(id: "ledger.chain", title: title, status: .warn,
+                         detail: r.summary + " Head \(r.shortHead)." + trouble,
+                         fix: "Nothing contradicts the record; the part named is just not proven. "
+                              + "`agentbar ledger verify` lists it line by line.")
+        case .broken:
+            return Check(id: "ledger.chain", title: title, status: .fail,
+                         detail: r.summary + trouble,
+                         fix: "Something other than AgentBar changed ~/.agentbar/decisions.jsonl. Copy it "
+                              + "somewhere safe before anything prunes it; `agentbar ledger verify` names the line.")
         }
     }
 

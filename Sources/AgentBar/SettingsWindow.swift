@@ -1102,7 +1102,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let since = DecisionLedger.since(days)
             let rows = since.map { s in all.filter { $0.ts >= s } } ?? all
             let text = format.indexOfSelectedItem == 1
-                ? DecisionLedger.jsonl(rows, generator: "AgentBar \(AppMenuModel.appVersion)", since: since)
+                ? DecisionLedger.jsonl(rows, generator: "AgentBar \(AppMenuModel.appVersion)", since: since,
+                                       chain: LedgerSeal.shared.verify(url: DecisionLedger.fileURL))
                 : DecisionLedger.csv(rows)
             do {
                 try text.write(to: url, atomically: true, encoding: .utf8)

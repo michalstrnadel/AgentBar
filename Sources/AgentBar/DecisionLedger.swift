@@ -248,14 +248,24 @@ final class DecisionLedger {
     /// object per line, every field the row has — session, project, Claude Code's
     /// reason, the tool call's id, the subagent — oldest first, after one header
     /// line that says what this is, who wrote it and what span it covers.
+    ///
+    /// With `chain`, the header also names the ledger's chain head at the moment of
+    /// export and how it verified, and says how to check it: the rows below are a
+    /// copy, and the file they were copied from is what the seal is on.
     static func jsonl(_ rows: [Record], generator: String, since: TimeInterval?,
-                      now: Date = Date()) -> String {
+                      chain: LedgerVerify.Report? = nil, now: Date = Date()) -> String {
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime]
         let sorted = rows.sorted { $0.ts < $1.ts }
         var header: [String: Any] = ["agentbarExport": 1, "generator": generator,
                                      "generated": stamp.string(from: now), "rows": sorted.count]
         header["since"] = since.map { stamp.string(from: Date(timeIntervalSince1970: $0)) } ?? NSNull()
+        if let c = chain, c.status != .empty {
+            header["chain"] = ["head": c.head, "line": c.headLine, "state": c.status.rawValue,
+                               "summary": c.summary,
+                               "verify": "agentbar ledger verify ~/.agentbar/decisions.jsonl (exit 0 intact, "
+                                   + "1 broken, 2 partly unproven); its head must match this one"]
+        }
         func line(_ o: [String: Any]) -> String {
             guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])
             else { return "{}" }
@@ -780,16 +790,17 @@ final class DecisionLedger {
     static let didAppend = Notification.Name("AgentBarDecisionLedgerDidAppend")
 
     /// True only when every byte reached the file.
+    ///
+    /// Each row goes in linked to the one before it and, when the key is at hand,
+    /// sealed (`LedgerSeal`). The seal is made from what is already in memory and
+    /// never waits on the Keychain: whether a row is written, and what it says, is
+    /// decided before the chain is ever consulted.
     @discardableResult
-    static func append(_ records: [Record], to url: URL = DecisionLedger.fileURL) -> Bool {
-        let lines = records.compactMap { r -> String? in
-            guard let data = try? JSONSerialization.data(withJSONObject: r.json,
-                                                         options: [.sortedKeys]),
-                  let line = String(data: data, encoding: .utf8)
-            else { return nil }
-            return line + "\n"
-        }
-        guard !lines.isEmpty, let data = lines.joined().data(using: .utf8) else { return false }
+    static func append(_ records: [Record], to url: URL = DecisionLedger.fileURL,
+                       seal: LedgerSeal = .shared,
+                       now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+        let rows = records.map(\.json).filter { JSONSerialization.isValidJSONObject($0) }
+        guard !rows.isEmpty else { return false }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         // O_APPEND, like the history: the app and a CLI on a shared home must not be
@@ -797,6 +808,9 @@ final class DecisionLedger {
         // the CLI's — sits between its read and its rename. A lock still busy past
         // its wait does not stop the row; the row goes in unguarded, as it used to.
         let ok = JournalLock.around(url, inProcess: fileLock) { _ -> Bool in
+            let prepared = seal.chain(rows, onto: url, now: now)
+            let data = prepared.data
+            guard !data.isEmpty else { return false }
             let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
             guard fd >= 0 else {
                 NSLog("AgentBar: decisions.jsonl could not be opened (errno %d)", errno)
@@ -806,8 +820,10 @@ final class DecisionLedger {
             let written = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
             guard written == data.count else {
                 NSLog("AgentBar: decisions.jsonl took %d of %d bytes", written, data.count)
+                seal.forgetTail(of: url)
                 return false
             }
+            seal.didWrite(prepared, to: url, now: now)
             return true
         }
         guard ok else { return false }
@@ -821,41 +837,48 @@ final class DecisionLedger {
     static let maxClaudeRecords = 5_000
 
     static func prune(url: URL = DecisionLedger.fileURL,
-                      now: TimeInterval = Date().timeIntervalSince1970) {
+                      now: TimeInterval = Date().timeIntervalSince1970,
+                      seal: LedgerSeal = .shared) {
+        // Read from the Keychain before the lock, never under it: an append on the
+        // approval path may be waiting for that lock.
+        let head = seal.head(for: url)
         JournalLock.around(url, inProcess: fileLock) { outcome in
             // Busy past the wait: the CLI is pruning, or was stopped holding the
             // lock. Either way this pass is not ours; the next is six hours away.
             guard outcome != .busy else { return }
-            pruneLocked(url: url, now: now)
+            pruneLocked(url: url, now: now, seal: seal, head: head)
         }
     }
 
-    private static func pruneLocked(url: URL, now: TimeInterval) {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    private static func pruneLocked(url: URL, now: TimeInterval, seal: LedgerSeal,
+                                    head: LedgerSeal.Head?) {
+        guard let data = try? Data(contentsOf: url) else { return }
+        let lines = LedgerSeal.lines(of: data)
         // A line this version cannot read — a row from a newer AgentBar, a hand edit
         // gone wrong — is not this version's to delete. It stays, word for word, and
-        // only rows that were understood are aged out.
-        let unread = lines.filter { Record(jsonLine: $0) == nil }
-        let all = lines.compactMap { Record(jsonLine: $0) }
-        let fresh = all.enumerated().filter { now - $0.element.ts <= maxAge }
-        var own = fresh.filter { $0.element.via != "claude" }
-        var claude = fresh.filter { $0.element.via == "claude" }
+        // only rows that were understood are aged out. A checkpoint is the chain's
+        // own bookkeeping: the one written below takes its place.
+        let parsed = lines.map { (line: $0, record: Record(jsonLine: String(decoding: $0.bytes, as: UTF8.self))) }
+        let unread = parsed.filter { $0.record == nil && !LedgerSeal.isCheckpoint($0.line.bytes) }.map(\.line.bytes)
+        let all = parsed.compactMap { p in p.record.map { (line: p.line.number, record: $0) } }
+        let fresh = all.enumerated().filter { now - $0.element.record.ts <= maxAge }
+        var own = fresh.filter { $0.element.record.via != "claude" }
+        var claude = fresh.filter { $0.element.record.via == "claude" }
         if own.count > maxRecords { own = Array(own.suffix(maxRecords)) }
         if claude.count > maxClaudeRecords { claude = Array(claude.suffix(maxClaudeRecords)) }
         // Back in file order: the two ceilings choose what stays, not where it sits.
         let kept = (own + claude).sorted { $0.offset < $1.offset }.map(\.element)
         guard kept.count != all.count else { return }
-        let body = kept.compactMap { r -> String? in
-            guard let d = try? JSONSerialization.data(withJSONObject: r.json,
-                                                      options: [.sortedKeys])
-            else { return nil }
-            return String(data: d, encoding: .utf8)
-        }
-        let out = (unread + body).joined(separator: "\n")
+        // Linked again from a checkpoint that names what went and how the record
+        // stood before it did (`LedgerSeal.pruned`), so a pruned file still verifies.
+        let out = seal.pruned(old: data, unread: unread,
+                              kept: kept.map { (row: $0.record.json, line: $0.line) },
+                              dropped: all.count - kept.count, head: head, url: url, now: now)
         do {
-            try (out.isEmpty ? "" : out + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try out.data.write(to: url, options: .atomic)
+            seal.didWrite(out, to: url, now: now)
         } catch {
+            seal.forgetTail(of: url)
             NSLog("AgentBar: decisions.jsonl was not pruned: \(error)")
         }
     }

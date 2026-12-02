@@ -306,6 +306,32 @@ struct SharedFixtureTests {
         }
     }
 
+    /// The chain through `decisions.jsonl`: the same verdict, and the same first bad
+    /// line, as the CLI gets without the key — and with the key, the seals the
+    /// fixture's own generator made are checked, so a seal written by one language
+    /// verifies in the other.
+    @Test func ledgerChainsAgreeWithTheFixture() throws {
+        let f = try Self.load("ledger-chain")
+        let hex = Array(try #require(f["key"] as? String))
+        let key = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(hex[$0...$0 + 1]), radix: 16) ?? 0 })
+        let cases = Self.cases(f)
+        #expect(cases.count >= 12)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let lines = c["lines"] as? [String] ?? []
+            let data = Data(lines.map { $0 + "\n" }.joined().utf8)
+            for (expect, k) in [(c["noKey"], nil as Data?), (c["withKey"], key)] {
+                let e = expect as? [String: Any] ?? [:]
+                let r = LedgerVerify.verify(data, key: k, head: nil)
+                let which = k == nil ? "without the key" : "with the key"
+                #expect(r.status.rawValue == e["status"] as? String, "\(name), \(which): status")
+                if let line = e["line"] as? Int {
+                    #expect(r.firstBreak?.line == line, "\(name), \(which): line")
+                }
+            }
+        }
+    }
+
     /// `$LIVE`, `$DEAD`, `$NOW` and `$NOW-N`, exactly as the CLI half fills them.
     static func filled(_ row: String, now: Int, live: Int) -> String {
         var out = row.replacingOccurrences(of: "$LIVE", with: "\(live)")

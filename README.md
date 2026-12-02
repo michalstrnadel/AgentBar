@@ -194,6 +194,10 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   has been allowed five times and never refused, **✓ Always** is pointed at — pointed
   at, never pressed. Kept in `~/.agentbar/decisions.jsonl`, never sent anywhere,
   switchable off in **Settings ▸ Approvals**, and `agentbar forget` empties it.
+  Every row is chained to the one before it and sealed with a key kept in your
+  Keychain, so the record can show nobody has edited it since:
+  `agentbar ledger verify` names the first line that was changed, and
+  **Diagnostics ▸ Decision record** says the same.
   Keystroke approvals (Antigravity, and Codex sessions older than its hooks) write
   **nothing**: a key pressed at a terminal is not a decision anybody here witnessed.
 - **Rules you wrote** — the one thing AgentBar will answer without asking, and only
@@ -410,7 +414,8 @@ thirty days.
   the same recap as a till slip — tool calls by name, what you approved and denied,
   what your rules answered and auto mode stopped, the riskiest command that was
   stopped (read off the ledger's first 60 characters, so its reach is a lower
-  bound), and the cost where the Claude Code mod measured it.
+  bound), the cost where the Claude Code mod measured it, and the decision record's
+  chain head with whether it still verifies.
 - **Crossed paths**: when two sessions edit the same file within ten minutes, Your
   Day says so ("Codex and Claude both edited auth.swift, 4 min apart"), and while
   both are live each row carries an amber chip — "also edited by Codex · 3m". Only
@@ -617,6 +622,7 @@ agentbar usage           # what's left of each provider's quota
 agentbar approvals       # the prompts you keep answering (--days N, --json)
 agentbar rules           # the rules you wrote and what each has done (--json)
 agentbar forget          # empty the decision ledger
+agentbar ledger verify   # has the ledger been edited? exit 0 intact, 1 broken, 2 partly unproven
 agentbar doctor          # why an agent isn't showing up; --json for a bug report
 ```
 
