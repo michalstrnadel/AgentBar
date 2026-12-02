@@ -57,8 +57,11 @@ jobs:
       - name: Find the CI build of the tagged commit
         run: |
           SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" -q .sha)"
+          # Judged by the run's conclusion, not by `--status success`: since 2026-12 that
+          # API filter returns nothing for a run that did succeed (v1.66.0's did).
           RUN="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" \
-                   --event push --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+                   --event push --limit 10 --json databaseId,conclusion \
+                   -q '[.[] | select(.conclusion == "success")][0].databaseId // empty')"
           if [ -z "$RUN" ]; then
             echo "::error::no successful push run of ci.yml for $TAG ($SHA)"
             exit 1
