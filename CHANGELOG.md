@@ -3,7 +3,7 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## 1.66.0 - 2026-11-25
+## 1.66.0 - 2026-12-02
 
 ### Changed
 

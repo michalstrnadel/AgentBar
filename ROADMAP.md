@@ -57,12 +57,9 @@ stars.
 
 ### Delivery — trust
 
-- **Notarized by Apple.** The Developer ID is in hand (2026-11-23). 1.65.1 is the
-  bridge every installed copy needs to accept the new signer; 1.66.0, the first
-  notarized release (app and disk image, stapled), follows once installs have
-  had time to reach it — prepared on the `notarized` branch. Then the cask and
-  install script stop stripping quarantine, and a shared DMG opens without a
-  warning.
+- **Notarized by Apple** — 1.66.0 (2026-12-02) is the first notarized release, the
+  app and the disk image both, stapled. The cask and the install script no longer
+  strip quarantine, and a shared DMG opens without a warning.
 
 ### Delivery — keeping up with the agents
 
