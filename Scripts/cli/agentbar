@@ -14,6 +14,9 @@
 //                                   so hooks offer remote approval while it runs.
 //   agentbar waybar                 one-line JSON for waybar/polybar custom modules
 //                                   (each call refreshes the heartbeat; poll <= 30s)
+//   agentbar statusline             one line for Claude Code's statusLine: who else waits
+//                                   on you, how many work, quota left. Reads only.
+//                                   --install [--force|--compose] / --uninstall wire it
 //   agentbar history [--days N]     what finished today, with what it cost and what
 //                                   moved in the repo — state.d forgets, this doesn't
 //   agentbar doctor [--json]        diagnose a silent integration: hooks wired?
@@ -3219,6 +3222,16 @@ function setWired(argv, wired) {
   if (backupsKept) console.log(`Each settings file changed above was kept as it was, beside itself (*${BACKUP_MARK}<time>; the last ${BACKUP_KEEP} stay).`);
 }
 
+// The node to write into a config that outlives this run (see installHooks).
+function stableNode() {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const self = real(process.execPath);
+  if (!self) return process.execPath;
+  const stable = ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node",
+                  path.join(os.homedir(), ".local/bin/node")];
+  return stable.find((c) => c !== process.execPath && real(c) === self) || process.execPath;
+}
+
 function installHooks({ only = null, args = [] } = {}) {
   // --skip a,b adds to ~/.agentbar/wire-disabled; --only a,b makes every other
   // agent install-hooks knows the disabled set (ids it does not know stay as they
@@ -3286,14 +3299,7 @@ function installHooks({ only = null, args = [] } = {}) {
   // the macOS installer's findNode() uses, so both installers agree. When none of
   // them is this node (a bare nvm/fnm setup with no stable alias), execPath stays:
   // no worse than before, and still correct today.
-  const node = (() => {
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
-    const self = real(process.execPath);
-    if (!self) return process.execPath;
-    const stable = ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node",
-                    path.join(os.homedir(), ".local/bin/node")];
-    return stable.find((c) => c !== process.execPath && real(c) === self) || process.execPath;
-  })();
+  const node = stableNode();
 
   // Cursor and Antigravity run their hook via its shebang, and a GUI-launched app's
   // PATH is unreliable — `#!/usr/bin/env node` would silently never fire. Pin node.
@@ -3583,6 +3589,371 @@ function installHooks({ only = null, args = [] } = {}) {
   if (backupsKept) console.log(`Each settings file changed above was kept as it was, beside itself (*${BACKUP_MARK}<time>; the last ${BACKUP_KEEP} stay).`);
 }
 
+// MARK: - statusline (Claude Code's statusLine command)
+
+// One line under Claude Code's prompt, opt-in (`agentbar statusline --install`):
+// which OTHER sessions wait on you, how many others are working, what is left of
+// the quota, and a small Clawd. Claude Code runs it on its own events and every
+// refreshInterval seconds, so it is held to three things the other commands are not:
+// it never writes (sessions() and requests() prune, so this reads state.d itself),
+// it never fails (any error prints an empty line, exit 0), and it is done by
+// SL_HARD_MS whatever happens — a slow disk gets the line as far as it got. It is
+// not the mod's band (Scripts/mods/claude): the band is drawn by Claude Code inside
+// the mod and appears only while somebody waits; this is a status line the person
+// chose to have, and it has nothing to click.
+const SL_DEADLINE_MS = 200;   // stop reading rows here...
+const SL_HARD_MS = 280;       // ...and print, whatever is left, by here
+const SL_STDIN_MS = 120;      // Claude Code writes its JSON at once; a stdin left open is not waited for
+const SL_COMPOSE_MS = 2000;   // the person's previous line (--compose) gets what it always had, within reason
+const SL_MAX_ROWS = 64;       // state.d files read per run, like the band
+const SL_STALE_WAIT = 600;    // a waiting row this old is not "waiting" any more — the band's rule
+const SL_REFRESH = 10;        // seconds; without it an idle session would never hear about the others
+const SL_CLAWD = "▐▛█▜▌";
+const SL_VERB = { permission: "waits", question: "asks", held: "holds a command" };
+const SL_RANK = { permission: 0, question: 1, held: 2 };
+
+// Terminal cells, near enough: escapes and marks take none, emoji and East Asian
+// wide characters two. Only used to decide what to drop, never to pad.
+function cellWidth(s) {
+  let w = 0;
+  for (const ch of String(s).replace(/\x1b\[[0-9;]*m/g, "")) {
+    const cp = ch.codePointAt(0);
+    if (cp < 32 || (cp >= 0x7f && cp < 0xa0) || /[\p{Mn}\p{Me}\p{Cf}]/u.test(ch)) continue;
+    const wide = /\p{Emoji_Presentation}/u.test(ch)
+      || (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3)
+      || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60)
+      || (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x20000 && cp <= 0x3fffd);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+function cutToCells(s, cells) {
+  if (cellWidth(s) <= cells) return s;
+  let out = "";
+  for (const g of graphemes(s)) {
+    if (cellWidth(out + g) > cells - 1) break;
+    out += g;
+  }
+  return out + "…";
+}
+
+// Everything the line is made of, read and never written. A row that is gone,
+// half-written or not shaped like a row is simply not there.
+function slGather(payload, deadline) {
+  const g = { exists: false, waits: [], working: 0, quota: null };
+  try { g.exists = fs.statSync(base).isDirectory(); } catch {}
+  if (!g.exists) return g;
+  const p = isPlainObject(payload) ? payload : {};
+  const sid = typeof p.session_id === "string" ? p.session_id : "";
+  const mine = sid ? rSafeId(sid) : "";
+  const ws = isPlainObject(p.workspace) ? p.workspace : {};
+  const cwd = typeof p.cwd === "string" ? p.cwd : typeof ws.current_dir === "string" ? ws.current_dir : "";
+  // This session's own row: named by its session id (with whatever prefix a writer
+  // put on it), or carrying it. Without an id — run by hand — a Claude row in the
+  // same directory is taken for this one rather than reported back to it.
+  const isSelf = (id, row) => (sid
+    ? id === mine || row.sessionId === sid || (row.agent === "claude" && id.endsWith(mine))
+    : !!cwd && row.agent === "claude" && row.cwd === cwd);
+  let names = [];
+  try { names = fs.readdirSync(stateDir).filter((n) => n.endsWith(".json")).sort(); } catch {}
+  const t = now();
+  let read = 0;
+  for (const f of names) {
+    if (read >= SL_MAX_ROWS || Date.now() > deadline) break;
+    read++;
+    const id = f.slice(0, -".json".length);
+    const row = readJSON(path.join(stateDir, f));
+    if (!isPlainObject(row) || row.started === false || isSelf(id, row)) continue;
+    const pid = Number.isInteger(row.pid) && row.pid > 0 && row.pid <= 2147483647 ? row.pid : 0;
+    const ts = plausibleTime(row.ts);
+    if ((pid && !alive(pid)) || (ts && t - ts > 86400)) continue;
+    let state = row.state, since = ts;
+    if (state === "thinking" || state === "tool") {
+      if (row.agent === "antigravity" && t - ts > 90) continue;   // decayed to done, as in sessions()
+      // Held before it runs (mods.d `held`), and the row not written since: the
+      // session waits on the person though its row says working (SessionStore.isHeld).
+      if (row.agent === "claude") {
+        const side = readJSON(path.join(base, "mods.d", f));
+        const h = isPlainObject(side) && isPlainObject(side.held) ? plausibleTime(side.held.since) : 0;
+        if (h && !(ts > h)) { state = "held"; since = h; }
+      }
+      if (state !== "held") { g.working++; continue; }
+    } else if (state === "permission" || state === "question") {
+      if (ts && t - ts > SL_STALE_WAIT) continue;
+    } else continue;
+    const named = displayName(row.agent_name);
+    g.waits.push({
+      state, since,
+      name: AGENT_NAMES[row.agent] || named || (typeof row.agent === "string" && WIRE_ID.test(row.agent) ? row.agent : "An agent"),
+      project: typeof row.project === "string" ? displayName(row.project) : "",
+    });
+  }
+  // Most urgent first: an approval before a question before a held command, and
+  // within each, whoever has waited longest.
+  g.waits.sort((a, b) => SL_RANK[a.state] - SL_RANK[b.state] || (a.since || t) - (b.since || t));
+  g.quota = slQuota(p, deadline);
+  return g;
+}
+
+// The tightest window anyone measured: Claude Code's own figures for this session
+// (`rate_limits` in the payload) first, then the newest the Claude Code mod wrote
+// (mods.d). Nothing here calls a server or opens a Keychain. A window past its
+// reset is last window's news and is left out.
+function slQuota(p, deadline) {
+  const nowS = nowMs() / 1000;
+  const wins = [];
+  const take = (name, used, resets) => {
+    if (typeof used !== "number" || !Number.isFinite(used)) return;
+    if (resets && resets <= nowS) return;
+    wins.push({ name, used: Math.max(0, used) });
+  };
+  const NAMES = { five_hour: "5h", seven_day: "week", spend_limit: "spend" };
+  const label = (k) => NAMES[k] || displayName(k.replace(/_/g, " "));
+  if (isPlainObject(p.rate_limits)) {
+    for (const [k, w] of Object.entries(p.rate_limits))
+      if (isPlainObject(w)) take(label(k), w.used_percentage, plausibleTime(w.resets_at));
+  }
+  if (!wins.length && Date.now() <= deadline) {
+    const dir = path.join(base, "mods.d");
+    let files = [];
+    try {
+      files = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith("."))
+        .map((n) => { try { return [n, fs.statSync(path.join(dir, n)).mtimeMs]; } catch { return null; } })
+        .filter(Boolean).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    } catch {}
+    for (const [n] of files) {
+      const side = readJSON(path.join(dir, n));   // not atomic: a torn file is no news
+      const rl = isPlainObject(side) && Array.isArray(side.rate_limits) ? side.rate_limits : [];
+      for (const w of rl) {
+        if (!isPlainObject(w) || typeof w.kind !== "string") continue;
+        const at = Date.parse(w.resets_at || "");
+        take(label(w.kind), w.percent_used, Number.isFinite(at) ? at / 1000 : 0);
+      }
+      if (wins.length) break;
+    }
+  }
+  if (!wins.length) return null;
+  const w = wins.reduce((a, b) => (b.used > a.used ? b : a));
+  return { name: w.name, left: Math.max(0, Math.round(100 - w.used)) };
+}
+
+const slAge = (since) => {
+  const d = since ? now() - since : 0;
+  return d >= 3600 ? `${Math.floor(d / 3600)}h` : d >= 60 ? `${Math.floor(d / 60)}m` : "";
+};
+
+// The line, fitted to `budget` cells. What goes first when it does not fit is the
+// reverse of what matters: Clawd, then the quota, then the working count, then the
+// waits after the first (counted instead); the first wait is cut, never dropped.
+function slRender(g, colour, budget) {
+  if (!g.exists) return "";
+  const C = (code, s) => (colour && code ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const waits = g.waits.map((w) => {
+    const age = slAge(w.since);
+    return { text: `⏳ ${w.name} ${SL_VERB[w.state]}${age ? " " + age : ""}${w.project ? ` · ${w.project}/` : ""}`,
+             code: w.state === "question" ? "1;34" : "1;33" };
+  });
+  const busy = waits.length || g.working;
+  const clawd = { text: SL_CLAWD, code: busy ? "38;5;173" : "2;38;5;173" };
+  const working = g.working ? { text: `● ${g.working} working`, code: "32" } : null;
+  const quota = g.quota ? { text: `${g.quota.name} ${g.quota.left}% left`,
+                            code: g.quota.left <= 5 ? "31" : g.quota.left <= 20 ? "33" : "2" } : null;
+  let showClawd = true, showQuota = !!quota, showWorking = !!working, n = waits.length, showMore = true;
+  const build = () => [
+    ...(showClawd ? [clawd] : []),
+    ...waits.slice(0, n),
+    ...(showMore && n < waits.length ? [{ text: `+${waits.length - n} waiting`, code: "33" }] : []),
+    ...(showWorking ? [working] : []),
+    ...(showQuota ? [quota] : []),
+  ];
+  const width = (parts) => parts.reduce((s, x) => s + cellWidth(x.text), 0) + 2 * Math.max(0, parts.length - 1);
+  let parts = build();
+  while (width(parts) > budget) {
+    if (showClawd && parts.length > 1) showClawd = false;
+    else if (showQuota && parts.length > 1) showQuota = false;
+    else if (showWorking && parts.length > 1) showWorking = false;
+    else if (n > 1) n--;
+    else if (showMore && n < waits.length) showMore = false;
+    else break;
+    parts = build();
+  }
+  if (width(parts) > budget && parts.length) {
+    const rest = width(parts) - cellWidth(parts[0].text);
+    parts[0] = { ...parts[0], text: cutToCells(parts[0].text, Math.max(2, budget - rest)) };
+  }
+  return parts.map((x) => C(x.code, x.text)).join("  ");
+}
+
+function slColour(argv) {
+  if (argv.includes("--no-color")) return false;
+  if (process.env.NO_COLOR) return false;   // no-color.org: present and not empty
+  return process.env.TERM !== "dumb";
+}
+// Claude Code sets COLUMNS before each run and asks for lines 4 narrower; by hand
+// it is the terminal's width.
+function slBudget() {
+  const cols = parseInt(process.env.COLUMNS || "", 10) || process.stdout.columns || 120;
+  return Math.max(10, cols - 4);
+}
+
+function statusline(argv) {
+  if (argv.includes("--install") || argv.includes("--uninstall")) return statuslineInstall(argv);
+  const started = Date.now();
+  const ci = argv.indexOf("--compose");
+  const previous = ci >= 0 && typeof argv[ci + 1] === "string" ? argv[ci + 1] : "";
+  const colour = slColour(argv);
+  let printed = false;
+  // fs.writeSync, not console.log: stdout to a pipe is asynchronous on macOS, and
+  // the process exits on the next line.
+  const emit = (line) => {
+    if (printed) return;
+    printed = true;
+    try { fs.writeSync(1, (line || "") + "\n"); } catch {}
+    process.exit(0);
+  };
+  const ours = (payload, budget) => {
+    try { return slRender(slGather(payload, started + SL_DEADLINE_MS), colour, budget); } catch { return ""; }
+  };
+  setTimeout(() => emit(""), previous ? SL_STDIN_MS + SL_COMPOSE_MS + 100 : SL_HARD_MS);
+  slReadPayload((payload, raw) => {
+    if (!previous) return emit(ours(payload, slBudget()));
+    slCompose(previous, raw, (prev) => {
+      const text = prev.replace(/\s+$/, "");
+      if (!text) return emit(ours(payload, slBudget()));
+      const lines = text.split("\n");
+      const last = lines[lines.length - 1];
+      // Beside the person's last line while there is room for it, under it otherwise.
+      const room = slBudget() - cellWidth(last) - 2;
+      const beside = room >= 16 ? ours(payload, room) : "";
+      if (beside) lines[lines.length - 1] = last + "  " + beside;
+      else { const own = ours(payload, slBudget()); if (own) lines.push(own); }
+      emit(lines.join("\n"));
+    });
+  });
+}
+
+// The JSON Claude Code writes on stdin; null when there is none (run by hand) or
+// it is not an object.
+function slReadPayload(cb) {
+  let raw = "", done = false, timer = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (timer) clearTimeout(timer);
+    try { process.stdin.pause(); process.stdin.destroy(); } catch {}
+    let p = null;
+    try { p = JSON.parse(raw); } catch {}
+    cb(isPlainObject(p) ? p : null, raw);
+  };
+  try {
+    if (process.stdin.isTTY) return finish();
+    timer = setTimeout(finish, SL_STDIN_MS);
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (d) => { raw += d; if (raw.length > 1 << 20) finish(); });
+    process.stdin.on("end", finish);
+    process.stdin.on("error", finish);
+  } catch { finish(); }
+}
+
+// --compose: the person's previous statusLine command, run the way Claude Code ran
+// it (a shell, the same JSON on stdin), its output kept as it was.
+function slCompose(command, raw, cb) {
+  let out = "", done = false, child = null, timer = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    try { if (child && child.exitCode === null) child.kill("SIGKILL"); } catch {}
+    cb(out);
+  };
+  timer = setTimeout(finish, SL_COMPOSE_MS);
+  try {
+    child = require("child_process").spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "ignore"] });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("close", finish);
+    child.on("error", finish);
+    child.stdin.on("error", () => {});
+    child.stdin.end(raw);
+  } catch { finish(); }
+}
+
+// Our statusLine command, and what an installed one says about itself: the
+// previous command it composes with, and whether install added the refreshInterval
+// (so uninstall takes away exactly what it put there and nothing of the person's).
+const shQuote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+function slCommand(compose, addedRefresh) {
+  const head = `"${stableNode()}" "${path.resolve(process.argv[1])}" statusline`;
+  return head + (compose !== null ? ` --compose ${shQuote(compose)}` : "") + (addedRefresh ? " --added-refresh" : "");
+}
+function slOurs(command) {
+  if (typeof command !== "string") return null;
+  const w = shellWords(command);
+  const i = w.findIndex((x, k) => path.basename(x) === "agentbar" && w[k + 1] === "statusline");
+  if (i < 0) return null;
+  const rest = w.slice(i + 2), c = rest.indexOf("--compose");
+  return { compose: c >= 0 && c + 1 < rest.length ? rest[c + 1] : null, addedRefresh: rest.includes("--added-refresh") };
+}
+
+// `agentbar statusline --install [--force | --compose]` / `--uninstall`: the
+// statusLine entry in every Claude config directory install-hooks writes (those
+// that exist), through writeConfig — the diff printed, the original kept beside it.
+// Nothing else ever installs it — not the app, not a hook, not install-hooks: the
+// line is there because the person ran this.
+function statuslineInstall(argv) {
+  refuseUnderCustomBase("statusline");
+  const known = new Set(["--install", "--uninstall", "--force", "--compose"]);
+  const unknown = argv.find((a) => !known.has(a));
+  if (unknown) { console.error(`agentbar statusline: unknown argument ${unknown}`); process.exit(2); }
+  const uninstall = argv.includes("--uninstall"), force = argv.includes("--force"), compose = argv.includes("--compose");
+  if (uninstall && argv.includes("--install")) { console.error("agentbar statusline: --install or --uninstall, not both"); process.exit(2); }
+  if (force && compose) { console.error("agentbar statusline: --force replaces the line you have, --compose keeps it — pick one"); process.exit(2); }
+  const dirs = claudeConfigDirs((msg) => console.error(msg))
+    .filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+  if (!dirs.length) {
+    console.error("agentbar statusline: no Claude Code config directory here (~/.claude, or CLAUDE_CONFIG_DIR) — run Claude Code once first");
+    process.exit(1);
+  }
+  let refused = 0;
+  for (const d of dirs) {
+    const file = path.join(d, "settings.json");
+    const root = readConfigFile(file);
+    if (root === null) { refused++; continue; }
+    const cur = root.statusLine;
+    const mine = isPlainObject(cur) ? slOurs(cur.command) : null;
+    if (uninstall) {
+      if (!mine) { console.log(`${cur === undefined ? "none     " : "not ours "}  statusline ${file}`); continue; }
+      if (mine.compose !== null) {
+        root.statusLine = { ...cur, command: mine.compose };
+        if (mine.addedRefresh) delete root.statusLine.refreshInterval;
+      } else delete root.statusLine;
+      console.log(`${writeConfig(file, sortedStringify(root) + "\n") ? "removed  " : "ok       "}  statusline ${file}`);
+      continue;
+    }
+    let next;
+    if (cur === undefined || cur === null) next = { type: "command", command: slCommand(null, false), refreshInterval: SL_REFRESH };
+    // Already ours: the paths brought up to date, the way it was installed kept.
+    else if (mine) next = { ...cur, command: slCommand(mine.compose, mine.addedRefresh) };
+    else if (compose && isPlainObject(cur) && cur.type === "command" && typeof cur.command === "string" && cur.command.trim()) {
+      const added = cur.refreshInterval === undefined;
+      next = { ...cur, command: slCommand(cur.command, added) };
+      if (added) next.refreshInterval = SL_REFRESH;
+    } else if (force) next = { type: "command", command: slCommand(null, false), refreshInterval: SL_REFRESH };
+    else {
+      const what = isPlainObject(cur) && typeof cur.command === "string" ? cur.command : JSON.stringify(cur);
+      console.error(`refused    statusline ${file}: it already runs \`${what}\`.\n`
+        + "           --compose keeps that line and adds AgentBar's after it; --force replaces it (the file is kept beside itself).");
+      refused++;
+      continue;
+    }
+    root.statusLine = next;
+    console.log(`${writeConfig(file, sortedStringify(root) + "\n") ? "installed" : "ok       "}  statusline ${file}`);
+  }
+  if (backupsKept) console.log(`Each settings file changed above was kept as it was, beside itself (*${BACKUP_MARK}<time>; the last ${BACKUP_KEEP} stay).`);
+  if (!uninstall && !refused) console.log("Claude Code picks the change up by itself; `agentbar statusline --uninstall` takes it out.");
+  process.exit(refused ? 1 : 0);
+}
+
 // MARK: - report (bring your own agent)
 
 // One session row for an agent AgentBar has no hooks for: a wrapper script, a
@@ -3720,6 +4091,7 @@ if (require.main !== module) {
   case "wire": refuseUnderCustomBase(cmd); setWired(argv, true); break;
   case "unwire": refuseUnderCustomBase(cmd); setWired(argv, false); break;
   case "report": reportSession(argv); break;
+  case "statusline": statusline(argv); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
@@ -3731,6 +4103,12 @@ if (require.main !== module) {
   agentbar watch [-i SEC]         live view + keys (a allow/A always/d deny/f defer/1-9 answer/q quit);
                                   enables remote approval
   agentbar waybar                 JSON for waybar/polybar (poll <= 30s)
+  agentbar statusline             one line for Claude Code's statusLine: other sessions waiting on you,
+                                  how many work, quota left (NO_COLOR or --no-color for plain text)
+  agentbar statusline --install [--force | --compose]
+                                  put it in Claude Code's settings; an existing statusLine is refused
+                                  unless --force replaces it or --compose keeps it and adds ours after.
+                                  --uninstall takes it out (and gives a composed line back)
   agentbar history [--days N]     what finished today (or over N days) [--json]
   agentbar usage [--json]         what's left of each provider's quota
   agentbar approvals [--days N]   prompts you keep answering + how long they waited [--json]
