@@ -3,6 +3,17 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **Checked against Claude Code 2.1.334 and codex-cli 0.173.0.** Nothing new to
+  wire: Claude Code's `PreSkillShellCommand` only lets a hook refuse a skill's
+  shell commands as it loads, and Codex's `PreModelRequest` fires on every model
+  request without saying anything the row does not. Codex still reads all seven of
+  AgentBar's hooks back unchanged. The Claude Code mod is tested to stay one
+  session when Claude Code 2.1.334 starts it twice.
+
 ## 1.65.1 - 2026-11-23
 
 ### Changed

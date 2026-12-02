@@ -443,6 +443,24 @@ describe('when the file is written', () => {
     expect(sidecarOf(world).decisions.at(-1).id).toBe('late')
   })
 
+  // Claude Code 2.1.334 fixed a plugin's SessionStart being skipped when the plugin
+  // loaded late, and said a mod on that event can now hear it twice.
+  test('session.start heard twice is one session: nothing lost, one write a second', async ($, on) => {
+    const world = worldOf(on)
+    on('tool.check', () => ({ decision: 'allow' }))
+    await $.session.start(SESSION)
+    await $.tool.check(check('Bash', { command: 'make' }, 'toolu_1'))
+    await $.session.start(SESSION)
+    await world.clock.advance(1000)
+    const before = world.writes.length
+    await $.tool.check(check('Bash', { command: 'test' }, 'toolu_2'))
+    await world.clock.advance(1000)
+    expect(world.writes.length - before).toBe(1)
+    const file = sidecarOf(world)
+    expect(file.ended).toBe(false)
+    expect(file.decisions.map((d: any) => d.id)).toEqual(['toolu_1', 'toolu_2'])
+  })
+
   test('session.end writes ended: true at once, and nothing after it', async ($, on) => {
     const world = worldOf(on)
     on('tool.check', () => ({ decision: 'allow' }))

@@ -81,7 +81,8 @@ enum HookWiring {
     /// asking for 5 there would earn a warning on every session. `PermissionRequest`
     /// keeps its 630 — above `permission.js`'s own 600s wait, so the hook is the thing
     /// that gives up first and exits silently into Codex's own prompt, rather than being
-    /// killed mid-wait. Verified against codex-cli 0.155.0; see Scripts/hooks/codex/README.md.
+    /// killed mid-wait. Verified against codex-cli 0.155.0, re-read through `hooks/list` on
+    /// 0.173.0; see Scripts/hooks/codex/README.md.
     static let codex: [Event] = [
         .init(event: "SessionStart", script: "codex/hook.js", arg: "lifecycle.js start", timeout: 5),
         .init(event: "SessionEnd", script: "codex/hook.js", arg: "lifecycle.js end", timeout: 3),

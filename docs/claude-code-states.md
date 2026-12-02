@@ -26,13 +26,16 @@ the authoritative map of what AgentBar consumes and why. Sources:
 | `PermissionDenied` (auto mode refused a call; wired only for Claude Code 2.1.89 and later) | `thinking` | the row says **"auto mode refused Bash · curl … \| sh"** in amber, the classifier's reason in its tooltip, until the next prompt | `update.js denied` writes `blocked` and prints nothing: `{retry: true}` would be an answer. Not wired when the installed version is older or unknown — an event an older build does not know is a settings file it may refuse. |
 | `SessionEnd` | (row removed) | — | `lifecycle.js end` deletes the state file |
 
+Also consumed since 1.65.0, each wired only for a Claude Code new enough to know it (`since` in `HookWiring.swift`): `Elicitation` / `ElicitationResult` (an MCP server's question, 2.1.76), `StopFailure` (the `error` state, 2.1.78) and `SubagentStart` / `SubagentStop` (the row's subagent list, 2.0.43). Their states are in `docs/protocol.md`.
+
 ## Events deliberately not consumed
 
 | Event | Why not |
 |---|---|
 | `Notification` (`permission_prompt`, `idle_prompt`, …) | Removed in 1.2.1: notifications can arrive *late* (after the upstream dialog-flash race, claude-code #12176) and overwrite newer state — sessions got stuck on "needs approval". `permission.js` is the sole owner of the permission signal. |
-| `SubagentStart` / `SubagentStop` | Subagent activity is already reflected through the parent session's tool events. |
 | `PostCompact` | The `SessionStart` with `source: "compact"` that follows every compaction already ends it (see above). |
+| `PreSkillShellCommand` (2.1.332) | A gate, not a signal: it fires while a skill or slash command loads, to let a hook *refuse* the skill's inline shell commands. Refusing is the person's policy, not a status bridge's (the same reason Cursor's `before*` hooks are left alone), and the row has nothing to show for it — the `PreToolUse` that follows says what runs. It is also an event that Claude Code 2.1.331 and older answer with a dialog at start when a settings file names it. Checked 2026-12-02. |
+| `PostModelSwitch`, `PreModelSwitch`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `WorktreeCreate`, `WorktreeRemove`, `CwdChanged`, `DirectoryAdded`, `InstructionsLoaded`, `MessageDisplay`, `PostToolBatch`, `Setup`, `UserPromptExpansion` | Nothing the row needs that the wired events do not already say. |
 | `ConfigChange`, `FileChanged`, … | No user-facing signal AgentBar needs. (Qwen Code, which reuses these scripts, registers its `StopFailure`, where the turn itself ended badly: the `error` state.) |
 
 ## Known upstream quirks the design accounts for
