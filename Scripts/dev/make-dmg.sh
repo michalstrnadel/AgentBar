@@ -86,7 +86,9 @@ tell application "Finder"
     set background picture of opts to file ".background:background.tiff"
     set position of item "AgentBar.app" of container window to {170, 215}
     set position of item "Applications" of container window to {490, 215}
-    set position of item "How to open AgentBar.txt" of container window to {580, 340}
+    if exists item "How to open AgentBar.txt" of container window then
+      set position of item "How to open AgentBar.txt" of container window to {580, 340}
+    end if
     update without registering applications
     delay 1
     close
