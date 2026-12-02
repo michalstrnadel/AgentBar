@@ -180,6 +180,26 @@ enum WrapStyle {
                  respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
     }
 
+    // MARK: - Signature
+
+    /// The foot every shared card carries: a hairline, Clawd, and where AgentBar
+    /// lives — a screenshot carries no link, so the picture names it.
+    static func signature(height H: CGFloat, u: CGFloat, m: CGFloat, inner: CGFloat, square: Bool,
+                          alpha a: CGFloat) {
+        let base = H - (square ? 48 : 80) * u
+        fill(CGRect(x: m, y: base - (square ? 44 : 60) * u, width: inner, height: max(1, 2 * u)),
+             hairline.withAlphaComponent(a))
+        let px = (square ? 2.4 : 3) * u
+        clawd(clawdPoses(.think).first ?? "", origin: CGPoint(x: m, y: base - 9 * px), pixel: px, alpha: a)
+        let regular = font((square ? 22 : 26) * u, .regular)
+        let x = m + 22 * px + 14 * u
+        let line = NSMutableAttributedString(string: "AgentBar", attributes: [
+            .font: font((square ? 22 : 26) * u, .semibold), .foregroundColor: ink.withAlphaComponent(a)])
+        line.append(NSAttributedString(string: "  ·  free for macOS  ·  \(homeURL)", attributes: [
+            .font: regular, .foregroundColor: secondary.withAlphaComponent(a)]))
+        rich(line, x: x, y: base - regular.pointSize * 1.05, width: inner)
+    }
+
     // MARK: - Marks
 
     /// An agent's mark at poster size, from its source artwork rather than the

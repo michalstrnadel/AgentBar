@@ -162,6 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // it leaves its verdict for `agentbar ledger verify`, which has no key.
         DispatchQueue.global(qos: .utility).async {
             LedgerSeal.shared.warm()
+            // The year's day lines first, from the thirty days the prune is about
+            // to start forgetting (`DayLog`).
+            DayLog.refresh()
             HistoryStore.prune()
             DecisionLedger.prune()
             LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
@@ -171,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // across a restart.
         Timer.scheduledTimer(withTimeInterval: 6 * 3_600, repeats: true) { _ in
             DispatchQueue.global(qos: .utility).async {
+                DayLog.refresh()
                 HistoryStore.prune()
                 DecisionLedger.prune()
                 LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
@@ -243,6 +247,18 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-wrap"),
                                           frames: args.contains("--frames"),
                                           video: args.contains("--video"),
                                           receipt: args.contains("--receipt")) ? 0 : 1)
+}
+
+// AgentBar Wrapped: every slide as a still, the summary card, the Agent Arena card,
+// and with --video the GIF and the MP4. `--demo` draws the made-up year in
+// `WrapDemo` (what the README shows); otherwise this Mac's own, without project
+// names — which brings `days.jsonl` up to date, so run it under AGENTBAR_HOME.
+if let i = CommandLine.arguments.firstIndex(of: "--render-wrapped"),
+   CommandLine.arguments.indices.contains(i + 1) {
+    _ = NSApplication.shared
+    exit(WrappedExport.renderForVerification(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]),
+                                             demo: CommandLine.arguments.contains("--demo"),
+                                             video: CommandLine.arguments.contains("--video")) ? 0 : 1)
 }
 
 // A replay of a made-up turn: frames, both shapes, a GIF (and an MP4 with

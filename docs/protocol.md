@@ -18,6 +18,7 @@ locks. All timestamps (`ts`) are Unix seconds.
   history.jsonl  one line per ended session     (writer: frontends only)
   decisions.jsonl one line per permission decision (writer: frontends only; hash-chained, see "The chain")
   decisions.verified.json  the macOS app's last check of the ledger's seals (writer: the app; reader: the CLI)
+  days.jsonl   one line per local day of totals, kept for the year (writer: the macOS app only)
   *.jsonl.lock   the journals' flock sidecars (see "Locking the journals"; never written to)
   history-seen.json  the CLI's previous tick, so one-shot commands can diff
   config-changes.json  the macOS installer's last settings writes, as diffs (writer: the app only; mode 0600)
@@ -698,6 +699,57 @@ same verification under the id `ledger.chain`.
 Exports carry the head, not the chain: the JSONL export's header line has a `chain`
 object (`head`, `line`, `state`, `summary`, `verify`), and its rows are copies without
 `prev` or `mac`. The Trust Receipt prints the head as of the end of its period.
+
+## days.jsonl — a year of days, as totals
+
+`history.jsonl` and `decisions.jsonl` keep thirty days, the right length for files
+that carry prompts and command lines. A year in review (AgentBar Wrapped) needs
+each day's totals and nothing else, so the macOS app keeps one line per **local
+calendar day**, computed from those two journals the same way Your Day reads them:
+
+```json
+{"v":1,"day":"2026-12-01","start":1764543600,
+ "sessions":7,"timed":6,"failed":0,"prompts":41,"comebacks":2,
+ "agentSeconds":21604,"busySeconds":15320,
+ "agents":{"claude":{"sessions":4,"seconds":12011,"turns":[312,95,604],"waitedTurns":1,
+                     "errors":0,"cost":6.42,"costSessions":2,"costSeconds":7200},
+           "aider":{"name":"Aider","sessions":1,"seconds":900,"turns":[900],"waitedTurns":0,"errors":0}},
+ "projects":{"AgentBar":15800,"api":5804},
+ "answered":14,"allowed":12,"denied":2,"byRules":7,"autoRefused":3,"waited":312,"waits":[3,5,41],
+ "night":1200,"nightTogether":0,"nightPeak":0,"peak":3,"peakAt":1764594660,
+ "handsOff":3600,"handsOffAt":1764600000,"handsOffAway":5400,"handsOffOf":15320,
+ "longest":7200,"longestAgent":"claude"}
+```
+
+- **What it carries is counts, seconds and project names** — never a prompt, label,
+  command, `display`, path, `cwd`, session id or model. A project is named as
+  `history.jsonl` names it (its `project`, else the last component of its `cwd`).
+- Every field means what Your Day means by it: `agentSeconds` and an agent's
+  `seconds` are working stretches (`spans`, or Claude Code's transcript) clipped to
+  the day, for the sessions that **ended** that day; `answered`, `allowed`, `denied`
+  and `waits` are the person's own decisions (`via` neither `rule` nor `claude`);
+  `byRules` and `autoRefused` are the rules' and auto mode's. `night` is agent time
+  between 22:00 and 05:00 local. `handsOff` is the longest stretch with no prompt or
+  answer from the person; `handsOffAway` the work done more than ten minutes after
+  their last one, out of `handsOffOf`.
+- `turns` lists each working stretch of 5 s or more, in whole seconds, at most 400
+  a day per agent; `waitedTurns` counts those during which, or within 60 s after
+  which, one of that session's requests was asked of the person. `errors` counts
+  sessions that ended in `error` and were not `decayed`. `cost`, `costSessions` and
+  `costSeconds` are present only when a session carried `costUsd`: the summed cost
+  and the working seconds of exactly those sessions. Absent means *not measured*.
+- **The last line for a `day` wins**; there is one per day in practice. The file is
+  rewritten by an atomic replace, keeps at most 800 days, and has no lock: only the
+  macOS app writes it.
+- A day is written only once the journals cover it **whole** — the first midnight
+  after their thirty days began — and only if something happened in it. Today and
+  yesterday are recomputed on every refresh (launch, every six hours, and when
+  Wrapped is opened); an older day already in the file is never rewritten. So the
+  file begins where this Mac's record began, and a reader MUST say so rather than
+  present a short record as a whole year: AgentBar Wrapped prints "since 14 Oct"
+  in its header when its first line is later than 1 January.
+- Losing the file loses the past and nothing else; the next refresh back-fills
+  whatever the journals still hold. The Linux CLI neither writes nor reads it.
 
 ## mods.d — what Claude Code decided without asking, and what it measures
 

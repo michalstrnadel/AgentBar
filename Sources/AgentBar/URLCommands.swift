@@ -43,6 +43,9 @@ enum URLCommands {
         /// The recap: `agentbar://day`, `agentbar://week` or `agentbar://month`.
         /// Opens it, nothing more.
         case recap(DayWrap.Range)
+        /// AgentBar Wrapped, the year: `agentbar://year`. Opens Your Day on it —
+        /// it plays inside that window, and that is all.
+        case wrapped
     }
 
     /// What a link may put in the launcher. Every field is optional: a link that
@@ -138,6 +141,10 @@ enum URLCommands {
         case "day", "week", "month":
             guard path.isEmpty else { return nil }
             return .recap(host == "day" ? .today : host == "week" ? .week : .month)
+
+        case "year":
+            guard path.isEmpty else { return nil }
+            return .wrapped
 
         // The window the menu calls Appearance, by either name.
         case "welcome", "appearance":
@@ -320,6 +327,8 @@ enum URLCommands {
             WelcomeWindow.shared.show()
         case .recap(let range):
             WrapWindow.shared.show(range)
+        case .wrapped:
+            WrapWindow.shared.showYear()
         }
     }
 }

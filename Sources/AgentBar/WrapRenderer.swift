@@ -598,20 +598,7 @@ enum WrapRenderer {
     private static func footerHeight(_ f: Frame) -> CGFloat { (f.square ? 90 : 150) * f.u }
 
     private static func footer(_ f: Frame) {
-        let a = f.a(1.5, 0.6)
-        let base = f.H - (f.square ? 48 : 80) * f.u
-        S.fill(CGRect(x: f.m, y: base - (f.square ? 44 : 60) * f.u, width: f.inner, height: max(1, 2 * f.u)),
-               S.hairline.withAlphaComponent(CGFloat(a)))
-        let px = (f.square ? 2.4 : 3) * f.u
-        S.clawd(S.clawdPoses(.think).first ?? "", origin: CGPoint(x: f.m, y: base - 9 * px), pixel: px,
-                alpha: CGFloat(a))
-        let font = S.font((f.square ? 22 : 26) * f.u, .regular)
-        let x = f.m + 22 * px + 14 * f.u
-        let line = NSMutableAttributedString(string: "AgentBar", attributes: [
-            .font: S.font((f.square ? 22 : 26) * f.u, .semibold), .foregroundColor: S.ink.withAlphaComponent(CGFloat(a))])
-        line.append(NSAttributedString(string: "  ·  free for macOS  ·  \(S.homeURL)", attributes: [
-            .font: font, .foregroundColor: S.secondary.withAlphaComponent(CGFloat(a))]))
-        S.rich(line, x: x, y: base - font.pointSize * 1.05, width: f.inner)
+        S.signature(height: f.H, u: f.u, m: f.m, inner: f.inner, square: f.square, alpha: CGFloat(f.a(1.5, 0.6)))
     }
 
     // MARK: - Words
