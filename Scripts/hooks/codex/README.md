@@ -9,6 +9,15 @@ Everything below was measured against **codex-cli 0.155.0** on 18 Sep 2026, in a
 throwaway `CODEX_HOME`, not taken from documentation. `codex features list` reports
 `hooks  stable  true`.
 
+Re-checked against **codex-cli 0.173.0** on 2 Dec 2026: `hooks/list` over the app
+server reads the block back with all seven events, the timeouts as written
+(`sessionEnd` 3, `permissionRequest` 630), no warnings, and every hook
+`untrusted` until a human accepts it, so the trust gate below is unchanged. The
+0.158–0.173 release notes add no event AgentBar needs: `PreModelRequest`
+(observation-only, once per model request) says nothing the row does not already
+show, and 0.173's `onFailure = "block"` is opt-in, which AgentBar never sets — a
+hook that failed has to fall through to Codex, not stop the tool.
+
 ## What is wired
 
 | Event | Script | Timeout |
