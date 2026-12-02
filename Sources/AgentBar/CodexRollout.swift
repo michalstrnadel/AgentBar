@@ -40,12 +40,25 @@ struct CodexRollout: Equatable {
     /// The current turn's subagents still at work, oldest first.
     private(set) var agents: [ModReport.Subagent] = []
     private var paths: [String] = []   // `agent_path` of each entry in `agents`
+    /// The files its `apply_patch` calls touched lately, as the patch spelled
+    /// them, newest last — for `Collisions`. Codex's hooks report no edits of
+    /// their own (its PostToolUse names `apply_patch`, not a file), so this is
+    /// where a Codex row's `edits` come from.
+    private(set) var patches: [WorkSpans.Edit] = []
+    static let patchRing = 40
+
+    /// An `apply_patch` line (`CodexFeed.patchTouches`), into the ring.
+    mutating func feedPatch<L: StringProtocol>(_ line: L) {
+        let touched = CodexFeed.patchTouches(line)
+        guard !touched.isEmpty else { return }
+        patches = Array((patches + touched).suffix(Self.patchRing))
+    }
 
     init() {}
 
     /// Folds lines in file order.
     init<S: Sequence>(_ lines: S) where S.Element: StringProtocol {
-        for line in lines { feed(line) }
+        for line in lines { feed(line); feedPatch(line) }
     }
 
     /// Cheap substring checks first: a rollout is megabytes of world state and
@@ -155,6 +168,14 @@ final class CodexRolloutReader {
         var out = s
         if let p = r.contextPercent { out.contextPercent = p }
         out.subagentDetails = r.agents
+        // Its patches, made absolute against the row's directory, alongside any
+        // edits a writer already put on the row: one entry per file, the newest.
+        let patched = r.patches.compactMap { CodexFeed.resolve($0, cwd: s.cwd) }
+        if !patched.isEmpty {
+            var newest: [String: WorkSpans.Edit] = [:]
+            for e in s.edits + patched where (newest[e.path]?.ts ?? -1) <= e.ts { newest[e.path] = e }
+            out.edits = Array(newest.values.sorted { ($0.ts, $0.path) < ($1.ts, $1.path) }.suffix(20))
+        }
         return out
     }
 
@@ -189,6 +210,7 @@ final class CodexRolloutReader {
     }
 
     private static let eventMsg = Data("\"event_msg\"".utf8)
+    private static let applyPatch = Data("apply_patch".utf8)
 
     /// `prior` advanced over what was appended since; nil when the file is gone.
     static func advance(_ prior: File?, url: URL) -> File? {
@@ -204,9 +226,12 @@ final class CodexRolloutReader {
         // Only whole lines: a line still being appended is read on the next pass.
         if let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) {
             let whole = data[data.startIndex...lastNewline]
-            for line in whole.split(separator: UInt8(ascii: "\n"))
-            where line.range(of: eventMsg) != nil {   // the rest is never decoded
-                f.fold.feed(String(decoding: line, as: UTF8.self))
+            for line in whole.split(separator: UInt8(ascii: "\n")) {   // the rest is never decoded
+                if line.range(of: eventMsg) != nil {
+                    f.fold.feed(String(decoding: line, as: UTF8.self))
+                } else if line.range(of: applyPatch) != nil {
+                    f.fold.feedPatch(String(decoding: line, as: UTF8.self))
+                }
             }
             f.offset += UInt64(whole.count)
         }

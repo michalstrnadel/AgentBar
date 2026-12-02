@@ -204,7 +204,12 @@ final class IslandContentView: NSView {
             for v in stack.arrangedSubviews { if let id = v.identifier { was[id] = v.frame.minY } }
         }
         for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
-        for v in views { stack.addArrangedSubview(v) }
+        for (i, v) in views.enumerated() {
+            stack.addArrangedSubview(v)
+            // A Collision Radar line belongs to the row above it, so it sits tight
+            // under that row rather than a row's gap away.
+            if i > 0, v is IslandCollisionNote { stack.setCustomSpacing(1, after: views[i - 1]) }
+        }
         stack.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to: resetScroll ? .zero : offset)
         scroll.reflectScrolledClipView(scroll.contentView)

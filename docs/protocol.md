@@ -196,7 +196,16 @@ Rules:
 - `edits` (optional): `[{path, ts}]`, the files the session changed lately — an
   `Edit`, `Write`, `MultiEdit` or `NotebookEdit` that went through, absolute paths
   only (≤ 1024 chars), one entry per path (a new edit moves it to the end), newest
-  last, at most 20. Kept across prompts.
+  last, at most 20. Kept across prompts. Any writer MAY carry it; a frontend reads
+  it to see two live sessions on one file (AgentBar's Collision Radar: two rows
+  whose rings hold the same file — compared after `realpath`, case-insensitively —
+  within 10 minutes of each other, the later edit under 15 minutes old). A row
+  with no ring, from an agent AgentBar has no other source of edits for, is counted
+  in its `cwd`'s git working tree while its `state` is working. Codex's hooks report no file for `apply_patch`, so
+  AgentBar fills a Codex row's ring from the `apply_patch` calls in its rollout
+  (`~/.codex/sessions/…/rollout-…-<thread-id>.jsonl`) — no hook change, nothing
+  written back. A git working tree is the nearest folder above a path with a `.git`
+  entry; a linked worktree's `.git` is a file, so separate worktrees never share one.
 - `started` absent counts as `true`: only an explicit `false` hides a row, so a
   writer that never heard of the field still shows up.
 - `agent_name` names an agent the frontend has no entry for. Frontends strip

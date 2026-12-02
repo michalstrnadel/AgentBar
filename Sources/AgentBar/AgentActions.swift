@@ -58,6 +58,19 @@ enum AgentActions {
         // A cloud session lives at a URL, not in anything local: open it and stop —
         // there is no tty to resolve and no blocked hook to release. Checked first
         // so no local-only path can ever run for a row the poller wrote.
+        if s.entrypoint != "cloud", s.state == .permission || s.state == .question,
+           let r = requests.first(where: { $0.sessionId == s.id }) {
+            reportFailedAnswer(AnswerWriter.write(behavior: "defer", for: r))
+        }
+        bringForward(s)
+    }
+
+    /// Where a session lives, brought to the front — and nothing else. No defer is
+    /// written, so a request it is waiting on stays waiting on the island and in
+    /// the menu. What a click on a Collision Radar line does (`Collisions`): it
+    /// points at the *other* session, and must not answer it on the way.
+    static func bringForward(_ s: Session) {
+        if DemoApproval.isDemo(s) { return }
         if s.entrypoint == "cloud" {
             if let url = URL(string: s.url), openableCloudURL(url) {
                 NSWorkspace.shared.open(url)
@@ -65,10 +78,6 @@ enum AgentActions {
                 NSSound.beep() // no url, or one we refuse to open — nowhere to go
             }
             return
-        }
-        if s.state == .permission || s.state == .question,
-           let r = requests.first(where: { $0.sessionId == s.id }) {
-            reportFailedAnswer(AnswerWriter.write(behavior: "defer", for: r))
         }
         switch s.entrypoint {
         case "claude-desktop":   open(Agent.byID("claude"))

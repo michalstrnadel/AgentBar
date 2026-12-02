@@ -251,6 +251,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         AgentActions.focus(s, requests: shownRequests)
     }
 
+    /// A Collision Radar line: the *other* session, brought forward — never the
+    /// row's own focus, which would defer a waiting request (`Collisions`).
+    @objc func collisionNoteClicked(_ sender: NSMenuItem) {
+        guard let id = (sender.representedObject as? CollisionTarget)?.sessionID,
+              let other = AgentActions.currentSessions().first(where: { $0.id == id })
+        else { NSSound.beep(); return }
+        AgentActions.bringForward(other)
+    }
+
     @objc func openAgentClicked(_ sender: NSMenuItem) {
         guard let agent = sender.representedObject as? Agent else { return }
         AgentActions.open(agent)

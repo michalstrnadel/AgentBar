@@ -118,6 +118,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var hideIslandBox: NSSwitch!
     private var hideAwayBox: NSSwitch!
     private var liveFeedBox: NSSwitch!
+    private var collisionBox: NSSwitch!
     private var personalityBox: NSSwitch!
     private var screenshotBox: NSSwitch!
     private var quietPopup: NSPopUpButton!
@@ -155,6 +156,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var notifyApprovalsBox: NSSwitch!
     private var notifyFailuresBox: NSSwitch!
     private var notifyQuietBox: NSSwitch!
+    private var notifyCollisionsBox: NSSwitch!
     private var autoUpdateBox: NSSwitch!
 
     var sidebarItems: [SidebarItem] = []
@@ -166,7 +168,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// has something to say about authorization — two copies of it drifted once.
     static let notifyCaptionText =
         "Only for what wants an answer — nothing is announced just for finishing. "
-        + "The summary waits until you have been away from the keyboard for two minutes."
+        + "The summary and a collision wait until you have been away from the keyboard "
+        + "for two minutes."
     private var notifyCaption: NSTextField!
     private var rulesBox: NSSwitch!
     private var exportButton: NSButton!
@@ -358,6 +361,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         hideIslandBox = SettingsChrome.toggle(target: self, action: #selector(toggleHideIsland))
         hideAwayBox = SettingsChrome.toggle(target: self, action: #selector(toggleHideAway))
         liveFeedBox = SettingsChrome.toggle(target: self, action: #selector(toggleLiveFeed))
+        collisionBox = SettingsChrome.toggle(target: self, action: #selector(toggleCollisions))
         personalityBox = SettingsChrome.toggle(target: self, action: #selector(togglePersonality))
         screenshotBox = SettingsChrome.toggle(target: self, action: #selector(toggleScreenshot))
         quietPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -433,6 +437,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                                   action: #selector(toggleNotifications(_:)))
         notifyQuietBox = SettingsChrome.toggle(target: self,
                                                action: #selector(toggleNotifications(_:)))
+        notifyCollisionsBox = SettingsChrome.toggle(target: self,
+                                                    action: #selector(toggleNotifications(_:)))
         notifyCaption = SettingsChrome.caption(Self.notifyCaptionText)
         // Telling someone where a switch lives is not the same as taking them there.
         // Shown only when macOS has actually refused, so it is never a button that
@@ -598,6 +604,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        control: screenshotBox),
                     // Titled alone: a pop-up is wider than the switch the caption
                     // column leaves room for, so the sentence goes under it.
+                    // Beside the quiet flag: both only mark rows, and neither stops anything.
+                    SettingsChrome.row("Show when two sessions edit the same files",
+                                       "A line under each row, on the island and in the menu: "
+                                       + "the same file, or the same checkout rather than a "
+                                       + "worktree of its own. A click brings the other forward.",
+                                       control: collisionBox),
                     SettingsChrome.row("Flag a quiet session", control: quietPopup),
                     SettingsChrome.noteRow(SettingsChrome.caption(
                         "A working session with no word from its agent for this long says "
@@ -616,6 +628,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     SettingsChrome.row("When a session fails", control: notifyFailuresBox),
                     SettingsChrome.row("When everything goes quiet, and you're away",
                                        control: notifyQuietBox),
+                    SettingsChrome.row("When two sessions start editing one file, and you're away",
+                                       control: notifyCollisionsBox),
                 ]),
                 SettingsChrome.card([
                     SettingsChrome.noteRow(notifyCaption),
@@ -878,6 +892,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         hideIslandBox.state = IslandVisibility.Prefs.hideWhenEmpty ? .on : .off
         hideAwayBox.state = IslandVisibility.Prefs.hideWhenAway ? .on : .off
         liveFeedBox.state = LiveFeedView.enabled ? .on : .off
+        collisionBox.state = Collisions.enabled ? .on : .off
         personalityBox.state = MascotPersonality.Prefs.enabled ? .on : .off
         screenshotBox.state = ScreenshotShelf.enabled ? .on : .off
         quietPopup.selectItem(withTag: QuietWatch.minutes)
@@ -897,6 +912,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyApprovalsBox.state = Notifier.Prefs.approvals ? .on : .off
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
         notifyQuietBox.state = Notifier.Prefs.quiet ? .on : .off
+        notifyCollisionsBox.state = Notifier.Prefs.collisions ? .on : .off
         notifyTestButton.isEnabled = Notifier.Prefs.anyEnabled
         syncNotificationCaption()
         // Re-run on every show: the answer changes with what the user did outside
@@ -926,6 +942,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func toggleHold() {
         UserDefaults.standard.set(holdBox.state == .on, forKey: HoldButton.enabledKey)
+        onChange?()
+    }
+
+    @objc private func toggleCollisions() {
+        UserDefaults.standard.set(collisionBox.state == .on, forKey: Collisions.prefKey)
         onChange?()
     }
 
@@ -1312,13 +1333,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// the caption says where to change your mind.
     @objc private func toggleNotifications(_ sender: NSSwitch) {
         let turningOn = sender.state == .on
-        // One selector, three boxes: the sender says which preference it owns, so
+        // One selector, four boxes: the sender says which preference it owns, so
         // adding a channel is a line here rather than a fourth near-identical method.
         let write: (Bool) -> Void = { [weak self] on in
             guard let self else { return }
             switch sender {
             case self.notifyApprovalsBox: Notifier.Prefs.approvals = on
             case self.notifyFailuresBox: Notifier.Prefs.failures = on
+            case self.notifyCollisionsBox: Notifier.Prefs.collisions = on
             default: Notifier.Prefs.quiet = on
             }
         }

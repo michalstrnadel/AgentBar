@@ -67,11 +67,13 @@ struct Session {
     /// What the session has cost so far (the mod's `cost_usd`); nil when unknown.
     var costUsd: Double?
     /// The files it edited lately, newest last (`edits`, a ring of 20 the Claude
-    /// Code hook keeps): absolute paths and when. Read only by `Flyby`.
+    /// Code hook keeps; a Codex row's come from its rollout, `CodexRollout`):
+    /// absolute paths and when. Read by `Collisions`.
     var edits: [WorkSpans.Edit] = []
-    /// Another live session edited one of those files within minutes of this one
-    /// (`Flyby.live`, set by `SessionStore`). An amber chip, and nothing else.
-    var crossedBy: Flyby.Live?
+    /// Another live session is editing the same file, or working in the same git
+    /// tree (`Collisions`, set by `SessionStore`). A marker and a line on the row,
+    /// on both surfaces, and nothing else.
+    var collision: Collisions.Mark?
     var modSeen = false
     /// The row is waiting because a mod is holding a call, not because Claude Code
     /// asked: there is no request to answer from here, only a pane in the terminal.
