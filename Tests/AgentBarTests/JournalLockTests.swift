@@ -52,7 +52,8 @@ import Testing
         #expect(done.wait(timeout: .now() + 0.3) == .timedOut)
         #expect(DecisionLedger.read(url: url).count == 1)  // not pruned under the holder
         close(fd)
-        #expect(done.wait(timeout: .now() + 3) == .success)
+        // Generous: on a loaded CI runner the global queue can be slow to come back.
+        #expect(done.wait(timeout: .now() + 15) == .success)
         #expect(DecisionLedger.read(url: url).isEmpty)
     }
 

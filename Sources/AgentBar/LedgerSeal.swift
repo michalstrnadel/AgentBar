@@ -515,6 +515,34 @@ protocol LedgerKeyStore: AnyObject {
 final class KeychainLedgerKeyStore: LedgerKeyStore {
     static let service = "AgentBar-ledger-seal"
 
+    /// Set after the Keychain once refused a new item. Writing is where macOS can
+    /// still put up a dialog of its own ("A keychain cannot be found to store …")
+    /// whatever the flags say, so a refusal is final for this run: no retry every
+    /// five minutes, no second dialog. Reads go on as before.
+    private let lock = NSLock()
+    private var addRefused = false
+
+    /// The keychain a new item goes into, named rather than left to the default:
+    /// the user's own default, or nil when there is none — and then nothing is
+    /// added, because adding with no default keychain is what asks.
+    private func destination() -> SecKeychain? {
+        var keychain: SecKeychain?
+        guard SecKeychainCopyDomainDefault(.user, &keychain) == errSecSuccess, let keychain else { return nil }
+        return keychain
+    }
+
+    /// SecItemAdd, once a refusal has not already happened, into `destination()`.
+    private func add(_ item: [String: Any]) -> OSStatus {
+        lock.lock(); defer { lock.unlock() }
+        if addRefused { return errSecNotAvailable }
+        guard let keychain = destination() else { addRefused = true; return errSecNoDefaultKeychain }
+        var item = item
+        item[kSecUseKeychain as String] = keychain
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status != errSecSuccess && status != errSecDuplicateItem { addRefused = true }
+        return status
+    }
+
     private func query(_ account: String) -> [String: Any] {
         let context = LAContext()
         context.interactionNotAllowed = true
@@ -562,7 +590,7 @@ final class KeychainLedgerKeyStore: LedgerKeyStore {
         add[kSecValueData as String] = Data(bytes)
         add[kSecAttrLabel as String] = "AgentBar decision ledger seal"
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let added = SecItemAdd(add as CFDictionary, nil)
+        let added = self.add(add)
         guard added == errSecSuccess else { return .unavailable("the Keychain refused a new item (\(added))") }
         return .created(Data(bytes))
     }
@@ -583,7 +611,7 @@ final class KeychainLedgerKeyStore: LedgerKeyStore {
         add[kSecValueData as String] = data
         add[kSecAttrLabel as String] = "AgentBar decision ledger head"
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        return self.add(add) == errSecSuccess
     }
 }
 

@@ -76,6 +76,12 @@ All notable changes to AgentBar are documented here. This project follows
 - **Saving a video can no longer spin forever.** An encoder that fails or stops
   answering (a virtual Mac without one, say) ends the export in an error
   instead of a progress bar that never moves.
+- **No "A keychain cannot be found" dialog from the sealed ledger.** 1.67.0
+  stored its key wherever the default keychain pointed; on a Mac where macOS
+  could not find one for a moment, it asked — and asked again five minutes
+  later. The key now goes into your own login keychain by name, and a refusal is
+  final until AgentBar restarts: the ledger stays chained, unsealed, and quiet.
+  If you saw the dialog, click **Cancel**, not "Reset to Defaults".
 
 ## 1.67.0 - 2026-12-02
 

@@ -4,15 +4,17 @@ import ImageIO
 import Testing
 @testable import AgentBar
 
-/// A replay leaving the app as a GIF or an MP4: both shapes at their sizes, laid
-/// out again rather than letterboxed, a GIF that loops within its budget, a video
-/// as long as the clip, and a cancel that leaves nothing behind.
 /// Whether this Mac can encode H.264 at all. A virtual Mac (a CI runner) may
-/// have no working video encoder; there the MP4 tests are off rather than hung or
-/// failed, and the GIF tests and the frames still run. The probe itself cannot
+/// have no working video encoder, and GitHub's runners have one that stalls; there
+/// the MP4 tests are off rather than hung or failed, and the GIF tests and the
+/// frames still run. The probe itself cannot
 /// hang: `WrapExport.writeMP4` gives up on an encoder that stops answering.
 enum VideoEncoderProbe {
     static let works: Bool = {
+        // GitHub's macOS runners are virtual Macs: a tiny clip encodes there, a
+        // full-size one stalls past any sensible limit (1.68.0's CI). They run on
+        // a real Mac instead — every `swift test` before a release.
+        if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" { return false }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("encoder-probe-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -20,6 +22,9 @@ enum VideoEncoderProbe {
     }()
 }
 
+/// A replay leaving the app as a GIF or an MP4: both shapes at their sizes, laid
+/// out again rather than letterboxed, a GIF that loops within its budget, a video
+/// as long as the clip, and a cancel that leaves nothing behind.
 @Suite struct ReplayExportTests {
     private let replay = ReplayDemo.replay(named: false)
 
