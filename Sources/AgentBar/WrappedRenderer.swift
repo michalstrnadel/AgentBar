@@ -143,7 +143,7 @@ enum WrappedRenderer {
         case .agents: agents(w, f)
         case .projects: projects(w, f)
         case .persona: persona(w, f)
-        case .arena: arena(w.arena, f, span: "On this Mac, \(w.partial ? "since \(Wrapped.shortDate(w.since ?? w.start))" : "in \(w.year)").")
+        case .arena: arena(w.arena, f, span: "On this Mac, \(w.partial ? "since \(Wrapped.shortDate(w.since ?? w.start, in: w.timeZone))" : "in \(w.year)").")
         case .summary: summary(w, f)
         case .empty: empty(w, f)
         case .pending:
@@ -254,7 +254,7 @@ enum WrappedRenderer {
         let y = opening(f, kicker: "\(w.year), with your agents", big: big, widest: widest, sub: sub)
         var items: [Row] = []
         if w.partial, let since = w.since {
-            items.append(Row(label: "Measured since \(Wrapped.shortDate(since))", value: "\(plural(w.activeDays, "day"))",
+            items.append(Row(label: "Measured since \(Wrapped.shortDate(since, in: w.timeZone))", value: "\(plural(w.activeDays, "day"))",
                              detail: "AgentBar keeps a month of history; the year starts with its record"))
         }
         if w.bestDaySeconds > 0 {

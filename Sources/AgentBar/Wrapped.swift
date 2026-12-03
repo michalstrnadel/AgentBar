@@ -15,6 +15,9 @@ struct Wrapped: Equatable {
     var end: TimeInterval
     /// The first day there is a line for; nil when there is none.
     var since: TimeInterval?
+    /// The zone the year was added up in, so "since 14 Oct" names the same day
+    /// the line is for wherever it is drawn.
+    var timeZone: TimeZone = .current
     /// Days with any agent work or decision on them.
     var activeDays = 0
 
@@ -72,6 +75,7 @@ struct Wrapped: Equatable {
     static func placeholder(now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
         let (y, s) = yearStart(now, calendar)
         var w = Wrapped(year: y, start: s, end: now)
+        w.timeZone = calendar.timeZone
         w.pending = true
         return w
     }
@@ -82,6 +86,7 @@ struct Wrapped: Equatable {
                      calendar: Calendar = .current) -> Wrapped {
         let (y, s) = yearStart(now, calendar)
         var w = Wrapped(year: y, start: s, end: now)
+        w.timeZone = calendar.timeZone
         let days = all.filter { $0.start >= s && $0.start <= now }.sorted { $0.start < $1.start }
         w.since = days.first?.start
         w.activeDays = days.filter { !$0.isEmpty }.count
@@ -203,12 +208,13 @@ struct Wrapped: Equatable {
     /// "2026" or "2026 · since 14 Oct" — what the card's header says about its span.
     var spanLine: String {
         guard partial, let since else { return "\(year)" }
-        return "\(year) · since \(Self.shortDate(since))"
+        return "\(year) · since \(Self.shortDate(since, in: timeZone))"
     }
 
-    static func shortDate(_ t: TimeInterval) -> String {
+    static func shortDate(_ t: TimeInterval, in zone: TimeZone = .current) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US")
+        f.timeZone = zone
         f.dateFormat = "d MMM"
         return f.string(from: Date(timeIntervalSince1970: t))
     }

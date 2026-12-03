@@ -321,7 +321,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
             if let year {
                 arena = year.arena
                 title = "Agent Arena · \(year.year)"
-                span = year.partial ? "On this Mac, since \(Wrapped.shortDate(year.since ?? year.start))."
+                span = year.partial ? "On this Mac, since \(Wrapped.shortDate(year.since ?? year.start, in: year.timeZone))."
                     : "On this Mac, in \(year.year)."
             } else {
                 arena = AgentArena.load(range, now: end)

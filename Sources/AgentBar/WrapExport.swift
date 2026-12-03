@@ -96,9 +96,12 @@ enum WrapExport {
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: CMTimeScale(fps)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        guard done.wait(timeout: .now() + finishTimeout) == .success else {
+        // Frames are handed over faster than a software encoder takes them, so
+        // finishing may still have most of the clip to encode: the wait grows with it.
+        let finishLimit = finishTimeout + Double(total) * finishPerFrame
+        guard done.wait(timeout: .now() + finishLimit) == .success else {
             abandon(writer, url)
-            throw ExportError("the video did not finish in \(Int(finishTimeout)) s")
+            throw ExportError("the video did not finish in \(Int(finishLimit)) s")
         }
         guard writer.status == .completed else { throw writer.error ?? ExportError("the video did not finish") }
         progress(1)
@@ -110,6 +113,7 @@ enum WrapExport {
     /// way the export ends in an error instead of a spinner that runs forever.
     static let frameTimeout: TimeInterval = 20
     static let finishTimeout: TimeInterval = 60
+    static let finishPerFrame: TimeInterval = 1
 
     private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter, url: URL) throws {
         let deadline = Date().addingTimeInterval(frameTimeout)
