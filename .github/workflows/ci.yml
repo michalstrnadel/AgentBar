@@ -163,4 +163,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Run Swift test suite
+        # On the step, not the job: a step that runs out of time fails, where a job
+        # that does is cancelled — and release.sh reruns cancelled jobs. 1.68.0's
+        # first run hung here for the six-hour default.
+        timeout-minutes: 25
         run: swift test

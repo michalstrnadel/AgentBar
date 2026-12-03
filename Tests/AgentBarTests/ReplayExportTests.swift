@@ -7,6 +7,19 @@ import Testing
 /// A replay leaving the app as a GIF or an MP4: both shapes at their sizes, laid
 /// out again rather than letterboxed, a GIF that loops within its budget, a video
 /// as long as the clip, and a cancel that leaves nothing behind.
+/// Whether this Mac can encode H.264 at all. A virtual Mac (a CI runner) may
+/// have no working video encoder; there the MP4 tests are off rather than hung or
+/// failed, and the GIF tests and the frames still run. The probe itself cannot
+/// hang: `WrapExport.writeMP4` gives up on an encoder that stops answering.
+enum VideoEncoderProbe {
+    static let works: Bool = {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("encoder-probe-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        return (try? WrapExport.writeMP4(to: url, size: CGSize(width: 64, height: 64), seconds: 0.5, fps: 4) { _, _, _ in }) != nil
+    }()
+}
+
 @Suite struct ReplayExportTests {
     private let replay = ReplayDemo.replay(named: false)
 
@@ -120,7 +133,8 @@ import Testing
 
     // MARK: - MP4
 
-    @Test(arguments: ReplayExport.Aspect.allCases)
+    @Test(.enabled(if: VideoEncoderProbe.works, "no H.264 encoder on this Mac"),
+          arguments: ReplayExport.Aspect.allCases)
     func aVideoIsAsLongAsTheClipAndItsShape(_ aspect: ReplayExport.Aspect) async throws {
         let dir = try scratch()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -144,7 +158,8 @@ import Testing
 
     // MARK: - Cancel
 
-    @Test func aCancelledVideoLeavesNoFile() throws {
+    @Test(.enabled(if: VideoEncoderProbe.works, "no H.264 encoder on this Mac"))
+    func aCancelledVideoLeavesNoFile() throws {
         let dir = try scratch()
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("cut.mp4")

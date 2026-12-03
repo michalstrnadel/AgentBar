@@ -73,6 +73,9 @@ All notable changes to AgentBar are documented here. This project follows
 
 - **Replay GIFs play at the clip's own length** (they ran about 5% long) and are
   labelled GIF89a, which looping needs.
+- **Saving a video can no longer spin forever.** An encoder that fails or stops
+  answering (a virtual Mac without one, say) ends the export in an error
+  instead of a progress bar that never moves.
 
 ## 1.67.0 - 2026-12-02
 

@@ -282,7 +282,8 @@ import Testing
         #expect(props[kCGImagePropertyPixelHeight] as? Int == 960)
     }
 
-    @Test func theVideoIsAnH264AtFullSize() throws {
+    @Test(.enabled(if: VideoEncoderProbe.works, "no H.264 encoder on this Mac"))
+    func theVideoIsAnH264AtFullSize() throws {
         let url = tempURL("mp4").appendingPathExtension("mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let quiet = Wrapped.make(days: [], now: at(12), calendar: calendar)

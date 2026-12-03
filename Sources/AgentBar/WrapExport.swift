@@ -72,7 +72,7 @@ enum WrapExport {
                 try? FileManager.default.removeItem(at: url)
                 throw CancellationError()
             }
-            while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            try waitUntilReady(input, writer: writer, url: url)
             guard let pool = adaptor.pixelBufferPool else { throw ExportError("no pixel buffer pool") }
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
@@ -87,7 +87,8 @@ enum WrapExport {
                 drawFlipped(ctx, size: size) { draw(Double(n) / Double(fps), size, ctx) }
             }
             CVPixelBufferUnlockBaseAddress(pb, [])
-            adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: CMTimeScale(fps)))
+            guard adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: CMTimeScale(fps)))
+            else { abandon(writer, url); throw writer.error ?? ExportError("the video writer refused a frame") }
             if n % 15 == 0 { progress(Double(n) / Double(total)) }
         }
         input.markAsFinished()
@@ -95,9 +96,39 @@ enum WrapExport {
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: CMTimeScale(fps)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        done.wait()
+        guard done.wait(timeout: .now() + finishTimeout) == .success else {
+            abandon(writer, url)
+            throw ExportError("the video did not finish in \(Int(finishTimeout)) s")
+        }
         guard writer.status == .completed else { throw writer.error ?? ExportError("the video did not finish") }
         progress(1)
+    }
+
+    /// How long one frame may wait for the encoder, and the file for its last
+    /// write. An encoder that failed never becomes ready again, and one that is
+    /// wedged (a virtual Mac without a video encoder, say) never answers: either
+    /// way the export ends in an error instead of a spinner that runs forever.
+    static let frameTimeout: TimeInterval = 20
+    static let finishTimeout: TimeInterval = 60
+
+    private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter, url: URL) throws {
+        let deadline = Date().addingTimeInterval(frameTimeout)
+        while !input.isReadyForMoreMediaData {
+            guard writer.status == .writing else {
+                abandon(writer, url)
+                throw writer.error ?? ExportError("the video writer stopped")
+            }
+            guard Date() < deadline else {
+                abandon(writer, url)
+                throw ExportError("the video encoder did not answer in \(Int(frameTimeout)) s")
+            }
+            Thread.sleep(forTimeInterval: 0.002)
+        }
+    }
+
+    private static func abandon(_ writer: AVAssetWriter, _ url: URL) {
+        if writer.status == .writing { writer.cancelWriting() }
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// The card building, as a looping GIF: 540 × 960 at 15 fps — a size a post
