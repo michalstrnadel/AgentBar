@@ -768,6 +768,12 @@ check "stopfailure: why, as label"  'grep -q "\"label\":\"Rate limited\"" "$HOME
 check "stopfailure: subagents gone" '! grep -q "subagentRuns" "$HOME/.agentbar/state.d/cfail.json"'
 printf '{"session_id":"cfail","error":"something_new"}' | "$NODE" Scripts/hooks/claude/update.js fail
 check "stopfailure: unknown, no label" 'grep -q "\"label\":\"\"" "$HOME/.agentbar/state.d/cfail.json"'
+# A StopFailure with no turn running (one came an hour after a clean Stop) must
+# not turn a finished row into a failed one.
+printf '{"session_id":"idlefail","cwd":"/tmp/proj"}' | "$NODE" Scripts/hooks/claude/update.js prompt
+printf '{"session_id":"idlefail"}' | "$NODE" Scripts/hooks/claude/update.js stop
+printf '{"session_id":"idlefail","error":"server_error"}' | "$NODE" Scripts/hooks/claude/update.js fail
+check "stopfailure: after stop, still done" 'grep -q "\"state\":\"done\"" "$HOME/.agentbar/state.d/idlefail.json"'
 
 # 19b. Copilot's ErrorOccurred carries `recoverable`: an error the CLI intends to
 # retry is mid-turn noise, not the end of the turn. Qwen's StopFailure has no such

@@ -247,7 +247,11 @@ function run() {
     // Qwen never carries the field, so the check leaves it exactly as it was.
     // Claude Code's StopFailure (2.1.78+) says why in `error`: a rate limit, a
     // failed sign-in, an overloaded API.
+    // A failure that arrives with no turn running ends nothing: Claude Code fired
+    // StopFailure (server_error) an hour after a turn had ended cleanly, from a
+    // request outside any turn, and the finished row turned "failed" for good.
     case "fail":
+      if (prev.state === "done" || prev.state === "idle") return;
       if (p.recoverable === true) { state = "thinking"; label = "Thinking…"; }
       else { state = "error"; label = FAILURE_LABELS[p.error] || ""; }
       break;

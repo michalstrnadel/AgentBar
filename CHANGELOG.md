@@ -3,6 +3,16 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.68.1 - 2026-12-04
+
+### Fixed
+
+- **A finished Claude Code session no longer turns "failed" on its own.** Claude
+  Code can report a failed request (`StopFailure`, e.g. an API error) when no turn
+  is running — once an hour after a turn had ended cleanly — and the row stayed red
+  with "API error" until the next prompt. A failure now only ends a turn that is
+  actually under way.
+
 ## 1.68.0 - 2026-12-03
 
 ### Added
