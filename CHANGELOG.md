@@ -3,6 +3,21 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.68.2 - 2026-12-08
+
+### Fixed
+
+- **Collision Radar weighs every shared checkout.** A session working in two
+  checkouts that other agents also work in now names the busier one, then the one
+  with the newer neighbour. Until now it kept whichever it met first, which came
+  down to hashing, so the line could name the quieter tree and change between
+  launches.
+- **`cat .env` is marked as reaching secrets.** The approval chips looked for
+  credentials only in words with a slash, so a file named in the working folder
+  (`.env`, `.env.local`, `id_rsa`, `server.pem`, `credentials.json`) got no chip —
+  and the phone offered Allow for it. It now carries **secrets**, like
+  `cat ~/.ssh/id_ed25519` always has.
+
 ## 1.68.1 - 2026-12-04
 
 ### Fixed

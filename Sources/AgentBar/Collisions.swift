@@ -270,15 +270,22 @@ enum Collisions {
                 trees[key, default: [:]][s.id] = max(trees[key]?[s.id] ?? 0, at)
             }
         }
-        for (key, members) in trees where members.count > 1 {
-            for (id, _) in members where out[id] == nil {
+        // A file mark outranks any tree. Among trees, a session in two shared ones keeps
+        // the busier, then the newer, then the first by path — so the answer never
+        // depends on dictionary order. (Until 1.68.2 the loop skipped every session that
+        // already had a mark, tree marks included, so the second tree was never weighed
+        // and which one won was down to hashing.)
+        let fileMarked = Set(out.keys)
+        for key in trees.keys.sorted() {
+            guard let members = trees[key], members.count > 1 else { continue }
+            for id in members.keys.sorted() where !fileMarked.contains(id) {
                 guard let me = byID[id] else { continue }
                 let list = members.filter { $0.key != id }.compactMap { other($0.key, for: me, at: $0.value) }
                     .sorted { ($0.at, $0.id) > ($1.at, $1.id) }
-                let mark = Mark(kind: .tree, path: spelled[key] ?? key, others: list)
-                // A session in two shared trees keeps the busier, then the newer.
-                if let old = out[id], (old.others.count, old.others[0].at) >= (list.count, list[0].at) { continue }
-                out[id] = mark
+                guard let newest = list.first else { continue }
+                if let old = out[id], let oldNewest = old.others.first,
+                   (old.others.count, oldNewest.at) >= (list.count, newest.at) { continue }
+                out[id] = Mark(kind: .tree, path: spelled[key] ?? key, others: list)
             }
         }
         return out

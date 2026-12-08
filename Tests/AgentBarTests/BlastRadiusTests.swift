@@ -81,6 +81,20 @@ import Testing
         #expect(kinds("cp a.txt /tmp/a.txt").isEmpty)
     }
 
+    /// A credential named without a slash, in the working folder, is still one.
+    @Test func bareSecretFileNamesAreNamed() {
+        #expect(kinds("cat .env") == [.secrets])
+        #expect(kinds("cat .env.local").contains(.secrets))
+        #expect(kinds("cp id_rsa backup").contains(.secrets))
+        #expect(kinds("openssl x509 -in server.pem -noout").contains(.secrets))
+        #expect(kinds("cat credentials.json").contains(.secrets))
+        // Words that merely mention one are not files.
+        #expect(kinds("git credential fill").isEmpty)
+        #expect(kinds("echo credentials").isEmpty)
+        #expect(kinds("cat README.md").isEmpty)
+        #expect(kinds("export FOO=.env").isEmpty)
+    }
+
     @Test func anAgentEditingItsOwnLeashIsHigh() {
         let k = kinds("cat ok > ~/.claude/settings.json")
         #expect(k.contains(.agentConfig))

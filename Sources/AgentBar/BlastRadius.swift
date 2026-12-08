@@ -160,8 +160,14 @@ enum BlastRadius {
         } else if name == "eval" || name == "osascript" {
             found.append(chip(.inlineCode, name))
         }
-        for word in args where RuleEngine.looksLikePath(word) && !word.hasPrefix("-") {
-            found += pathChips(word, cwd: cwd)
+        for word in args where !word.hasPrefix("-") {
+            if RuleEngine.looksLikePath(word) {
+                found += pathChips(word, cwd: cwd)
+            } else if isSecretName(word) {
+                // `cat .env` names a file in the working folder without a slash; it is
+                // no less a secret for that (until 1.68.2 it went unmarked).
+                found.append(chip(.secrets))
+            }
         }
         return found
     }
@@ -219,6 +225,15 @@ enum BlastRadius {
                                          "/dev/stdout", "/dev/stderr"]
 
     // MARK: - Small helpers
+
+    /// A bare file name (no slash) that names a credential: `.env`, `.env.local`,
+    /// `id_rsa`, `server.pem`, `credentials.json`. A plain word such as `credentials`
+    /// with no dot is a subcommand or prose more often than a file, so it needs one.
+    static func isSecretName(_ word: String) -> Bool {
+        guard !word.isEmpty, !word.contains("="), word.contains(".") || word.hasPrefix("id_") else { return false }
+        let probe = "/" + word
+        return secretPaths.contains { probe.contains($0) }
+    }
 
     /// The first word that is not an option — for git, after stepping over the
     /// options that take a value (`-C dir`, `-c key=value`).

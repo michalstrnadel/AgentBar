@@ -155,6 +155,38 @@ import Testing
         #expect(marks["c"]?.note == "same working tree: Codex · webshop +1")
     }
 
+    /// A session in two shared trees keeps the busier one, whichever the dictionary
+    /// visits first. Until 1.68.2 the loop skipped a session once it had any mark, so
+    /// the second tree was never weighed and the winner was down to hashing.
+    @Test func aSessionInTwoSharedTreesKeepsTheBusier() throws {
+        for _ in 0..<8 {   // hashing is seeded per process; vary the ids' order too
+            let box = try Sandbox()
+            let quiet = try box.repo("quiet")
+            let busy = try box.repo("busy")
+            let a = try box.session("a", agent: "claude", cwd: quiet,
+                                    edits: [(quiet + "/x.ts", 4_990), (busy + "/y.ts", 4_900)])
+            let b = try box.session("b", agent: "codex", cwd: quiet, edits: [(quiet + "/z.ts", 4_980)])
+            let c = try box.session("c", agent: "gemini", cwd: busy, edits: [(busy + "/p.ts", 4_950)])
+            let d = try box.session("d", agent: "cursor", cwd: busy, edits: [(busy + "/q.ts", 4_940)])
+            let marks = detect([a, b, c, d].shuffled())
+            #expect(marks["a"]?.kind == .tree)
+            #expect(marks["a"]?.path == Collisions.canonical(busy))
+            #expect(marks["a"]?.others.map(\.id) == ["c", "d"])
+        }
+    }
+
+    /// Two shared trees, equally busy: the newer neighbour wins.
+    @Test func twoEquallyBusyTreesKeepTheNewer() throws {
+        let box = try Sandbox()
+        let one = try box.repo("one")
+        let two = try box.repo("two")
+        let a = try box.session("a", agent: "claude", cwd: one,
+                                edits: [(one + "/x.ts", 4_990), (two + "/y.ts", 4_900)])
+        let b = try box.session("b", agent: "codex", cwd: one, edits: [(one + "/z.ts", 4_800)])
+        let c = try box.session("c", agent: "gemini", cwd: two, edits: [(two + "/p.ts", 4_950)])
+        #expect(detect([a, b, c])["a"]?.path == Collisions.canonical(two))
+    }
+
     /// An agent that reports no edits counts in its directory's tree while it
     /// works — and not once it stops.
     @Test func anAgentWithoutEditsCountsWhileWorking() throws {
