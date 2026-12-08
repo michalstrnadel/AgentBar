@@ -871,6 +871,17 @@ with a sentence on what it can do ("can hold or refuse Bash commands before they
 and names the rest that are loaded. Nothing there is a problem — it is so that a prompt
 which never came is never a mystery. `agentbar doctor` prints the same list.
 
+**More mods, no app needed.** [agentbar-mods](https://github.com/michalstrnadel/agentbar-mods)
+is a separate marketplace of eight small Claude Code mods: fleet, wrapped,
+collision-radar, awake, blast-radius, forecast, clawd and receipt. Each works on its own
+inside Claude Code; with AgentBar's hooks installed they also see your Codex, Gemini,
+Cursor and other sessions. Like the mod above, none of them answers anything.
+
+```bash
+claude plugin marketplace add michalstrnadel/agentbar-mods
+claude plugin install fleet@agentbar-mods
+```
+
 ## Cloud agents
 
 Runs that live on a vendor's infrastructure — **Cursor cloud agents**, **Devin
