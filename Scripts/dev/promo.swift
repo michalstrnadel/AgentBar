@@ -1485,7 +1485,8 @@ enum Readme {
         let sprite = IconRenderer.shared.sprite(for: Agent.byID("claude"))
         guard let r = WelcomeWindow.shared.renderForVerification(
             mode: .island, mark: sprite.colorFrames.first ?? sprite.restingColor, word: "Brewing",
-            wired: ["claude", "codex", "cursor", "gemini", "antigravity", "copilot", "opencode"])
+            wired: ["claude", "codex", "cursor", "gemini", "antigravity", "copilot", "opencode"],
+            placements: [.top, .right])
         else { fatalError("no render of the Welcome window") }
         let size = NSSize(width: CGFloat(r.image.pixelsWide) / scale, height: CGFloat(r.image.pixelsHigh) / scale)
         // A window's corners: rounded, transparent outside, as a window capture is.

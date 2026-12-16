@@ -28,7 +28,7 @@ enum EdgeRender {
         write("motion-full", unfolding(), columns: 4)
         write("motion-close", closing(), columns: 6)
         write("motion-interrupted", interrupted(), columns: 6)
-        return ok
+        return film(to: dir.appendingPathComponent("film")) && ok
     }
 
     // MARK: - Scenes
@@ -224,6 +224,60 @@ enum EdgeRender {
         return cells + run(v, dark: false, stride: 2)
     }
 
+    // MARK: - Film
+
+    /// One visit to the edge as numbered frames, 30 a second, for ffmpeg: the pointer
+    /// arrives, the rail opens, the card goes from one agent to the next, all closes.
+    private static func film(to dir: URL) -> Bool {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let size = NSSize(width: 520, height: 400)
+        let v = view(.right, canvas: size)
+        show(v, .dot)
+        let claude = usage("claude")
+        let codex = EdgeUsageCard(name: "Codex", model: nil, reading: UsageCenter.Reading(
+            provider: "", text: "", windows: [
+                UsageWindow(name: "5h", usedPercent: 21, resetsAt: Date().addingTimeInterval(9_000)),
+                UsageWindow(name: "weekly", usedPercent: 12, resetsAt: Date().addingTimeInterval(4 * 86_400)),
+            ]), stateLine: "Working", pinned: false, onPin: {})
+        claude.identifier = NSUserInterfaceItemIdentifier("claude")
+        codex.identifier = NSUserInterfaceItemIdentifier("codex")
+        let layout = EdgeLayout(size: size, rings: ids.count)
+        // A little under each mark, so the arrow does not cover it.
+        let rings = ids.indices.map { NSPoint(x: size.width - 30, y: layout.ringHeight($0) - 14) }
+        let away = NSPoint(x: 210, y: 90)
+        let path: [(at: Double, to: NSPoint)] = [
+            (0, away), (1.0, away), (1.7, NSPoint(x: 508, y: 200)), (2.5, NSPoint(x: 508, y: 200)),
+            (2.9, rings[0]), (4.7, rings[0]), (5.1, rings[1]), (6.9, rings[1]), (7.6, away), (8.8, away),
+        ]
+        var cues: [(at: Double, run: () -> Void)] = [
+            (1.6, { show(v, .nub, animated: true) }),
+            (2.2, { show(v, .rail, animated: true) }),
+            (2.95, { show(v, .card(agentID: "claude"), claude, animated: true) }),
+            (5.1, { show(v, .card(agentID: "codex"), codex, animated: true) }),
+            (7.4, { show(v, .dot, animated: true) }),
+        ]
+        var ok = true
+        for i in 0..<Int(path.last!.at * 60) {
+            let t = Double(i) / 60
+            while let cue = cues.first, cue.at <= t { cue.run(); cues.removeFirst() }
+            if i % 8 == 0, let mark = clawd(.type, i / 8) {
+                v.setMark(mark, for: "claude")
+                v.setNub(mark: mark, count: 3, waiting: false)
+            }
+            if v.moving { v.advance(by: frame) }
+            guard i % 2 == 0 else { continue }
+            let next = path.firstIndex { $0.at > t } ?? path.count - 1
+            let a = path[next - 1], b = path[next]
+            let k = CGFloat((t - a.at) / (b.at - a.at)), e = k * k * (3 - 2 * k)
+            let pointer = NSPoint(x: a.to.x + (b.to.x - a.to.x) * e, y: a.to.y + (b.to.y - a.to.y) * e)
+            let shot = picture(v, dark: false, side: .right, plain: true, pointer: pointer)
+            let data = (shot.representations.first as? NSBitmapImageRep)?.representation(using: .png, properties: [:])
+            let url = dir.appendingPathComponent(String(format: "%04d.png", i / 2))
+            ok = data.map { (try? $0.write(to: url)) != nil } ?? false && ok
+        }
+        return ok
+    }
+
     // MARK: - Pictures
 
     private static func bitmap(_ size: NSSize) -> NSBitmapImageRep? {
@@ -237,7 +291,8 @@ enum EdgeRender {
 
     /// The view over a page of text, as its layers would be composited. It sits in
     /// a window that is never ordered in, so AppKit fills the layers of its text.
-    private static func picture(_ view: EdgeRailView, dark: Bool, side: IslandPlacement) -> NSImage {
+    private static func picture(_ view: EdgeRailView, dark: Bool, side: IslandPlacement,
+                                plain: Bool = false, pointer: NSPoint? = nil) -> NSImage {
         let canvas = view.frame.size
         let image = NSImage(size: canvas)
         guard let rep = bitmap(canvas), let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
@@ -251,9 +306,20 @@ enum EdgeRender {
         view.window?.displayIfNeeded()
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
-        page(dark: dark, size: canvas)
+        if plain {
+            NSColor(srgbRed: 0.66, green: 0.70, blue: 0.78, alpha: 1).setFill()
+            NSRect(origin: .zero, size: canvas).fill()
+        } else {
+            page(dark: dark, size: canvas)
+        }
         view.layoutSubtreeIfNeeded()
         view.layer?.render(in: context.cgContext)
+        if let pointer {
+            let arrow = NSCursor.arrow
+            arrow.image.draw(at: NSPoint(x: pointer.x - arrow.hotSpot.x,
+                                         y: pointer.y - arrow.image.size.height + arrow.hotSpot.y),
+                             from: .zero, operation: .sourceOver, fraction: 1)
+        }
         NSGraphicsContext.restoreGraphicsState()
         image.addRepresentation(rep)
         return image

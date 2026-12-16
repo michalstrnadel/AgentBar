@@ -910,6 +910,11 @@ answered where it runs.
 
 ## Dynamic Island
 
+<p align="center">
+  <img src="docs/assets/edge-island.gif" width="520" alt="The island on the right edge of the screen: a small black bump with three colored dots; the pointer arrives and Clawd appears with a count, then a rail with a usage ring for Claude, Codex and Copilot; a card with what is left of Claude's limits slides down to Codex, and everything folds back into the dots">
+  <br><sub><b>New in 1.69: the island on a screen edge</b> — drawn by the app's own code, with example numbers</sub>
+</p>
+
 Instead of (or alongside) the menu bar item, AgentBar can live as a pill just under
 the notch:
 
@@ -996,8 +1001,12 @@ you get on first launch. The preview above the buttons is the real mascot driven
 through the real code, not a picture of one, so it animates exactly as the bar will.
 
 <p align="center">
-  <img src="docs/assets/welcome-appearance.png?v=2026-10-16" width="430" alt="AgentBar's Welcome window, which is also its Appearance window: a live mascot preview, the Menu bar / Dynamic Island / Both picker with Dynamic Island chosen, an 'Island on:' row of drawn displays with 'Follow pointer' selected, the 'Today, along the bottom' switches, the Colorful / Monochrome icon colour choice, the list of agents whose hooks are wired up, and a 'Try an approval' button">
+  <img src="docs/assets/welcome-appearance.png?v=2026-12-16" width="430" alt="AgentBar's Welcome window, which is also its Appearance window: a live mascot preview, the Menu bar / Dynamic Island / Both picker with Dynamic Island chosen, 'Island sits:' with Under the notch and Right edge ticked, an 'Island on:' row of drawn displays with 'Follow pointer' selected, the 'Today, along the bottom' switches, the Colorful / Monochrome icon colour choice, the list of agents whose hooks are wired up, and a 'Try an approval' button">
 </p>
+
+**Island sits:** is where on the screen: under the notch, the right edge, the left
+edge, or more than one. Every place shows the same sessions, so you answer in
+whichever is closer.
 
 **Island on:** draws your displays rather than listing them — a laptop for the
 built-in one, notch included, a monitor on a stand for the rest. Click one and the
