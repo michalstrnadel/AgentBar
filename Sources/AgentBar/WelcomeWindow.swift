@@ -53,7 +53,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     private var radios: [NSButton] = []
     private var colorRadios: [NSButton] = []
     private var placementRow: NSView!
-    private var placementRadios: [NSButton] = []
+    private var placementBoxes: [NSButton] = []
     private var placementCaption: NSTextField!
     private var displayRow: NSView!
     private var displayPicker: DisplayPicker!
@@ -215,7 +215,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         return col
     }
 
-    /// Which spot on the display: under the notch, or an edge. Hidden in menu-bar
+    /// Which spots on the display: under the notch, an edge, or any of them together. Hidden in menu-bar
     /// mode with the display row below it, which answers the other half of "where".
     private func placementPicker() -> NSView {
         let label = NSTextField(labelWithString: "Island sits:")
@@ -224,10 +224,10 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         row.orientation = .horizontal
         row.spacing = 18
         for (i, placement) in IslandPlacement.allCases.enumerated() {
-            let b = NSButton(radioButtonWithTitle: placement.title, target: self,
+            let b = NSButton(checkboxWithTitle: placement.title, target: self,
                              action: #selector(pickPlacement(_:)))
             b.tag = i
-            placementRadios.append(b)
+            placementBoxes.append(b)
             row.addArrangedSubview(b)
         }
         placementCaption = NSTextField(wrappingLabelWithString: " ")
@@ -417,7 +417,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         todayTotalBox.state = TodayStripView.showsTotal ? .on : .off
         todayBarsBox.state = TodayStripView.showsBars ? .on : .off
         todayCaption.stringValue = todayCaptionText()
-        reloadPlacementRow(mode: mode, placement: .current)
+        reloadPlacementRow(mode: mode, placements: IslandPlacement.chosen)
         reloadDisplayRow(mode: mode)
         if let trying { tryCaption.stringValue = Self.waitingCaption(trying) }
         refreshWired()
@@ -429,18 +429,20 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         mode == .island ? "The island on its own, with no menu bar icon." : mode.caption
     }
 
-    private func reloadPlacementRow(mode: Presentation, placement: IslandPlacement) {
+    private func reloadPlacementRow(mode: Presentation, placements: [IslandPlacement]) {
         let hasNotch = IslandPlacement.screenHasNotch
         placementRow.isHidden = !mode.showsIsland
-        for (i, b) in placementRadios.enumerated() {
+        for (i, b) in placementBoxes.enumerated() {
             let choice = IslandPlacement.allCases[i]
-            b.state = choice == placement ? .on : .off
+            b.state = placements.contains(choice) ? .on : .off
+            // The last one left is how the island is reached; it cannot be unticked.
+            b.isEnabled = placements != [choice]
             b.title = choice.title(hasNotch: hasNotch)
         }
-        placementCaption.stringValue = placement.caption(hasNotch: hasNotch)
+        placementCaption.stringValue = IslandPlacement.caption(placements, hasNotch: hasNotch)
         preview.hasNotch = hasNotch
-        preview.placement = placement
-        displayPicker.placement = placement
+        preview.placements = placements
+        displayPicker.placements = placements
     }
 
     private func reloadDisplayRow(mode: Presentation) {
@@ -486,16 +488,23 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         refit()
     }
 
+    /// Settings ▸ General changed something this window shows too.
+    func refreshIfVisible() {
+        guard window?.isVisible == true else { return }
+        reload()
+    }
+
     @objc private func pickMode(_ sender: NSButton) {
         let mode = Presentation.allCases[sender.tag]
         Presentation.current = mode
         reload()
+        SettingsWindow.shared.refreshIfVisible()
     }
 
     @objc private func pickPlacement(_ sender: NSButton) {
-        IslandPlacement.current = IslandPlacement.allCases[sender.tag]
+        IslandPlacement.set(IslandPlacement.allCases[sender.tag], sender.state == .on)
         reload()
-        // Settings ▸ General says how to call a hidden island back, which just changed.
+        // Settings ▸ General has the same choice, and says how to call a hidden island back.
         SettingsWindow.shared.refreshIfVisible()
     }
 
@@ -602,12 +611,13 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
 /// what the user gets.
 final class PresentationPreview: NSView {
     var mode: Presentation = .menuBar { didSet { needsDisplay = true } }
-    var placement: IslandPlacement = .top {
+    var placements: [IslandPlacement] = [.top] {
         didSet {
-            if placement.isEdge, let mark { ink = ink.union(Self.inkRect(of: mark)) }
+            if onEdge, let mark { ink = ink.union(Self.inkRect(of: mark)) }
             needsDisplay = true
         }
     }
+    private var onEdge: Bool { placements.contains(where: \.isEdge) }
     /// Whether the display the island is on has one, so the picture is of that display.
     var hasNotch = false { didSet { needsDisplay = true } }
     /// Sessions the picture pretends are running: enough for the edge tab to show the
@@ -621,7 +631,7 @@ final class PresentationPreview: NSView {
 
     func set(image: NSImage, word: String) {
         if image.size != mark?.size { ink = .zero }
-        if placement.isEdge, image !== mark { ink = ink.union(Self.inkRect(of: image)) }
+        if onEdge, image !== mark { ink = ink.union(Self.inkRect(of: image)) }
         mark = image
         self.word = word
         needsDisplay = true
@@ -674,10 +684,10 @@ final class PresentationPreview: NSView {
         }
         if mode.showsStatusItem { drawMenuBarItem(in: bar) }
         if mode.showsIsland {
-            if placement.isEdge {
-                drawNub(in: NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height - barH))
-            } else {
-                drawIsland(in: r, barHeight: barH)
+            if placements.contains(.top) { drawIsland(in: r, barHeight: barH) }
+            for side in placements where side.isEdge {
+                drawNub(in: NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height - barH),
+                        onRight: side == .right)
             }
         }
 
@@ -748,11 +758,11 @@ final class PresentationPreview: NSView {
         text.draw(at: NSPoint(x: x, y: panel.midY - text.size().height / 2))
     }
 
-    /// The edge's resting state, at the size it really is: a tab grown out of the
-    /// side of the screen, the mark in it and the session count below.
-    private func drawNub(in desktop: NSRect) {
+    /// The edge as it looks with the pointer near it, at its real size: a tab grown
+    /// out of the side of the screen, the mark in it and the session count below. At
+    /// rest it is a dot, too small to tell anybody what they are choosing.
+    private func drawNub(in desktop: NSRect, onRight: Bool) {
         let size = NSSize(width: 42, height: 62)
-        let onRight = placement == .right
         let body = NSRect(x: onRight ? desktop.maxX - size.width : desktop.minX,
                           // A hair above the middle, so the lower fillet ends on the
                           // straight of the edge and not in the picture's round corner.
@@ -813,14 +823,15 @@ extension WelcomeWindow {
     /// The window as it looks in `mode`, drawn to an image without opening it and
     /// **without saving the choice** — the radios, preview and captions are set
     /// for the picture only, and neither `Presentation.current` nor
-    /// `IslandPlacement.current` is ever written. What the
+    /// `IslandPlacement.chosen` is ever written. What the
     /// demo generator (`Scripts/demo/feature-gifs.swift`) draws the appearance
     /// scene from; `radioFrames` says where each choice sits, so a pointer can land
     /// on it. Frames are in the image's own coordinates, bottom-left origin, points.
     /// `wired` stands in for what the installer reports: a process that never ran
     /// the install pass would otherwise draw "Setting up hooks…".
     func renderForVerification(mode: Presentation, mark: NSImage?, word: String,
-                               wired: [String] = [], placement: IslandPlacement = .current)
+                               wired: [String] = [],
+                               placements: [IslandPlacement] = IslandPlacement.chosen)
         -> (image: NSBitmapImageRep, radioFrames: [NSRect])? {
         if window == nil { build() }
         reload()
@@ -834,7 +845,7 @@ extension WelcomeWindow {
         if let mark { preview.set(image: mark, word: word) }
         modeCaption.stringValue = Self.modeCaption(mode)
         todayRow.isHidden = !mode.showsIsland
-        reloadPlacementRow(mode: mode, placement: placement)
+        reloadPlacementRow(mode: mode, placements: placements)
         reloadDisplayRow(mode: mode)
         guard let root = window?.contentView?.superview ?? window?.contentView else { return nil }
         root.layoutSubtreeIfNeeded()

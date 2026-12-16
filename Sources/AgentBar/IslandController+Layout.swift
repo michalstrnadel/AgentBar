@@ -29,7 +29,7 @@ extension IslandController {
         let fade = { [weak self] in
             guard let self, self.visibilityTurn == turn else { return }
             var to = self.panel.frame
-            if !self.reduceMotion { to.origin.y += Self.hideSlide }
+            if !self.reduceMotion, !self.atEdge { to.origin.y += Self.hideSlide }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.22
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -56,6 +56,7 @@ extension IslandController {
         // Held still under the caret. Store ticks keep arriving while a note is
         // typed; they are picked up the moment it is sent or dropped.
         if composing != nil || breakShown, mode == .expanded, lastLaidMode == .expanded, !force { return }
+        if atEdge { layoutEdge(animated: animated); return }
         content.flushTop = IslandGeometry.notch(on: screen) != nil
         let modeChanged = mode != lastLaidMode
         let target: NSRect

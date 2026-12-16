@@ -13,7 +13,7 @@ final class DisplayPicker: NSView {
 
     /// Where on a display the island sits, marked on every tile. The window sets it;
     /// it redraws with the next `rebuild()`.
-    var placement = IslandPlacement.current
+    var placements = IslandPlacement.chosen
 
     /// Rows of tiles, stacked. More than one only when they don't fit on a line.
     private let rows = NSStackView()
@@ -107,7 +107,7 @@ final class DisplayPicker: NSView {
                 || IslandScreen.pinnedDisplayMissing
         }
 
-        let art = DisplayTileView(screen: screen, selected: selected, placement: placement)
+        let art = DisplayTileView(screen: screen, selected: selected, placements: placements)
         art.translatesAutoresizingMaskIntoConstraints = false
         art.heightAnchor.constraint(equalToConstant: Self.tileHeight).isActive = true
         let width = Self.tileWidth
@@ -195,11 +195,11 @@ final class DisplayPicker: NSView {
 private final class DisplayTileView: NSView {
     private let screen: NSScreen?
     private let selected: Bool
-    private let placement: IslandPlacement
+    private let placements: [IslandPlacement]
 
-    init(screen: NSScreen?, selected: Bool, placement: IslandPlacement) {
+    init(screen: NSScreen?, selected: Bool, placements: [IslandPlacement]) {
         self.screen = screen
-        self.placement = placement
+        self.placements = placements
         self.selected = selected
         super.init(frame: .zero)
     }
@@ -261,18 +261,20 @@ private final class DisplayTileView: NSView {
     /// where there is none), or the same bar stood on end at a side.
     private func drawIslandMark(in glass: NSRect, below notch: CGFloat) {
         let long: CGFloat = 12, short: CGFloat = 4
-        let mark: NSRect
-        switch placement {
-        case .top:
-            mark = NSRect(x: glass.midX - long / 2, y: glass.maxY - notch - short,
-                          width: long, height: short)
-        case .right:
-            mark = NSRect(x: glass.maxX - short, y: glass.midY - long / 2, width: short, height: long)
-        case .left:
-            mark = NSRect(x: glass.minX, y: glass.midY - long / 2, width: short, height: long)
-        }
         (selected ? NSColor.controlAccentColor : .labelColor).setFill()
-        NSBezierPath(roundedRect: mark, xRadius: 1.5, yRadius: 1.5).fill()
+        for placement in placements {
+            let mark: NSRect
+            switch placement {
+            case .top:
+                mark = NSRect(x: glass.midX - long / 2, y: glass.maxY - notch - short,
+                              width: long, height: short)
+            case .right:
+                mark = NSRect(x: glass.maxX - short, y: glass.midY - long / 2, width: short, height: long)
+            case .left:
+                mark = NSRect(x: glass.minX, y: glass.midY - long / 2, width: short, height: long)
+            }
+            NSBezierPath(roundedRect: mark, xRadius: 1.5, yRadius: 1.5).fill()
+        }
     }
 
     /// Follow the pointer: a dashed screen with an arrow in it. Dashed because

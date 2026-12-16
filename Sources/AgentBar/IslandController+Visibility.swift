@@ -37,7 +37,7 @@ extension IslandController {
         let mouse = NSEvent.mouseLocation
         // The eyes ride this same poll rather than a loop of their own, and only
         // look from a pill that is on screen and showing its mark.
-        let looking = shown && mode == .collapsed && !hidden
+        let looking = shown && !atEdge && mode == .collapsed && !hidden
         // A session waiting on the person is worth a look of its own: its app's
         // window, when the window server says where that is (`SessionWindow`).
         let target = looking
@@ -48,6 +48,7 @@ extension IslandController {
            mode == .collapsed {
             pill.update(mark: personality.decorate(mark))
         }
+        if atEdge { checkEdgePointer(mouse); return }
         let inside = NSMouseInRect(mouse, IslandGeometry.hoverZone(on: screen), false)
             || (shown && NSMouseInRect(mouse, panel.frame, false))
         if !inside { lastAway = Date() }
@@ -71,7 +72,7 @@ extension IslandController {
             hasSessions: !sessions.isEmpty,
             hasRequests: !requests.isEmpty,
             open: wantsExpanded || composing != nil || breakShown || queueKeys != nil
-                || UserDefaults.standard.bool(forKey: "islandExpandDebug"),
+                || edge?.pinned != nil || UserDefaults.standard.bool(forKey: "islandExpandDebug"),
             flashing: flash != nil,
             peeking: peeking,
             hideWhenEmpty: IslandVisibility.Prefs.hideWhenEmpty,
@@ -116,12 +117,15 @@ extension IslandController {
         // the opposite of the point. The pill says what is waiting; hovering acts.
         // (`islandExpandDebug` holds it open, for screenshots and layout work.)
         let held = UserDefaults.standard.bool(forKey: "islandExpandDebug")
-        mode = (wantsExpanded || held || composing != nil || breakShown || queueKeys != nil)
+        mode = (wantsExpanded || held || composing != nil || breakShown || queueKeys != nil
+                || edge?.pinned != nil)
             ? .expanded : .collapsed
         // The collapsed pill is click-through: it floats over whatever the frontmost
         // window keeps at its top edge (tab strips, toolbars), and a pill that eats
         // those clicks is worse than no pill. Only the open panel takes the mouse.
-        panel.ignoresMouseEvents = mode == .collapsed && !held
+        // At an edge the open shape fills only part of its window, and the pointer
+        // poll says when it is on it (`trackEdge`).
+        if !atEdge || mode == .collapsed || held { panel.ignoresMouseEvents = mode == .collapsed && !held }
         layout(animated: animated)
     }
 
@@ -155,7 +159,7 @@ extension IslandController {
             if !peeking {
                 let wasHidden = hidden
                 peeking = true
-                if wasHidden { rebuild(animated: true) }
+                if wasHidden || atEdge { rebuild(animated: true) }
             }
             // Hover intent, not hover: the pill sits where window title bars get
             // clicked and where a Cmd-Tab flick crosses, and a panel that unfolds
@@ -164,6 +168,7 @@ extension IslandController {
             guard !wantsExpanded else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.hovered else { return }
+                self.edgeWillOpen()
                 self.wantsExpanded = true
                 self.rebuild(animated: true)
             }

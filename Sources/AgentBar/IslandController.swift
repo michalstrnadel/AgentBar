@@ -18,6 +18,11 @@ final class IslandController: NSObject {
     let content = IslandContentView()
     let pill = IslandPillView()
     let mascot: MascotDriver
+    /// Where this one sits. Several places are several controllers over the same
+    /// stores: each has its own panel and pointer, and an answer given in one takes
+    /// the request out of all of them.
+    let placement: IslandPlacement
+    private var sinkName: String { "island." + placement.rawValue }
     /// The island's own touches on the mascot — gaze, pokes, the finish sparkle.
     /// Fed from here and drawn only here; the menu bar never sees them.
     let personality = IslandMascot()
@@ -79,6 +84,8 @@ final class IslandController: NSObject {
     /// What happened while the person was away (`AwayRecap`), and whether the open
     /// island has shown it — once it has and closes, the pill stops repeating it.
     let awayWatch = AwayWatch()
+    /// The island on a side edge (`IslandController+Edge`); nil under the notch.
+    var edge: Edge?
     var awayRecapShownOpen = false
     var awayTicks = 0
     /// A fresh arrival at the notch asked for the pill while it was hidden. Set with
@@ -145,8 +152,9 @@ final class IslandController: NSObject {
     /// move should already respect it.
     var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(mascot: MascotDriver) {
+    init(mascot: MascotDriver, placement: IslandPlacement = .top) {
         self.mascot = mascot
+        self.placement = placement
         super.init()
         panel.contentView = content
         content.autoresizingMask = [.width, .height]
@@ -155,7 +163,8 @@ final class IslandController: NSObject {
         content.earWidth = IslandShape.earWidth
         content.collapsedHeight = Self.pillHeight
         content.onHover = { [weak self] inside in
-            guard let self else { return }
+            // At an edge the content is a card in the rail, and the poll owns the rest.
+            guard let self, !self.atEdge else { return }
             // Leaving the panel upward into the notch strip is still "on the
             // island" — the poll owns that zone; only real departures count.
             if !inside, let screen = IslandGeometry.screen,
@@ -194,11 +203,12 @@ final class IslandController: NSObject {
             guard let self, self.mode == .expanded, self.flash == nil else { return }
             self.layout(animated: false)
         }
-        mascot.sink("island") { [weak self] image, word in
+        mascot.sink(sinkName) { [weak self] image, word in
             guard let self else { return }
             let textChanged = word != self.word
             self.mark = image
             self.word = word
+            if self.atEdge { self.edgeMascotFrame(image); return }
             guard self.mode == .collapsed else { return }
             // A sprite frame is not a layout change. Re-running the whole pass here
             // rebuilt the row and resized the panel ~12×/s, which is what made the
@@ -207,6 +217,7 @@ final class IslandController: NSObject {
             if textChanged { self.layout(animated: true) }
             else if self.flash == nil { self.pill.update(mark: self.personality.decorate(image)) }
         }
+        if placement.isEdge { setUpEdge(placement) }
         rebuild()
         // The hello, once the pill has dropped out of the notch and settled. The
         // pill as it is at that moment decides, once for the whole launch.
@@ -216,7 +227,7 @@ final class IslandController: NSObject {
         // `-bool true` opens Take a break; `hunt` opens Bug Hunt.
         let debugGame = UserDefaults.standard.string(forKey: "islandGameDebug").flatMap(GameChoice.init)
             ?? (UserDefaults.standard.bool(forKey: "islandGameDebug") ? .spaceBugs : nil)
-        if let debugGame {
+        if let debugGame, placement == .current {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.beginBreak(debugGame) }
         }
     }
@@ -225,6 +236,7 @@ final class IslandController: NSObject {
     /// Motion, and only from a pill that is up, collapsed and his. It changes the
     /// mark and nothing else: no sound, nothing opens, the pill stays click-through.
     private func sayHello() {
+        guard !atEdge else { return }
         personality.greet(pillVisible: panel.isVisible && !hiding && !hidden,
                           collapsed: mode == .collapsed, flashing: flash != nil,
                           mark: mark) { [weak self] in
@@ -257,8 +269,14 @@ final class IslandController: NSObject {
         pointerTimer = nil
         elapsedTimer?.invalidate()
         elapsedTimer = nil
-        mascot.sink("island", nil)
+        mascot.sink(sinkName, nil)
         personality.endGreeting()
+        // Anything typed or played here belongs to a panel that is about to go.
+        if composing != nil { endComposing(relayout: false) }
+        endQueue()
+        if breakShown { yieldBreak() }
+        tearDownEdge()
+        lastLaidMode = nil
         expandWork?.cancel()
         collapseWork?.cancel()
         wantsExpanded = false
@@ -315,12 +333,12 @@ final class IslandController: NSObject {
         checkQueue()
         // Inside the pill or not at all: an open panel, a flash or a pill on its
         // way out lets the finish pass unmarked.
-        let inPill = mode == .collapsed && flash == nil && !hidden && panel.isVisible && !hiding
+        let inPill = !atEdge && mode == .collapsed && flash == nil && !hidden && panel.isVisible && !hiding
         if cue == .confetti, inPill {
             pill.confetti()
         } else if cue == .sparkle, inPill {
             pill.celebrate()
-        } else if arrived, IslandMascot.plays, mode == .collapsed, flash == nil, !hidden,
+        } else if arrived, IslandMascot.plays, !atEdge, mode == .collapsed, flash == nil, !hidden,
                   panel.isVisible, !hiding {
             pill.carryIn()
         }

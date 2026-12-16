@@ -166,7 +166,7 @@ extension IslandController {
     /// The provider of the last session that ended, so the quota line has
     /// something to keep showing when nothing is running. Only asked for when
     /// nothing is — the history is memoised, but the scan is not free.
-    private func lastUsedProvider() -> String? {
+    func lastUsedProvider() -> String? {
         // One pass, not a sort: the newest record that belongs to a provider,
         // which is rarely the newest record.
         var best: (at: TimeInterval, provider: String)?

@@ -8,11 +8,12 @@ extension IslandController {
         Set(chips.compactMap { $0 }).count > 1
     }
 
-    func rows() -> [NSView] {
+    /// `only` limits it to some of the sessions: an edge card shows one agent's.
+    func rows(for only: [Session]? = nil) -> [NSView] {
         var out: [NSView] = []
-        let visible = visibleSessions
+        let visible = only ?? visibleSessions
         let rowW = Self.expandedWidth - IslandContentView.hPad * 2
-        if let recap = awayWatch.current {
+        if only == nil, let recap = awayWatch.current {
             let l = NSTextField(wrappingLabelWithString: recap.sentence(until: Date().timeIntervalSince1970))
             l.font = .systemFont(ofSize: 11.5)
             l.textColor = NSColor.white.withAlphaComponent(0.8)

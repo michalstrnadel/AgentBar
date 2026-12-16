@@ -32,11 +32,48 @@ import Testing
     @Test func everyPlacementRoundTrips() {
         withCleanDefaults {
             for placement in [IslandPlacement.right, .left, .top] {
-                IslandPlacement.current = placement
-                #expect(IslandPlacement.current == placement)
+                IslandPlacement.chosen = [placement]
+                #expect(IslandPlacement.chosen == [placement])
                 #expect(UserDefaults.standard.string(forKey: Self.key) == placement.rawValue)
             }
         }
+    }
+
+    /// Any of them together, always in one order, and never none.
+    @Test func severalAtOnceAndNeverNone() {
+        withCleanDefaults {
+            IslandPlacement.chosen = [.left, .top]
+            #expect(IslandPlacement.chosen == [.top, .left])
+            #expect(IslandPlacement.current == .top)
+            #expect(IslandPlacement.set(.right, true))
+            #expect(IslandPlacement.chosen == [.top, .right, .left])
+            #expect(IslandPlacement.set(.top, false) && IslandPlacement.set(.left, false))
+            #expect(!IslandPlacement.set(.right, false))
+            #expect(IslandPlacement.chosen == [.right])
+            UserDefaults.standard.set("bottom,left", forKey: Self.key)
+            #expect(IslandPlacement.chosen == [.left])
+        }
+    }
+
+    @Test func severalPlacesAreNamedTogether() {
+        #expect(IslandPlacement.caption([.top, .right], hasNotch: true)
+                == "The pill under the notch and a dot on the right edge. The same sessions in each.")
+        #expect(IslandPlacement.caption([.right, .left], hasNotch: true).hasPrefix("A dot on each side edge. "))
+        #expect(IslandPlacement.peekHint([.top, .left])
+                == "Push the pointer to the top of the screen or the middle of the left edge to peek at it.")
+    }
+
+    /// Two places are two controllers on one mascot driver: stopping one must not
+    /// take the frames from the other.
+    @Test func eachPlaceHasItsOwnController() {
+        _ = NSApplication.shared
+        let mascot = MascotDriver()
+        let top = IslandController(mascot: mascot), right = IslandController(mascot: mascot, placement: .right)
+        #expect(!top.atEdge && top.panel.contentView === top.content)
+        right.setUpEdge(.right)
+        #expect(right.atEdge && right.panel.contentView === right.edge?.view && !right.panel.hasShadow)
+        right.tearDownEdge()
+        #expect(right.panel.contentView === right.content && right.panel.hasShadow)
     }
 
     @Test(arguments: ["", "bottom", "Right"])
@@ -51,11 +88,11 @@ import Testing
         withCleanDefaults {
             var seen: [IslandPlacement] = []
             IslandPlacement.onChange = { seen.append(.current) }
-            IslandPlacement.current = .top          // already there
+            IslandPlacement.chosen = [.top]          // already there
             #expect(seen.isEmpty)
-            IslandPlacement.current = .right
-            IslandPlacement.current = .right
-            IslandPlacement.current = .left
+            IslandPlacement.chosen = [.right]
+            IslandPlacement.chosen = [.right]
+            IslandPlacement.chosen = [.left]
             #expect(seen == [.right, .left])
         }
     }
@@ -78,7 +115,7 @@ import Testing
                     #expect(line.contains("\(p.rawValue) edge") == p.isEdge, "\(line)")
                 }
             }
-            let hint = SettingsWindow.hideIslandCaption(p)
+            let hint = SettingsWindow.hideIslandCaption([p])
             #expect(hint.contains("top of the screen") == (p == .top))
             #expect(hint.contains("\(p.rawValue) edge") == p.isEdge)
         }
@@ -118,14 +155,14 @@ import Testing
 
     /// Drawn for every placement, the window saves nothing and fits a 13-inch
     /// display (900 points less a menu bar and a Dock) with room to spare.
-    @Test(arguments: IslandPlacement.allCases)
-    func theWindowFitsASmallDisplayAndSavesNothing(_ placement: IslandPlacement) throws {
+    @Test(arguments: IslandPlacement.allCases.map { [$0] } + [IslandPlacement.allCases])
+    func theWindowFitsASmallDisplayAndSavesNothing(_ placements: [IslandPlacement]) throws {
         _ = NSApplication.shared
         try withCleanDefaults {
             let shot = try #require(WelcomeWindow.shared.renderForVerification(
                 mode: .both, mark: nil, word: "Thinking",
                 wired: ["claude", "codex", "cursor", "gemini", "antigravity", "copilot", "opencode"],
-                placement: placement))
+                placements: placements))
             #expect(shot.image.size.height <= 750, "\(shot.image.size.height)")
             #expect(UserDefaults.standard.string(forKey: Self.key) == nil)
         }

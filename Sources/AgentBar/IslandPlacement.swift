@@ -1,7 +1,8 @@
 import Cocoa
 
-/// Where on its display the island sits: under the notch, or halfway down one of
-/// the side edges, where a Mac without a notch has as good a place for it as any.
+/// Where on its display the island sits: under the notch, halfway down one of the
+/// side edges, where a Mac without a notch has as good a place for it as any, or in
+/// several of those at once.
 ///
 /// *Which* display is `IslandScreen`'s question and whether there is an island at
 /// all is `Presentation`'s; this is only the spot. The words that name the spot live
@@ -13,16 +14,34 @@ enum IslandPlacement: String, CaseIterable {
     static let fallback = IslandPlacement.top
     private static let key = "islandPlacement"
 
-    /// Fired after `current` changes, so the island can move without a relaunch.
+    /// Fired after `chosen` changes, so the island can move without a relaunch.
     static var onChange: (() -> Void)?
 
-    static var current: IslandPlacement {
-        get { IslandPlacement(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? fallback }
+    /// Every place it sits, in `allCases` order. Never empty: having no island at all
+    /// is `Presentation`'s to say.
+    static var chosen: [IslandPlacement] {
+        get {
+            let raw = (UserDefaults.standard.string(forKey: key) ?? "").split(separator: ",").map(String.init)
+            let known = allCases.filter { raw.contains($0.rawValue) }
+            return known.isEmpty ? [fallback] : known
+        }
         set {
-            guard newValue != current else { return }
-            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+            let wanted = allCases.filter(newValue.contains)
+            guard !wanted.isEmpty, wanted != chosen else { return }
+            UserDefaults.standard.set(wanted.map(\.rawValue).joined(separator: ","), forKey: key)
             onChange?()
         }
+    }
+
+    /// The one the keyboard queue opens in, and the one a sentence sends somebody to.
+    static var current: IslandPlacement { chosen[0] }
+
+    /// Ticks or unticks one. The last one stays: false means nothing changed.
+    @discardableResult
+    static func set(_ place: IslandPlacement, _ on: Bool) -> Bool {
+        let before = chosen
+        chosen = on ? before + [place] : before.filter { $0 != place }
+        return chosen != before
     }
 
     var isEdge: Bool { self != .top }
@@ -52,9 +71,19 @@ enum IslandPlacement: String, CaseIterable {
             return "A small pill " + (hasNotch ? "under the notch" : "at the top of the screen")
                 + ". Point at it for the sessions and anything waiting on you."
         case .right, .left:
-            return "A small tab on the \(rawValue) edge. Point at it for usage and anything "
-                + "waiting on you."
+            return "A small dot on the \(rawValue) edge, in the color of the agent at work. "
+                + "Point at it for usage and anything waiting on you."
         }
+    }
+
+    /// One place gets its own line; several get one that says they are the same.
+    static func caption(_ places: [IslandPlacement], hasNotch: Bool) -> String {
+        guard places.count > 1 else { return (places.first ?? fallback).caption(hasNotch: hasNotch) }
+        let top = hasNotch ? "The pill under the notch" : "The pill at the top of the screen"
+        let edges = places.filter(\.isEdge)
+        let side = edges.count == 2 ? "a dot on each side edge" : "a dot on the \(edges[0].rawValue) edge"
+        return (places.contains(.top) ? "\(top) and \(side)" : "A" + side.dropFirst())
+            + ". The same sessions in each."
     }
 
     /// Finishes "A request is waiting …": where it is, and how to get to it.
@@ -69,12 +98,8 @@ enum IslandPlacement: String, CaseIterable {
     }
 
     /// How to call back an island that has stepped out of sight.
-    var peekHint: String {
-        switch self {
-        case .top:
-            return "Push the pointer to the top of the screen to peek at it."
-        case .right, .left:
-            return "Push the pointer to the middle of the \(rawValue) edge to peek at it."
-        }
+    static func peekHint(_ places: [IslandPlacement]) -> String {
+        let spots = places.map { $0 == .top ? "the top of the screen" : "the middle of the \($0.rawValue) edge" }
+        return "Push the pointer to " + spots.joined(separator: " or ") + " to peek at it."
     }
 }

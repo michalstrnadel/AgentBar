@@ -14,12 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private lazy var controller = StatusItemController(store: store, requestStore: requestStore,
                                                        mascot: mascot)
-    private lazy var island = IslandController(mascot: mascot)
+    /// One per place the island sits (`IslandPlacement.chosen`), in that order; none
+    /// while the menu bar is the whole surface.
+    private var islands: [IslandController] = []
     private let antigravityWatcher = AntigravityWatcher()
     private let coworkWatcher = CoworkWatcher()
 
     private var sessions: [Session] = []
-    private var islandRunning = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // First, before any surface exists: an update staged before the last quit
@@ -60,10 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)
             self.controller.apply(DemoApproval.shared.merged(sessions))
-            if self.islandRunning {
-                self.island.apply(sessions: DemoApproval.shared.merged(sessions),
-                                  requests: DemoApproval.shared.merged(self.requestStore.requests))
-            }
+            let requests = DemoApproval.shared.merged(self.requestStore.requests)
+            self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(sessions), requests: requests) }
         }
         // "Try an approval": the demo reaches the surfaces and nothing else — not
         // the history, the ledger or the notifications above (`DemoApproval`).
@@ -73,17 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.mascot.update(sessions: sessions, systemColor: IconColor.system)
             self.controller.apply(sessions)
             self.controller.requestsChanged()
-            if self.islandRunning {
-                self.island.apply(sessions: sessions,
-                                  requests: DemoApproval.shared.merged(self.requestStore.requests))
-            }
+            let requests = DemoApproval.shared.merged(self.requestStore.requests)
+            self.islands.forEach { $0.apply(sessions: sessions, requests: requests) }
         }
         // The launcher reads the same poll every other surface does, rather than
         // going to disk for a session list of its own.
         LauncherPanel.sessions = { [weak self] in self?.sessions ?? [] }
         TodayStripView.onChange = { [weak self] in
-            guard let self, self.islandRunning else { return }
-            self.island.settingsChanged()
+            self?.islands.forEach { $0.settingsChanged() }
         }
         IconColor.onChange = { [weak self] system in
             guard let self else { return }
@@ -101,10 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.controller.requestsChanged()
             Notifier.shared.requestsChanged(self.requestStore.requests, sessions: self.sessions)
             PhoneRelay.shared.requestsChanged()
-            if self.islandRunning {
-                self.island.apply(sessions: DemoApproval.shared.merged(self.sessions),
-                                  requests: DemoApproval.shared.merged(self.requestStore.requests))
-            }
+            let requests = DemoApproval.shared.merged(self.requestStore.requests)
+            self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(self.sessions), requests: requests) }
         }
 
         // Before anything can be posted: the delegate is what receives button taps,
@@ -122,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeepAwake.shared.onChange = { [weak self] in
             guard let self else { return }
             self.controller.settingsChanged()
-            if self.islandRunning { self.island.usageChanged() }
+            self.islands.forEach { $0.usageChanged() }
             SettingsWindow.shared.refreshIfVisible()
         }
         KeepAwake.shared.start()
@@ -133,8 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         requestStore.start()
         SoundCenter.shared.start()
         UsageCenter.shared.onChange = { [weak self] in
-            guard let self, self.islandRunning else { return }
-            self.island.usageChanged() // re-render the footer's usage line
+            self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
         }
         UsageCenter.shared.start()
 
@@ -143,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsWindow.shared.onChange = { [weak self] in
             guard let self else { return }
             self.controller.settingsChanged()
-            if self.islandRunning { self.island.settingsChanged() }
+            self.islands.forEach { $0.settingsChanged() }
         }
 
         HookInstaller.onFinish = {
@@ -186,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Presentation.onChange = { [weak self] in self?.applyPresentation() }
         // Pinning the island to another display moves it now, not next launch.
         IslandScreen.onChange = { [weak self] in self?.applyPresentation() }
+        IslandPlacement.onChange = { [weak self] in self?.applyPresentation() }
         applyPresentation()
 
         if WelcomeWindow.showsOnLaunch() {
@@ -219,16 +213,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyPresentation() {
         controller.applyPresentation()
-        let wanted = Presentation.current.showsIsland
-        guard wanted != islandRunning else { return }
-        islandRunning = wanted
-        controller.openQueue = wanted ? { [weak self] file in self?.island.beginQueue(selecting: file) } : nil
-        if wanted {
+        let wanted = Presentation.current.showsIsland ? IslandPlacement.chosen : []
+        guard wanted != islands.map(\.placement) else { return }
+        // One that stays is left alone: ticking a second place must not close the first.
+        for gone in islands where !wanted.contains(gone.placement) { gone.stop() }
+        let sessions = DemoApproval.shared.merged(self.sessions)
+        let requests = DemoApproval.shared.merged(requestStore.requests)
+        islands = wanted.map { place in
+            if let running = islands.first(where: { $0.placement == place }) { return running }
+            let island = IslandController(mascot: mascot, placement: place)
             island.start()
-            island.apply(sessions: DemoApproval.shared.merged(sessions),
-                         requests: DemoApproval.shared.merged(requestStore.requests))
-        } else {
-            island.stop()
+            island.apply(sessions: sessions, requests: requests)
+            return island
+        }
+        controller.openQueue = islands.isEmpty ? nil : { [weak self] file in
+            self?.islands.first?.beginQueue(selecting: file)
         }
     }
 }
@@ -303,6 +302,14 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-hunt-game"),
     _ = NSApplication.shared
     exit(HuntGameView.renderForVerification(
         to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) ? 0 : 1)
+}
+
+// The edge island, every stage on both sides and its motion frame by frame, over a
+// light and a dark window. See EdgeRender.
+if let i = CommandLine.arguments.firstIndex(of: "--render-edge"),
+   CommandLine.arguments.indices.contains(i + 1) {
+    _ = NSApplication.shared
+    exit(EdgeRender.renderForVerification(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) ? 0 : 1)
 }
 
 if let i = CommandLine.arguments.firstIndex(of: "--render-menu-rows"),

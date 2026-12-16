@@ -117,6 +117,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var soundPackStatus: NSTextField!
     private var hideIslandBox: NSSwitch!
     private var hideIslandRow: NSView!
+    private var placementBoxes: [NSButton] = []
     private var hideAwayBox: NSSwitch!
     private var liveFeedBox: NSSwitch!
     private var collisionBox: NSSwitch!
@@ -551,8 +552,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         switch page {
         case .general:
+            placementBoxes = IslandPlacement.allCases.enumerated().map { i, place in
+                let box = NSButton(checkboxWithTitle: place.title, target: self, action: #selector(pickPlacement(_:)))
+                box.tag = i
+                return box
+            }
+            let placementRow = NSStackView(views: placementBoxes)
+            placementRow.orientation = .horizontal
+            placementRow.spacing = 18
             hideIslandRow = SettingsChrome.row("Hide the island when nothing is running",
-                                               Self.hideIslandCaption(.current),
+                                               Self.hideIslandCaption(IslandPlacement.chosen),
                                                control: hideIslandBox)
             add([
                 SettingsChrome.card([
@@ -570,6 +579,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     // most people never touch.
                     SettingsChrome.row("Your own sounds", control: soundFolderButton),
                     SettingsChrome.noteRow(soundPackStatus),
+                ]),
+                SettingsChrome.card([
+                    // The same choice Appearance has beside its preview, for somebody
+                    // who came looking for it here.
+                    SettingsChrome.row("Where the island sits",
+                                       "Tick more than one to have it in each of them. "
+                                       + "Appearance, in the menu, shows what each looks like."),
+                    SettingsChrome.customRow(placementRow),
                 ]),
                 SettingsChrome.card([
                     // One card for both ways the island can step aside, and one line
@@ -876,12 +893,31 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// How to call a hidden island back depends on where it sits, which the
     /// Appearance window can change while this one is open.
-    static func hideIslandCaption(_ placement: IslandPlacement) -> String {
-        "The island slips away and returns with the next session. " + placement.peekHint
+    static func hideIslandCaption(_ places: [IslandPlacement]) -> String {
+        "The island slips away and returns with the next session. " 
+            + IslandPlacement.peekHint(places)
+    }
+
+    private func syncPlacement() {
+        let chosen = IslandPlacement.chosen
+        for box in placementBoxes {
+            let place = IslandPlacement.allCases[box.tag]
+            box.title = place.title
+            box.state = chosen.contains(place) ? .on : .off
+            // The last one left cannot be unticked; whether there is an island at all
+            // is Appearance's other question.
+            box.isEnabled = Presentation.current.showsIsland && chosen != [place]
+        }
+    }
+
+    @objc private func pickPlacement(_ sender: NSButton) {
+        IslandPlacement.set(IslandPlacement.allCases[sender.tag], sender.state == .on)
+        reload()
+        WelcomeWindow.shared.refreshIfVisible()
     }
 
     private func syncHideIslandCaption() {
-        let sentence = Self.hideIslandCaption(.current)
+        let sentence = Self.hideIslandCaption(IslandPlacement.chosen)
         // The row's one wrapping label is its caption; its title carries no height.
         func caption(in view: NSView) -> NSTextField? {
             if let l = view as? NSTextField, l.fittedHeight != nil { return l }
@@ -908,6 +944,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         soundsBox.state = SoundCenter.enabled ? .on : .off
         volumeSlider.doubleValue = SoundCenter.volume
         hideIslandBox.state = IslandVisibility.Prefs.hideWhenEmpty ? .on : .off
+        syncPlacement()
         syncHideIslandCaption()
         hideAwayBox.state = IslandVisibility.Prefs.hideWhenAway ? .on : .off
         liveFeedBox.state = LiveFeedView.enabled ? .on : .off
