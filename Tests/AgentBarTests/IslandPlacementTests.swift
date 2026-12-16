@@ -97,6 +97,25 @@ import Testing
         }
     }
 
+    /// One keyboard between them: the island that takes it ends what the other was
+    /// doing, and the other's goodbye brings no app forward over it.
+    @Test func takingTheKeyboardEndsTheOtherIslandsNote() {
+        _ = NSApplication.shared
+        let mascot = MascotDriver()
+        let a = IslandController(mascot: mascot), b = IslandController(mascot: mascot, placement: .right)
+        defer { IslandController.keyOwner = nil }
+        a.claimKeys()
+        a.composing = "one.json"
+        a.keysCameFrom = NSRunningApplication.current
+        b.claimKeys()
+        #expect(a.composing == nil && a.keysCameFrom == nil)
+        #expect(IslandController.keyOwner === b)
+        a.releaseKeys()
+        #expect(IslandController.keyOwner === b)
+        b.releaseKeys()
+        #expect(IslandController.keyOwner == nil)
+    }
+
     @Test func titlesNameAPlaceThatExists() {
         #expect(IslandPlacement.allCases.map { $0.title(hasNotch: true) }
                 == ["Under the notch", "Right edge", "Left edge"])

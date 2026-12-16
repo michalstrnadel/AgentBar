@@ -127,6 +127,28 @@ import Testing
         #expect(!view.moving)
     }
 
+    /// The same agent's card, but asking something else now: the click on its way to
+    /// the old one must not press a button of the new one, with motion or without.
+    @Test(arguments: [false, true])
+    func anotherCardInTheSamePlaceTakesNoClicksAtFirst(_ reduceMotion: Bool) throws {
+        let view = make(reduceMotion: reduceMotion)
+        func card(_ name: String) -> NSView {
+            let v = EdgeUsageCard(name: name, model: nil, reading: nil, stateLine: "", pinned: false, onPin: {})
+            v.identifier = NSUserInterfaceItemIdentifier(name)
+            return v
+        }
+        let a = card("a"), again = card("a"), b = card("b")
+        let at = NSPoint(x: size.width - 150, y: 400)
+        view.setStage(.card(agentID: "codex"), card: a, cardSize: EdgeUsageCard.size, animated: false)
+        view.setStage(.card(agentID: "codex"), card: again, cardSize: EdgeUsageCard.size, animated: true)
+        #expect(try #require(view.hitTest(at)).isDescendant(of: again))
+        view.setStage(.card(agentID: "codex"), card: b, cardSize: EdgeUsageCard.size, animated: true)
+        #expect(view.hitTest(at) === view)
+        finish(view)
+        if reduceMotion { Thread.sleep(forTimeInterval: EdgeRailView.deadTime + 0.05) }
+        #expect(try #require(view.hitTest(at)).isDescendant(of: b))
+    }
+
     @Test func reduceMotionArrivesAtOnce() {
         let view = make(reduceMotion: true)
         view.setStage(.rail, card: nil, cardSize: .zero, animated: true)

@@ -95,6 +95,7 @@ extension IslandController {
         breakWaiting = waitingKeys
         breakShown = true
         if let office = view as? OfficeView { office.update(sessions: visibleSessions, requests: requests) }
+        claimKeys()
         if keysCameFrom == nil {
             let front = NSWorkspace.shared.frontmostApplication
             keysCameFrom = front?.processIdentifier == getpid() ? nil : front
@@ -182,6 +183,7 @@ extension IslandController {
         }
         view.onWantsKeys = { [weak self, weak view] in
             guard let self, let view, self.breakShown else { return }
+            self.claimKeys()
             self.panel.acceptsKeys = true
             self.panel.makeKey()
             self.panel.makeFirstResponder(view)
@@ -219,8 +221,8 @@ extension IslandController {
             wantsExpanded = hovered
             peeking = hovered
         }
-        if reactivate, let app = keysCameFrom, !app.isTerminated { app.activate() }
-        keysCameFrom = nil
+        if !reactivate { keysCameFrom = nil }
+        releaseKeys()
         rebuild(animated: true)
         layout(animated: true, force: true)
     }

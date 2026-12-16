@@ -426,7 +426,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     /// The island's own line says only what the choice is; where it sits and what
     /// pointing at it does is the row below's to say, because that depends on it.
     static func modeCaption(_ mode: Presentation) -> String {
-        mode == .island ? "The island on its own, with no menu bar icon." : mode.caption
+        mode.caption
     }
 
     private func reloadPlacementRow(mode: Presentation, placements: [IslandPlacement]) {

@@ -114,6 +114,7 @@ defaults write com.michalstrnadel.agentbar settingsPageDebug agents     # …on 
 ./build/AgentBar.app/Contents/MacOS/AgentBar --render-settings /tmp/settings.png   # every settings page as one picture
 ./build/AgentBar.app/Contents/MacOS/AgentBar --render-break-game /tmp/break.png   # Take a break: title, play, paused, game over — offscreen
 ./build/AgentBar.app/Contents/MacOS/AgentBar --render-hunt-game /tmp/hunt.png     # Bug Hunt: title, walk-in, flight, hit, catch, fly-away, game over — offscreen
+./build/AgentBar.app/Contents/MacOS/AgentBar --render-edge /tmp/edge              # the island on a screen edge: every stage, both sides, its motion frame by frame — offscreen
 /Applications/AgentBar.app/Contents/MacOS/AgentBar --quota-status                 # can Claude's quota be read here, and
                                                                            # if not, why — macOS decides Keychain access
                                                                            # on the signature, so run the *bundle's*

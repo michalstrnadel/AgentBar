@@ -32,7 +32,11 @@ extension IslandController {
             rebuild(animated: true)
         }
         tickAwayRecap()
-        guard flash == nil else { personality.rest(); return }
+        guard flash == nil else {
+            personality.rest()
+            takeEdgeClicks(NSEvent.mouseLocation)
+            return
+        }
         let shown = panel.isVisible && !hiding
         let mouse = NSEvent.mouseLocation
         // The eyes ride this same poll rather than a loop of their own, and only

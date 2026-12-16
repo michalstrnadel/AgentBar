@@ -10,6 +10,7 @@ extension IslandController {
             card.setComposing(false, notify: false)
         }
         composing = fileName
+        claimKeys()
         let front = NSWorkspace.shared.frontmostApplication
         keysCameFrom = front?.processIdentifier == getpid() ? nil : front
         collapseWork?.cancel()
@@ -37,9 +38,29 @@ extension IslandController {
         // Keys go back to the app that had them. The panel never activated this
         // app, so that app is still frontmost; activating it again is what hands
         // the key window back rather than leaving keys addressed to the island.
-        if let app = keysCameFrom, !app.isTerminated { app.activate() }
-        keysCameFrom = nil
+        releaseKeys()
         if relayout { rebuild(animated: true) }
+    }
+
+    /// Before this island takes the keyboard. Another one that has it lets go first,
+    /// without bringing the app from before forward: that would take the keys
+    /// straight back from here.
+    func claimKeys() {
+        let other = Self.keyOwner
+        Self.keyOwner = self
+        guard let other, other !== self else { return }
+        other.keysCameFrom = nil
+        if other.composing != nil { other.endComposing() }
+        other.endQueue()
+        if other.breakShown { other.yieldBreak() }
+    }
+
+    /// The keyboard back to the app that had it, unless another island has it now.
+    func releaseKeys() {
+        defer { keysCameFrom = nil }
+        guard Self.keyOwner === self || Self.keyOwner == nil else { return }
+        Self.keyOwner = nil
+        if let app = keysCameFrom, !app.isTerminated { app.activate() }
     }
 
     /// Cards are cached wrapped in their indent; the approval view is inside.

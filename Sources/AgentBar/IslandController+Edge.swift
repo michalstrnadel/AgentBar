@@ -26,6 +26,13 @@ extension IslandController {
         var usage: [String: (signature: String, view: EdgeUsageCard)] = [:]
         var monitors: [Any] = []
         var nubAgent = ""
+        /// Where the pointer last was while off the island. A shape that grows under a
+        /// still pointer has not been arrived at.
+        var awayAt: NSPoint?
+        /// A ring the pointer is over while another's card is out, and since when.
+        var candidate: (id: String, since: Date)?
+        /// A file is being dragged in: it opens onto the rows, which take it.
+        var carrying = false
         /// The last frame of every mark, so a change of who is in the nub has one to show.
         var marks: [String: NSImage] = [:]
         /// The answer being echoed, drawn once.
@@ -117,6 +124,7 @@ extension IslandController {
             e.full = false
             e.pointed = nil
             e.opened = nil
+            e.candidate = nil
         }
 
         let readings = UsageCenter.shared.readings
@@ -219,7 +227,9 @@ extension IslandController {
 
     /// A frame from the shared driver (`MascotDriver`), used when it is one agent's.
     func edgeMascotFrame(_ image: NSImage) {
-        guard let e = edge, e.mascots.playing.isEmpty, Set(sessions.map(\.agentID)).count <= 1 else { return }
+        guard let e = edge, e.mascots.playing.isEmpty, Set(sessions.map(\.agentID)).count <= 1,
+              // With nobody running the shared driver draws Clawd, whoever's ring it is.
+              !sessions.isEmpty || e.nubAgent == "claude" else { return }
         e.marks[e.nubAgent] = image
         e.view.setMark(image, for: e.nubAgent)
         showNub()
@@ -230,9 +240,19 @@ extension IslandController {
     private func edgeCard(for id: String) -> (NSView?, NSSize) {
         guard let e = edge else { return (nil, .zero) }
         let waiting = visibleSessions.filter { $0.agentID == id && $0.state.waitsOnHuman }
-        if !waiting.isEmpty {
-            let host = e.hosts[id] ?? IslandContentView()
-            let fresh = e.hosts[id] == nil
+        // Only for a ring that was pointed at. A card that is out because it is pinned
+        // stays what it was, beside an amber ring: turning into an approval, it would
+        // grow over whatever the person is clicking on.
+        if !waiting.isEmpty, e.pointed == id {
+            // Another request is another card, with a fade between them that takes no
+            // clicks (`EdgeRailView.setStage`).
+            let asked = Set(waiting.map(\.id))
+            let key = NSUserInterfaceItemIdentifier((["ask", id] + asked.sorted()
+                + requests.filter { asked.contains($0.sessionId) }.map(\.identity)).joined(separator: "|"))
+            let old = e.hosts[id].flatMap { $0.identifier == key || composing != nil ? $0 : nil }
+            let host = old ?? IslandContentView()
+            let fresh = old == nil
+            if fresh { host.identifier = key }
             e.hosts[id] = host
             fill(host, rows: rows(for: waiting), footer: nil, fresh: fresh, animated: false)
             return (host, NSSize(width: Self.expandedWidth, height: host.contentHeight))
@@ -255,6 +275,7 @@ extension IslandController {
             e.pinned = pinned ? nil : id
             self.rebuild(animated: true)
         }
+        view.identifier = NSUserInterfaceItemIdentifier("usage|" + id)
         e.usage[id] = (signature, view)
         return (view, EdgeUsageCard.size)
     }
@@ -283,54 +304,91 @@ extension IslandController {
         if mode == .collapsed, placeEdgePanel(), panel.isVisible, !hidden { layout(animated: false) }
 
         let inside = edgeContains(mouse)
-        if !inside { lastAway = Date() }
+        if !inside { lastAway = Date(); e.awayAt = mouse }
+        e.carrying = file
         if inside != hovered {
-            if inside, mode == .collapsed || (e.pinned != nil && !wantsExpanded) {
+            if inside, !wantsExpanded {
                 guard !pressed || file else { return }
+                if e.awayAt == mouse { return }
                 if mode == .collapsed, Date().timeIntervalSince(lastAway) > 1.0 { return }
             }
-            if inside, file { e.full = true }
             hover(inside)
         }
-        if mode == .expanded { trackEdge(mouse, inside: inside, pressed: pressed && !file) }
+        guard !pressed || file else { return }
+        takeEdgeClicks(mouse)
+        if mode == .expanded { trackEdge(mouse, inside: inside) }
     }
 
     private func edgeContains(_ mouse: NSPoint) -> Bool {
-        guard let e = edge, NSMouseInRect(mouse, panel.frame.insetBy(dx: -1, dy: 0), false) else { return false }
-        let p = panel.convertPoint(fromScreen: mouse)
+        guard let e = edge else { return false }
         let shown = panel.isVisible && !hiding && !hidden
-        guard shown, e.view.stage != .dot else {
-            // Hidden or at rest: the sliver of screen edge as tall as the nub, plus
-            // the dots themselves when they are there.
+        var reach = panel.frame.insetBy(dx: -1, dy: 0)
+        // Hidden, it answers at the edge of the glass, where the pointer ends up when
+        // it is pushed there, even with a Dock standing between.
+        if !shown, let glass = IslandGeometry.screen?.frame {
+            let nub = e.view.restingNubRect
+            let x0 = e.side == .left ? glass.minX - 1 : reach.maxX - 4
+            let x1 = e.side == .left ? reach.minX + 4 : glass.maxX + 1
+            reach = NSRect(x: x0, y: panel.frame.minY + nub.minY, width: x1 - x0, height: nub.height)
+            return NSMouseInRect(mouse, reach, false)
+        }
+        guard NSMouseInRect(mouse, reach, false) else { return false }
+        let p = panel.convertPoint(fromScreen: mouse)
+        guard e.view.stage != .dot else {
+            // At rest: the sliver of screen edge as tall as the nub, plus the dots.
             let nub = e.view.restingNubRect
             let strip = NSRect(x: e.side == .left ? -1 : nub.maxX - 3, y: nub.minY, width: 4, height: nub.height)
-            return strip.contains(p) || (shown && e.view.restingDotRect.contains(p))
+            return strip.contains(p) || e.view.restingDotRect.contains(p)
         }
         return e.view.contains(p) || (e.view.stage == .nub && e.view.restingNubRect.contains(p))
     }
 
-    /// While the rail is out: which ring is pointed at, and whose clicks these are.
-    private func trackEdge(_ mouse: NSPoint, inside: Bool, pressed: Bool) {
-        guard let e = edge, !pressed else { return }
-        // A window told to take clicks takes them on its empty parts as well, so it
-        // only takes them while the pointer is on the shape.
-        let through = !inside
+    /// A window told to take clicks takes them on its empty parts as well, so it only
+    /// takes them while the pointer is on the shape. Asked during a flash too, when
+    /// the rest of the pointer's business waits.
+    func takeEdgeClicks(_ mouse: NSPoint) {
+        guard atEdge, mode == .expanded, !hidden else { return }
+        let through = !edgeContains(mouse)
         if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
-        guard inside, wantsExpanded, !e.full, composing == nil else { return }
+    }
+
+    /// While the rail is out: which ring is pointed at.
+    private func trackEdge(_ mouse: NSPoint, inside: Bool) {
+        guard let e = edge else { return }
+        guard inside, wantsExpanded, !e.full, composing == nil else { e.candidate = nil; return }
         let p = panel.convertPoint(fromScreen: mouse)
-        guard let id = e.view.ring(at: p), id != e.pointed else { return }
+        guard let id = e.view.ring(at: p), id != e.pointed else { e.candidate = nil; return }
         if let from = e.opened {
             guard hypot(mouse.x - from.x, mouse.y - from.y) > 6 else { return }
             e.opened = nil
         }
+        // With a card out, the way to it leads across other rings. One only passed
+        // over keeps the card, and one with a request on it is held on to longer:
+        // it must not change under a hand on its way to a button.
+        if let out = e.pointed ?? e.pinned, out != id {
+            let asks = visibleSessions.contains { $0.agentID == out && $0.state.waitsOnHuman }
+            let dwell = asks ? 0.3 : 0.08
+            if e.candidate?.id != id {
+                e.candidate = (id, Date())
+                DispatchQueue.main.asyncAfter(deadline: .now() + dwell + 0.01) { [weak self] in
+                    guard let self, self.atEdge, self.flash == nil else { return }
+                    self.checkEdgePointer(NSEvent.mouseLocation)
+                }
+            }
+            guard let since = e.candidate?.since, Date().timeIntervalSince(since) >= dwell else { return }
+        }
+        e.candidate = nil
         e.pointed = id
         rebuild(animated: true)
     }
 
     /// The dwell ran out and the rail is about to open. Whoever waits on the person
-    /// has their card out at once: it is what the raised hand was for.
+    /// has their card out at once: it is what the raised hand was for. Not in place of
+    /// a pinned card, which the pointer may be on.
     func edgeWillOpen() {
         guard let e = edge else { return }
+        if e.carrying { e.full = true; return }
+        guard e.pinned == nil else { return }
         e.opened = NSEvent.mouseLocation
         e.pointed = visibleSessions.first { $0.state.waitsOnHuman }?.agentID
     }
@@ -345,7 +403,8 @@ extension IslandController {
             return
         }
         let look = { [weak self] in
-            guard let self, self.flash == nil else { return }
+            guard let self else { return }
+            guard self.flash == nil else { self.takeEdgeClicks(NSEvent.mouseLocation); return }
             self.checkEdgePointer(NSEvent.mouseLocation)
         }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { _ in look() }) {

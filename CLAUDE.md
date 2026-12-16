@@ -10,7 +10,7 @@ Antigravity, Qwen Code, OpenCode, Devin). Node.js hook scripts in
 that folder. Cloud-only runs (Cursor cloud agents, Devin, Codex cloud) have no
 hook to install: the optional external poller in `Scripts/cloud/` writes the same
 rows with `entrypoint: "cloud"`. It presents itself as a menu bar item, a Dynamic Island panel under the
-notch, or both — the user picks in the welcome window. State file protocol (normative):
+notch (or on a screen edge), or both — the user picks in the welcome window. State file protocol (normative):
 `docs/protocol.md`; original design spec (a 1.0.0 snapshot, read its header note):
 `docs/specs/2026-07-23-agentbar-design.md`; presentation modes:
 `docs/plans/2026-07-28-presentation-modes-and-island.md`.
@@ -61,6 +61,15 @@ open "build/AgentBar.app"
    never when a request arrives, and it hands the keys back on Esc, an empty
    queue, or the panel losing focus. Return on a far-reaching request is held
    like the button (`HoldButton`); nothing in it answers without a key pressed.
+   **The island on an edge** (`IslandPlacement`, `IslandController+Edge`) is the island
+   in another place, not another surface: one `IslandController` per place ticked,
+   over the same stores, cards and `AgentActions`. At rest it is a dot. Something
+   waiting may swell it into the nub and no further; the rail, a card and the full
+   panel come only from the pointer arriving, and a shape that grows under a still
+   pointer has not been arrived at. A **pinned** card is the one thing that stays after
+   you look away, because the pin is a click; it never turns into an approval by itself.
+   A card that replaces another takes no click until it has faded in. One island has
+   the keyboard at a time (`claimKeys`).
    `LauncherPanel` is the third surface and the only one summoned by a keystroke.
    It earns that by the same test the banners do: it takes no space until asked,
    it appears only on a deliberate keypress, a menu click (**Continue in…**, the

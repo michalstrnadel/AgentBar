@@ -3,6 +3,23 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **The island on a screen edge.** It can sit halfway down the right or left edge,
+  under the notch, or in any of those at once: **Appearance… ▸ Island sits**, or
+  **Settings ▸ General**. The edge needs no notch, so it is the same on every Mac and
+  external display. At rest it is a small black bump with a dot in the color of each
+  agent at work. Bring the pointer to it and Clawd is there with the session count;
+  rest there and a rail opens with a ring per agent, filled by how much of its limit
+  is used. Point at a ring for its card, which slides from one agent to the next, and
+  pin it to keep it out. A click on a ring opens the whole panel. Under the notch
+  nothing changed, and that is still where it starts.
+- **Approvals at the edge.** Something waiting swells the dot into Clawd with a raised
+  hand and an amber count, and no further: the card with Deny and Allow comes out when
+  you go to it. It is the same card, with the same hold on far-reaching commands.
+
 ## 1.68.2 - 2026-12-08
 
 ### Fixed

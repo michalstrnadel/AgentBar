@@ -64,6 +64,10 @@ final class EdgeRailView: NSView {
     /// Whose card it is; a full panel keeps growing from the ring that opened it.
     private var anchor: String?
 
+    /// Without motion another card is there at once, so its buttons wait by the clock.
+    private var deadUntil: CFTimeInterval = 0
+    static let deadTime: CFTimeInterval = 0.3
+
     private static let textOut: CGFloat = 0.07
     private static let textIn: CGFloat = 0.11
 
@@ -181,19 +185,25 @@ final class EdgeRailView: NSView {
         let gait: EdgeSpring.Gait = stage.rank > old.rank ? .opening
             : stage.rank < old.rank ? .closing : .sliding
         let still = !animated || reduceMotion()
-        if still, animated { fade() }
+        // A store tick that changes nothing must not fade the picture into itself.
+        if still, animated, old != stage || card !== newCard && !(leaving && newCard == nil) { fade() }
 
         if stage.hasCard {
             let size = geometry.fitted(newSize)
             let fresh = card !== newCard
-            let slides = !still && fresh && card != nil && textAlpha > 0 && (old != stage || next != nil)
+            // The caller names its cards: another name is another card, even in the same
+            // place, and its buttons are dead until its words have faded in.
+            let renamed = fresh && card?.identifier != newCard?.identifier
+            let slides = !still && fresh && card != nil && textAlpha > 0
+                && (old != stage || renamed || next != nil)
+            if renamed, still, card != nil { deadUntil = CACurrentMediaTime() + Self.deadTime }
             if slides {
                 // The words go first, then the shape moves: `advance` picks it up.
                 next = (newCard, size, pose, gait)
             } else {
                 next = nil
                 // The same agent's card, redrawn: swapped in place, words and all.
-                let redrawn = card != nil && !leaving && old == stage
+                let redrawn = card != nil && !leaving && old == stage && !renamed
                 host(newCard, size: size)
                 if fresh, !redrawn { textAlpha = 0 }
                 motion.aim(at: pose, gait: gait)
@@ -247,7 +257,8 @@ final class EdgeRailView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
         guard stage.hasRail, contains(local), let hit = super.hitTest(point) else { return nil }
-        if let card, hit.isDescendant(of: card), next != nil || leaving || textAlpha < 0.5 { return self }
+        if let card, hit.isDescendant(of: card), next != nil || leaving || textAlpha < 0.5
+            || CACurrentMediaTime() < deadUntil { return self }
         return hit === inside ? self : hit
     }
 

@@ -44,6 +44,12 @@ final class MascotDriver {
     /// noticed once.
     private var failedSeen: [String: Int] = [:]
 
+    /// A repeating timer outlives whoever it calls; an edge ring's driver comes and
+    /// goes, sometimes in the middle of a hop.
+    deinit {
+        for t in [animationTimer, wordTimer, hopTimer, sleepTimer, sadTimer] { t?.invalidate() }
+    }
+
     private static let thinkingWords = [
         "Thinking", "Brewing", "Pondering", "Tinkering", "Cooking",
         "Weaving", "Scheming", "Crunching", "Sketching", "Mulling",

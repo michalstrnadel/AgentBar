@@ -30,6 +30,7 @@ extension IslandController {
         if composing != nil { endComposing(relayout: false) }
         queueSelection = fileName.flatMap { f in waiting.first { $0.fileName == f }?.fileName }
             ?? waiting[0].fileName
+        claimKeys()
         if keysCameFrom == nil {
             let front = NSWorkspace.shared.frontmostApplication
             keysCameFrom = front?.processIdentifier == getpid() ? nil : front
@@ -66,8 +67,7 @@ extension IslandController {
         panel.resignKey()
         wantsExpanded = hovered
         peeking = hovered
-        if let app = keysCameFrom, !app.isTerminated { app.activate() }
-        keysCameFrom = nil
+        releaseKeys()
         rebuild(animated: true)
     }
 

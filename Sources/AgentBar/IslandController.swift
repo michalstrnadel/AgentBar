@@ -66,6 +66,9 @@ final class IslandController: NSObject {
     var composing: String?
     /// The app that had the keyboard when a note was opened.
     var keysCameFrom: NSRunningApplication?
+    /// The island that has the keyboard, when one does. There may be several on
+    /// screen and there is one keyboard.
+    static weak var keyOwner: IslandController?
     /// Take a break (`IslandController+Game`): the game, while there is one — on
     /// screen, or put aside because work came in — which one it is, and whether it
     /// is on screen now. On screen it is held like a note being typed: open, keyed,
@@ -272,6 +275,9 @@ final class IslandController: NSObject {
         mascot.sink(sinkName, nil)
         personality.endGreeting()
         // Anything typed or played here belongs to a panel that is about to go.
+        // The app from before gets the keys back only from a panel that has them: a
+        // place unticked in Settings must not bring a terminal in front of it.
+        if !panel.isKeyWindow { keysCameFrom = nil }
         if composing != nil { endComposing(relayout: false) }
         endQueue()
         if breakShown { yieldBreak() }

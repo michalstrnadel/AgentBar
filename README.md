@@ -207,7 +207,7 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
 </p>
 
 - **Two surfaces, your pick** — the classic **menu bar** item, a **Dynamic Island**
-  pill under the notch, or **both**. Pick it in the welcome window on first launch,
+  pill under the notch or a small tab on a screen edge, or **both**. Pick it in the welcome window on first launch,
   change it any time from **Appearance…**; no relaunch. See
   [Dynamic Island](#dynamic-island).
 - **Live status per agent** — an animated mascot works the bar while an agent works:
@@ -925,6 +925,15 @@ the notch:
   is also how Settings stays reachable in Island-only mode. Anything waiting on you
   keeps it up — a pending approval, question or plan — and it still never opens by
   itself.
+- **Or on a screen edge** — **Appearance… ▸ Island sits** puts it halfway down the
+  right or left edge instead, or in several places at once, on any Mac with or
+  without a notch. At rest it is a black bump with a dot per agent at work, in that
+  agent's color (red for one that failed). Bring the pointer to it for the mascot and
+  the session count; rest there and a rail opens with a ring per agent: how much of
+  its limit is used, or just what it is doing when the provider publishes no limit.
+  Point at a ring for its card, pin the card to keep it out, click the ring for the
+  whole panel. Something waiting on you raises Clawd's hand there and opens nothing;
+  go to it and the approval card is the first thing out.
 - **Push the pointer up to the notch and it opens** — whatever needs you leads as
   a boxed hero row: what you asked for ("You: fix the auth bug in middleware"), a
   coloured status line, and chips naming the agent, model, the terminal (or app)
