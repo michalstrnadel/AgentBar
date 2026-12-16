@@ -11,6 +11,10 @@ final class DisplayPicker: NSView {
     /// Called after the user picks; the window uses it to refresh its caption.
     var onPick: (() -> Void)?
 
+    /// Where on a display the island sits, marked on every tile. The window sets it;
+    /// it redraws with the next `rebuild()`.
+    var placement = IslandPlacement.current
+
     /// Rows of tiles, stacked. More than one only when they don't fit on a line.
     private let rows = NSStackView()
     private static let tileHeight: CGFloat = 62
@@ -103,7 +107,7 @@ final class DisplayPicker: NSView {
                 || IslandScreen.pinnedDisplayMissing
         }
 
-        let art = DisplayTileView(screen: screen, selected: selected)
+        let art = DisplayTileView(screen: screen, selected: selected, placement: placement)
         art.translatesAutoresizingMaskIntoConstraints = false
         art.heightAnchor.constraint(equalToConstant: Self.tileHeight).isActive = true
         let width = Self.tileWidth
@@ -130,6 +134,11 @@ final class DisplayPicker: NSView {
         button.action = #selector(pick(_:))
         button.screenUUID = screen.flatMap { IslandScreen.uuid(of: $0) }
         button.toolTip = tooltip(for: screen)
+        // The tile draws itself, so without these VoiceOver reads a row of nameless
+        // buttons and never says which one is picked.
+        button.setAccessibilityRole(.radioButton)
+        button.setAccessibilityLabel(label(for: screen))
+        button.setAccessibilityValue(NSNumber(value: selected))
         NSLayoutConstraint.activate([
             col.leadingAnchor.constraint(equalTo: button.leadingAnchor),
             col.trailingAnchor.constraint(equalTo: button.trailingAnchor),
@@ -186,9 +195,11 @@ final class DisplayPicker: NSView {
 private final class DisplayTileView: NSView {
     private let screen: NSScreen?
     private let selected: Bool
+    private let placement: IslandPlacement
 
-    init(screen: NSScreen?, selected: Bool) {
+    init(screen: NSScreen?, selected: Bool, placement: IslandPlacement) {
         self.screen = screen
+        self.placement = placement
         self.selected = selected
         super.init(frame: .zero)
     }
@@ -220,15 +231,16 @@ private final class DisplayTileView: NSView {
         line.setStroke(); body.lineWidth = selected ? 2 : 1; body.stroke()
 
         // The notch, drawn only where there is one — it is how you tell the
-        // built-in Mac apart from an external panel at a glance, and it is also
-        // where the island actually sits.
-        if IslandGeometry.notch(on: screen) != nil {
+        // built-in Mac apart from an external panel at a glance.
+        let hasNotch = IslandGeometry.notch(on: screen) != nil
+        if hasNotch {
             let nw = max(10, glass.width * 0.22), nh: CGFloat = 3
             let notch = NSRect(x: glass.midX - nw / 2, y: glass.maxY - nh,
                                width: nw, height: nh)
             line.setFill()
             NSBezierPath(roundedRect: notch, xRadius: 1.5, yRadius: 1.5).fill()
         }
+        drawIslandMark(in: glass, below: hasNotch ? 4 : 0)
 
         line.setFill()
         if builtIn {
@@ -245,6 +257,24 @@ private final class DisplayTileView: NSView {
         }
     }
 
+    /// The island on this display: a short bar under the notch (or at the top edge
+    /// where there is none), or the same bar stood on end at a side.
+    private func drawIslandMark(in glass: NSRect, below notch: CGFloat) {
+        let long: CGFloat = 12, short: CGFloat = 4
+        let mark: NSRect
+        switch placement {
+        case .top:
+            mark = NSRect(x: glass.midX - long / 2, y: glass.maxY - notch - short,
+                          width: long, height: short)
+        case .right:
+            mark = NSRect(x: glass.maxX - short, y: glass.midY - long / 2, width: short, height: long)
+        case .left:
+            mark = NSRect(x: glass.minX, y: glass.midY - long / 2, width: short, height: long)
+        }
+        (selected ? NSColor.controlAccentColor : .labelColor).setFill()
+        NSBezierPath(roundedRect: mark, xRadius: 1.5, yRadius: 1.5).fill()
+    }
+
     /// Follow the pointer: a dashed screen with an arrow in it. Dashed because
     /// nothing is pinned — the island has no fixed home in this mode.
     private func drawPointerTile(line: NSColor, fill: NSColor) {
@@ -257,6 +287,7 @@ private final class DisplayTileView: NSView {
         body.lineWidth = selected ? 2 : 1
         body.setLineDash([3, 2], count: 2, phase: 0)
         line.setStroke(); body.stroke()
+        drawIslandMark(in: glass, below: 0)
 
         // A pointer arrow, drawn rather than shipped as an asset.
         let a = NSBezierPath()

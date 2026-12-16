@@ -52,6 +52,9 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     private var preview: PresentationPreview!
     private var radios: [NSButton] = []
     private var colorRadios: [NSButton] = []
+    private var placementRow: NSView!
+    private var placementRadios: [NSButton] = []
+    private var placementCaption: NSTextField!
     private var displayRow: NSView!
     private var displayPicker: DisplayPicker!
     private var todayRow: NSView!
@@ -67,6 +70,9 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     private var quitButton: NSButton!
     private var tryButton: NSButton!
     private var tryCaption: NSTextField!
+    /// What **Try an approval** has on screen, so its directions follow the island
+    /// when the island is moved while the request waits.
+    private var trying: Trial?
     /// A driver of its own, fed a canned session, so the preview animates whether
     /// or not anything real is running.
     private let mascot = MascotDriver()
@@ -109,11 +115,13 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         w.delegate = self
         w.center()
 
-        let stack = NSStackView(views: [header(), previewBox(), picker(), displayPickerRow(),
-                                        todayStripRow(), colorPicker(), footer()])
+        let stack = NSStackView(views: [header(), previewBox(), picker(), placementPicker(),
+                                        displayPickerRow(), todayStripRow(), colorPicker(), footer()])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 16
+        // Tight on purpose: with the island on this is seven groups, and all of them
+        // have to clear the menu bar and the Dock of a 13-inch display.
+        stack.spacing = 12
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -126,8 +134,20 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: w.contentView!.bottomAnchor),
             stack.widthAnchor.constraint(equalToConstant: Self.contentWidth),
         ])
-        w.setContentSize(NSSize(width: Self.contentWidth, height: stack.fittingSize.height))
         window = w
+        refit()
+        w.center()
+    }
+
+    /// Sizes the window to what it holds, growing down from its title bar — and back
+    /// up when that would put the buttons under the Dock.
+    private func refit() {
+        guard let w = window, let content = w.contentView else { return }
+        let top = w.frame.maxY
+        w.setContentSize(NSSize(width: Self.contentWidth, height: content.fittingSize.height))
+        guard let visible = w.screen?.visibleFrame else { return }
+        let y = min(max(top - w.frame.height, visible.minY), visible.maxY - w.frame.height)
+        w.setFrameOrigin(NSPoint(x: w.frame.minX, y: y))
     }
 
     private func header() -> NSView {
@@ -195,8 +215,34 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         return col
     }
 
-    /// Colored marks or monochrome templates — the same choice both menus offer,
-    /// here next to the preview that shows what it means.
+    /// Which spot on the display: under the notch, or an edge. Hidden in menu-bar
+    /// mode with the display row below it, which answers the other half of "where".
+    private func placementPicker() -> NSView {
+        let label = NSTextField(labelWithString: "Island sits:")
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        let row = NSStackView(views: [label])
+        row.orientation = .horizontal
+        row.spacing = 18
+        for (i, placement) in IslandPlacement.allCases.enumerated() {
+            let b = NSButton(radioButtonWithTitle: placement.title, target: self,
+                             action: #selector(pickPlacement(_:)))
+            b.tag = i
+            placementRadios.append(b)
+            row.addArrangedSubview(b)
+        }
+        placementCaption = NSTextField(wrappingLabelWithString: " ")
+        placementCaption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        placementCaption.textColor = .secondaryLabelColor
+        placementCaption.preferredMaxLayoutWidth = Self.rowWidth
+
+        let col = NSStackView(views: [row, placementCaption])
+        col.orientation = .vertical
+        col.alignment = .leading
+        col.spacing = 4
+        placementRow = col
+        return col
+    }
+
     /// Which display the island lives on. Hidden unless it can matter — one
     /// display leaves nothing to choose, and in menu-bar mode there is no island
     /// to place. `reload()` shows and hides it as those change.
@@ -277,11 +323,13 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             return "A bar per session that finished today — wider the longer it worked, "
                 + "red for what failed. Point at one for its numbers."
         case (false, false):
-            return "The island stays as it is. Today's account is still under its ⋯, "
-                + "and in the menu bar's Today row."
+            return "The island stays as it is. Today's account is still under its ⋯ "
+                + "and in the menu."
         }
     }
 
+    /// Colored marks or monochrome templates — the same choice both menus offer,
+    /// here next to the preview that shows what it means.
     private func colorPicker() -> NSView {
         let label = NSTextField(labelWithString: "Icon color:")
         label.font = .systemFont(ofSize: NSFont.systemFontSize)
@@ -336,18 +384,18 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [quit, spacer, close])
+        let buttons = NSStackView(views: [quit, showBox, spacer, close])
         buttons.orientation = .horizontal
         buttons.spacing = 10
         buttons.translatesAutoresizingMaskIntoConstraints = false
         buttons.widthAnchor.constraint(equalToConstant: Self.rowWidth).isActive = true
 
-        let col = NSStackView(views: [wiredLabel, changesButton, tryRow, showBox, buttons])
+        let col = NSStackView(views: [wiredLabel, changesButton, tryRow, buttons])
         col.orientation = .vertical
         col.alignment = .leading
         col.spacing = 10
         col.setCustomSpacing(6, after: wiredLabel)
-        col.setCustomSpacing(16, after: showBox)
+        col.setCustomSpacing(14, after: tryRow)
         return col
     }
 
@@ -362,15 +410,37 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             b.state = (i == 1) == IconColor.system ? .on : .off
         }
         preview.mode = mode
-        modeCaption.stringValue = mode.caption
+        modeCaption.stringValue = Self.modeCaption(mode)
         showBox.state = Self.showOnLaunch ? .on : .off
         // Same rule as the display picker: no island, nothing to decorate.
         todayRow.isHidden = !mode.showsIsland
         todayTotalBox.state = TodayStripView.showsTotal ? .on : .off
         todayBarsBox.state = TodayStripView.showsBars ? .on : .off
         todayCaption.stringValue = todayCaptionText()
+        reloadPlacementRow(mode: mode, placement: .current)
         reloadDisplayRow(mode: mode)
+        if let trying { tryCaption.stringValue = Self.waitingCaption(trying) }
         refreshWired()
+    }
+
+    /// The island's own line says only what the choice is; where it sits and what
+    /// pointing at it does is the row below's to say, because that depends on it.
+    static func modeCaption(_ mode: Presentation) -> String {
+        mode == .island ? "The island on its own, with no menu bar icon." : mode.caption
+    }
+
+    private func reloadPlacementRow(mode: Presentation, placement: IslandPlacement) {
+        let hasNotch = IslandPlacement.screenHasNotch
+        placementRow.isHidden = !mode.showsIsland
+        for (i, b) in placementRadios.enumerated() {
+            let choice = IslandPlacement.allCases[i]
+            b.state = choice == placement ? .on : .off
+            b.title = choice.title(hasNotch: hasNotch)
+        }
+        placementCaption.stringValue = placement.caption(hasNotch: hasNotch)
+        preview.hasNotch = hasNotch
+        preview.placement = placement
+        displayPicker.placement = placement
     }
 
     private func reloadDisplayRow(mode: Presentation) {
@@ -381,8 +451,8 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
                 displayCaption.stringValue = "The display you picked isn't connected — "
                     + "the island follows the pointer until it's back."
             } else if DisplayPicker.singleDisplay {
-                displayCaption.stringValue = "One display, so there's nothing to choose "
-                    + "yet — this is where you'll pin it once a second one is plugged in."
+                displayCaption.stringValue = "One display, so nothing to choose yet. "
+                    + "Plug in a second and pin it here."
             } else if case .pinned = IslandScreen.choice {
                 displayCaption.stringValue = "The island stays on this display, "
                     + "wherever the pointer goes."
@@ -393,10 +463,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         }
         // Re-fit whether the row appeared OR disappeared: skipping the hidden case
         // is what left an empty gap where the row had been.
-        if let w = window, let content = w.contentView {
-            w.setContentSize(NSSize(width: Self.contentWidth,
-                                    height: content.fittingSize.height))
-        }
+        refit()
     }
 
     /// The install pass runs off the main queue and usually finishes after this
@@ -416,15 +483,20 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         changesButton.isHidden = !FileManager.default.fileExists(atPath: ConfigBackup.defaultLog.path)
         // The line can grow after the window is up (the install pass reports late),
         // so the window re-fits rather than clipping it.
-        if let w = window, let content = w.contentView {
-            w.setContentSize(NSSize(width: Self.contentWidth, height: content.fittingSize.height))
-        }
+        refit()
     }
 
     @objc private func pickMode(_ sender: NSButton) {
         let mode = Presentation.allCases[sender.tag]
         Presentation.current = mode
         reload()
+    }
+
+    @objc private func pickPlacement(_ sender: NSButton) {
+        IslandPlacement.current = IslandPlacement.allCases[sender.tag]
+        reload()
+        // Settings ▸ General says how to call a hidden island back, which just changed.
+        SettingsWindow.shared.refreshIfVisible()
     }
 
     @objc private func pickColor(_ sender: NSButton) {
@@ -437,6 +509,21 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         Self.showOnLaunch = showBox.state == .on
     }
 
+    /// Which request **Try an approval** raised.
+    enum Trial { case real, demo }
+
+    /// Where the request is and how to reach it, on the surface that has it.
+    static func waitingCaption(_ trial: Trial, mode: Presentation = .current,
+                               placement: IslandPlacement = .current,
+                               hasNotch: Bool = IslandPlacement.screenHasNotch) -> String {
+        let place = mode.showsIsland ? placement.directions(hasNotch: hasNotch)
+            : "in the menu bar — click AgentBar's icon"
+        switch trial {
+        case .real: return "A real request is waiting \(place) and answer."
+        case .demo: return "A demo request is waiting \(place)."
+        }
+    }
+
     /// A real one when the hooks are in: the installed permission hook raises a
     /// request exactly as an agent's would, the card is the real card, and your
     /// answer goes back through the real path — to a command nobody runs. Until
@@ -446,18 +533,18 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
            FileManager.default.fileExists(atPath: HookInstaller.installedHooks
                .appendingPathComponent("claude/permission.js").path) {
             tryButton.isEnabled = false
-            tryCaption.stringValue = Presentation.current.showsIsland
-                ? "A real request is waiting at the notch — move the pointer up to it and answer."
-                : "A real request is waiting in the menu bar — click AgentBar's icon and answer."
+            trying = .real
+            sayTry(Self.waitingCaption(.real))
             ApprovalSelfTest.run(timeout: 120) { [weak self] outcome in
+                self?.trying = nil
                 self?.tryButton?.isEnabled = true
                 switch outcome {
                 case .answered(let how):
-                    self?.tryCaption?.stringValue = (how == "allow" ? "✓ Allowed" : "✕ Denied")
+                    self?.sayTry((how == "allow" ? "✓ Allowed" : "✕ Denied")
                         + " — through the same hook every agent uses. Nothing ran: the command "
-                        + "had no agent behind it."
+                        + "had no agent behind it.")
                 default:
-                    self?.tryCaption?.stringValue = outcome.line
+                    self?.sayTry(outcome.line)
                 }
             }
             return
@@ -465,13 +552,13 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         DemoApproval.shared.start()
         guard DemoApproval.shared.isActive else { return }
         tryButton.isEnabled = false
-        tryCaption.stringValue = Presentation.current.showsIsland
-            ? "A demo request is waiting at the notch — move the pointer up to it."
-            : "A demo request is waiting in the menu bar — click AgentBar's icon."
+        trying = .demo
+        sayTry(Self.waitingCaption(.demo))
     }
 
     private func demoFinished(_ how: String) {
         // The window may be closed by now; the demo ended all the same.
+        trying = nil
         tryButton?.isEnabled = true
         let what: String
         switch how {
@@ -480,8 +567,15 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         case "defer": what = "Handed back to the terminal."
         default: what = "The demo timed out, the way a real request does."
         }
-        tryCaption?.stringValue = how == "expired" ? what
-            : what + " That's the whole thing — and nothing ran: it was a demo."
+        sayTry(how == "expired" ? what
+            : what + " That's the whole thing — and nothing ran: it was a demo.")
+    }
+
+    /// The line beside the button runs to two rows once it has something to say, and
+    /// the window makes room for it.
+    private func sayTry(_ line: String) {
+        tryCaption?.stringValue = line
+        refit()
     }
 
     @objc private func showChanges() {
@@ -508,20 +602,54 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
 /// what the user gets.
 final class PresentationPreview: NSView {
     var mode: Presentation = .menuBar { didSet { needsDisplay = true } }
+    var placement: IslandPlacement = .top {
+        didSet {
+            if placement.isEdge, let mark { ink = ink.union(Self.inkRect(of: mark)) }
+            needsDisplay = true
+        }
+    }
+    /// Whether the display the island is on has one, so the picture is of that display.
+    var hasNotch = false { didSet { needsDisplay = true } }
+    /// Sessions the picture pretends are running: enough for the edge tab to show the
+    /// number it carries from two up.
+    private static let sampleCount = 3
     private var mark: NSImage?
     private var word = ""
+    /// What the frames so far have covered of their canvas. The union, not each
+    /// frame's own: a mark centred frame by frame would jump as its arms move.
+    private var ink = NSRect.zero
 
     func set(image: NSImage, word: String) {
+        if image.size != mark?.size { ink = .zero }
+        if placement.isEdge, image !== mark { ink = ink.union(Self.inkRect(of: image)) }
         mark = image
         self.word = word
         needsDisplay = true
+    }
+
+    /// The part of the canvas anything is drawn on, in points, y-up.
+    static func inkRect(of image: NSImage) -> NSRect {
+        guard let tiff = image.tiffRepresentation, let bmp = NSBitmapImageRep(data: tiff) else { return .zero }
+        var minX = bmp.pixelsWide, minY = bmp.pixelsHigh, maxX = -1, maxY = -1
+        for y in 0..<bmp.pixelsHigh {
+            for x in 0..<bmp.pixelsWide where (bmp.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.02 {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= 0 else { return .zero }
+        let scale = image.size.width / CGFloat(bmp.pixelsWide)
+        let bottom = bmp.pixelsHigh - 1 - maxY
+        let px = NSRect(x: minX, y: bottom, width: maxX - minX + 1, height: maxY - minY + 1)
+        return NSRect(x: px.minX * scale, y: px.minY * scale,
+                      width: px.width * scale, height: px.height * scale)
     }
 
     override var isFlipped: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let screen = NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10)
+        let screen = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
 
         // A neutral "desktop" so both a light and a dark menu bar read correctly.
         NSGradient(starting: NSColor(srgbRed: 0.29, green: 0.44, blue: 0.62, alpha: 1),
@@ -539,8 +667,19 @@ final class PresentationPreview: NSView {
         NSColor.black.withAlphaComponent(0.22).setFill()
         bar.fill()
 
+        if hasNotch {
+            let notch = NSRect(x: (bar.midX - 75).rounded(), y: bar.minY, width: 150, height: barH + 8)
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: notch, xRadius: 8, yRadius: 8).fill()
+        }
         if mode.showsStatusItem { drawMenuBarItem(in: bar) }
-        if mode.showsIsland { drawIsland(in: r, barHeight: barH) }
+        if mode.showsIsland {
+            if placement.isEdge {
+                drawNub(in: NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height - barH))
+            } else {
+                drawIsland(in: r, barHeight: barH)
+            }
+        }
 
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -583,12 +722,23 @@ final class PresentationPreview: NSView {
         let panel = NSRect(x: (r.midX - w / 2).rounded(),
                            y: r.maxY - barHeight - IslandGeometry.topGap - h,
                            width: w.rounded(), height: h)
-        NSColor.black.withAlphaComponent(0.94).setFill()
-        let path = NSBezierPath(roundedRect: panel, xRadius: 12, yRadius: 12)
-        path.fill()
-        NSColor.white.withAlphaComponent(0.10).setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        if hasNotch {
+            // Square against the notch and as black as it: the two read as one shape.
+            NSColor.black.setFill()
+            let shape = IslandShape.path(in: panel.size, corner: 12, ear: 0, flushTop: true)
+            var place = CGAffineTransform(translationX: panel.minX, y: panel.minY)
+            if let cg = NSGraphicsContext.current?.cgContext, let path = shape.copy(using: &place) {
+                cg.addPath(path)
+                cg.fillPath()
+            }
+        } else {
+            NSColor.black.withAlphaComponent(0.94).setFill()
+            let path = NSBezierPath(roundedRect: panel, xRadius: 12, yRadius: 12)
+            path.fill()
+            NSColor.white.withAlphaComponent(0.10).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        }
 
         var x = panel.minX + hPad
         if let mark {
@@ -598,26 +748,79 @@ final class PresentationPreview: NSView {
         text.draw(at: NSPoint(x: x, y: panel.midY - text.size().height / 2))
     }
 
+    /// The edge's resting state, at the size it really is: a tab grown out of the
+    /// side of the screen, the mark in it and the session count below.
+    private func drawNub(in desktop: NSRect) {
+        let size = NSSize(width: 42, height: 62)
+        let onRight = placement == .right
+        let body = NSRect(x: onRight ? desktop.maxX - size.width : desktop.minX,
+                          // A hair above the middle, so the lower fillet ends on the
+                          // straight of the edge and not in the picture's round corner.
+                          y: (desktop.midY - size.height / 2 + 3).rounded(),
+                          width: size.width, height: size.height)
+        NSColor.black.setFill()
+        Self.nubPath(body, onRight: onRight).fill()
+
+        if let mark {
+            // Centred on what is drawn, not on the canvas, which leaves room on the
+            // right for the working dots.
+            let art = ink.isEmpty ? NSRect(origin: .zero, size: mark.size) : ink
+            let k = min(1, 18 / art.height, 29 / art.width)
+            draw(mark, at: NSPoint(x: body.midX - art.midX * k, y: body.midY + 11 - art.midY * k),
+                 size: NSSize(width: mark.size.width * k, height: mark.size.height * k), tint: .white)
+        }
+        let badge = NSRect(x: body.midX - 9, y: body.midY - 24, width: 18, height: 16)
+        NSColor.white.withAlphaComponent(0.13).setFill()
+        NSBezierPath(roundedRect: badge, xRadius: 4, yRadius: 4).fill()
+        let count = NSAttributedString(string: "\(Self.sampleCount)", attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.75),
+        ])
+        count.draw(at: NSPoint(x: badge.midX - count.size().width / 2,
+                               y: badge.midY - count.size().height / 2))
+    }
+
+    /// Round where it faces the desktop, and flowing into the screen's edge through a
+    /// concave fillet above and below, outside `body`.
+    static func nubPath(_ body: NSRect, onRight: Bool, ear: CGFloat = 13,
+                        corner: CGFloat = 14) -> NSBezierPath {
+        let edge = onRight ? body.maxX : body.minX
+        let face = onRight ? body.minX : body.maxX
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: edge, y: body.maxY + ear))
+        p.appendArc(from: NSPoint(x: edge, y: body.maxY),
+                    to: NSPoint(x: face, y: body.maxY), radius: ear)
+        p.appendArc(from: NSPoint(x: face, y: body.maxY),
+                    to: NSPoint(x: face, y: body.minY), radius: corner)
+        p.appendArc(from: NSPoint(x: face, y: body.minY),
+                    to: NSPoint(x: edge, y: body.minY), radius: corner)
+        p.appendArc(from: NSPoint(x: edge, y: body.minY),
+                    to: NSPoint(x: edge, y: body.minY - ear), radius: ear)
+        p.close()
+        return p
+    }
+
     /// Template marks carry no colour of their own — paint them for the surface.
     /// The tint has to happen in an image context: filling `.sourceAtop` straight
     /// into the view would land on the opaque wallpaper and paint a solid block.
-    private func draw(_ img: NSImage, at origin: NSPoint, tint: NSColor) {
+    private func draw(_ img: NSImage, at origin: NSPoint, size: NSSize? = nil, tint: NSColor) {
         let painted = img.isTemplate ? IconRenderer.tint(img, with: tint) : img
-        painted.draw(in: NSRect(origin: origin, size: img.size))
+        painted.draw(in: NSRect(origin: origin, size: size ?? img.size))
     }
 }
 
 extension WelcomeWindow {
     /// The window as it looks in `mode`, drawn to an image without opening it and
     /// **without saving the choice** — the radios, preview and captions are set
-    /// for the picture only, and `Presentation.current` is never written. What the
+    /// for the picture only, and neither `Presentation.current` nor
+    /// `IslandPlacement.current` is ever written. What the
     /// demo generator (`Scripts/demo/feature-gifs.swift`) draws the appearance
     /// scene from; `radioFrames` says where each choice sits, so a pointer can land
     /// on it. Frames are in the image's own coordinates, bottom-left origin, points.
     /// `wired` stands in for what the installer reports: a process that never ran
     /// the install pass would otherwise draw "Setting up hooks…".
     func renderForVerification(mode: Presentation, mark: NSImage?, word: String,
-                               wired: [String] = [])
+                               wired: [String] = [], placement: IslandPlacement = .current)
         -> (image: NSBitmapImageRep, radioFrames: [NSRect])? {
         if window == nil { build() }
         reload()
@@ -629,8 +832,9 @@ extension WelcomeWindow {
         for (i, b) in radios.enumerated() { b.state = Presentation.allCases[i] == mode ? .on : .off }
         preview.mode = mode
         if let mark { preview.set(image: mark, word: word) }
-        modeCaption.stringValue = mode.caption
+        modeCaption.stringValue = Self.modeCaption(mode)
         todayRow.isHidden = !mode.showsIsland
+        reloadPlacementRow(mode: mode, placement: placement)
         reloadDisplayRow(mode: mode)
         guard let root = window?.contentView?.superview ?? window?.contentView else { return nil }
         root.layoutSubtreeIfNeeded()

@@ -116,6 +116,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var soundFolderButton: NSButton!
     private var soundPackStatus: NSTextField!
     private var hideIslandBox: NSSwitch!
+    private var hideIslandRow: NSView!
     private var hideAwayBox: NSSwitch!
     private var liveFeedBox: NSSwitch!
     private var collisionBox: NSSwitch!
@@ -550,6 +551,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         switch page {
         case .general:
+            hideIslandRow = SettingsChrome.row("Hide the island when nothing is running",
+                                               Self.hideIslandCaption(.current),
+                                               control: hideIslandBox)
             add([
                 SettingsChrome.card([
                     SettingsChrome.row("Play sounds for agent events",
@@ -568,14 +572,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     SettingsChrome.noteRow(soundPackStatus),
                 ]),
                 SettingsChrome.card([
-                    // One card for both ways the pill can step aside, and one line
+                    // One card for both ways the island can step aside, and one line
                     // between them on how to call it back — the peek is what makes
                     // either switch safe in island-only mode.
-                    SettingsChrome.row("Hide the island when nothing is running",
-                                       "The pill slips away and returns with the next "
-                                       + "session. Push the pointer to the top of the "
-                                       + "screen to peek at it.",
-                                       control: hideIslandBox),
+                    hideIslandRow,
                     SettingsChrome.row("Hide the island while you're away",
                                        "After three minutes without keyboard or mouse, "
                                        + "even with agents working. Anything waiting on "
@@ -874,6 +874,24 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if frame.origin != window.frame.origin { window.setFrameOrigin(frame.origin) }
     }
 
+    /// How to call a hidden island back depends on where it sits, which the
+    /// Appearance window can change while this one is open.
+    static func hideIslandCaption(_ placement: IslandPlacement) -> String {
+        "The island slips away and returns with the next session. " + placement.peekHint
+    }
+
+    private func syncHideIslandCaption() {
+        let sentence = Self.hideIslandCaption(.current)
+        // The row's one wrapping label is its caption; its title carries no height.
+        func caption(in view: NSView) -> NSTextField? {
+            if let l = view as? NSTextField, l.fittedHeight != nil { return l }
+            return view.subviews.lazy.compactMap { caption(in: $0) }.first
+        }
+        guard let label = caption(in: hideIslandRow), label.stringValue != sentence else { return }
+        label.stringValue = sentence
+        label.fittedHeight?.constant = SettingsChrome.measure(label, width: label.preferredMaxLayoutWidth)
+    }
+
     private func reload() {
         enableBox.state = UserDefaults.standard.bool(forKey: "globalApprovalShortcut") ? .on : .off
         launchBox.state = LauncherPanel.shortcutEnabled ? .on : .off
@@ -890,6 +908,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         soundsBox.state = SoundCenter.enabled ? .on : .off
         volumeSlider.doubleValue = SoundCenter.volume
         hideIslandBox.state = IslandVisibility.Prefs.hideWhenEmpty ? .on : .off
+        syncHideIslandCaption()
         hideAwayBox.state = IslandVisibility.Prefs.hideWhenAway ? .on : .off
         liveFeedBox.state = LiveFeedView.enabled ? .on : .off
         collisionBox.state = Collisions.enabled ? .on : .off
