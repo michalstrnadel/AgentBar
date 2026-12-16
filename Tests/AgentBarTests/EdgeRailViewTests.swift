@@ -217,4 +217,28 @@ import Testing
         let typing = try #require(IconRenderer.shared.sprite(for: Agent.byID("claude")).scenes[.type]?.color.first)
         #expect(EdgeMark.picture(typing, scale: 2)?.size.width == typing.size.width)
     }
+
+    /// Sprites are drawn at the main display's scale. On a 1x one the gap between
+    /// Copilot's face and its dots is a smear, and some of the dots came along.
+    @Test func aSpriteMadeForA1xDisplayIsCutAtTheFaceToo() throws {
+        for png in copilotMascotFramePNGs {
+            let source = try #require(IconRenderer.decode(png))
+            let size = NSSize(width: (source.size.width * 17 / source.size.height).rounded(), height: 17)
+            let rep = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: 17, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            source.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+            let image = NSImage(size: size)
+            image.addRepresentation(rep)
+            for scale in [1, 2] as [CGFloat] {
+                let width = try #require(EdgeMark.picture(image, scale: scale)).size.width
+                #expect(width > 15 && width < 20)
+            }
+        }
+    }
 }

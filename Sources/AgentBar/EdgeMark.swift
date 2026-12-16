@@ -62,7 +62,7 @@ enum EdgeMark {
         init?(_ rep: NSBitmapImageRep) {
             guard let data = rep.bitmapData else { return nil }
             let w = rep.pixelsWide, h = rep.pixelsHigh, row = rep.bytesPerRow
-            func inked(_ x: Int, _ y: Int) -> Bool { data[y * row + x * 4 + 3] > 5 }
+            func inked(_ x: Int, _ y: Int, over faint: UInt8 = 5) -> Bool { data[y * row + x * 4 + 3] > faint }
             let across = (0..<w).map { x in (0..<h).contains { inked(x, $0) } }
             let down = (0..<h).map { y in (0..<w).contains { inked($0, y) } }
             guard let x0 = across.firstIndex(of: true), let x1 = across.lastIndex(of: true),
@@ -70,7 +70,14 @@ enum EdgeMark {
             columns = x0..<x1 + 1
             rows = y0..<y1 + 1
             let least = min(x0 + rows.count / 2, x1)
-            face = x0..<((least...x1).first { !across[$0] } ?? x1 + 1)
+            var end = (least...x1).first { !across[$0] } ?? x1 + 1
+            // A sprite made for a 1x display has no clean gap after the face, only a
+            // smear, and the dots past it would count as more face. A face is never
+            // much wider than tall, so one that is gets cut at the smear.
+            if (end - x0) * 4 > rows.count * 5 {
+                end = (least..<end).first { x in !(0..<h).contains { inked(x, $0, over: 48) } } ?? end
+            }
+            face = x0..<end
         }
     }
 
