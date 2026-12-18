@@ -79,25 +79,33 @@ final class AntigravityWatcher {
                 let ts = mtime.timeIntervalSince1970
                 let age = now - ts
                 let id = dir.lastPathComponent
+                if age >= 900 {
+                    if waiting.remove(id) != nil { upsert(id: id, root: r, ts: ts, state: "done") }
+                    continue
+                }
+                let entries = Self.recentEntries(transcript)
+                let last = entries.last
+                let hasBackground = !Self.activeBackgroundTasks(in: entries).isEmpty
                 if age < 6 {
                     // Live turn. A final MODEL …_RESPONSE without tool_calls means the
-                    // agent has answered — flip to done immediately, no decay wait.
-                    let last = Self.lastEntry(transcript)
-                    upsert(id: id, root: r, ts: ts,
-                           state: Self.isFinalResponse(last) ? "done" : "thinking")
+                    // agent has answered — flip to done immediately, unless a background
+                    // task launched in this conversation is still running.
+                    let finished = !hasBackground && Self.isFinalResponse(last)
+                    upsert(id: id, root: r, ts: ts, state: finished ? "done" : "thinking")
                     waiting.remove(id)
-                } else if age >= 900 {
-                    if waiting.remove(id) != nil { upsert(id: id, root: r, ts: ts, state: "done") }
-                } else {
+                } else if let tool = Self.pendingToolCall(last) {
                     // Quiet with an unexecuted tool request as the last entry: the agent
                     // is sitting on its own approval prompt (auto-allowed tools append
                     // their result within moments).
-                    if let tool = Self.pendingToolCall(Self.lastEntry(transcript)) {
-                        // ask_permission is the prompt itself, not a tool worth naming
-                        upsert(id: id, root: r, ts: ts, state: "permission",
-                               label: tool == "ask_permission" ? "" : tool)
-                        waiting.insert(id)
-                    }
+                    // ask_permission is the prompt itself, not a tool worth naming
+                    upsert(id: id, root: r, ts: ts, state: "permission",
+                           label: tool == "ask_permission" ? "" : tool)
+                    waiting.insert(id)
+                } else if hasBackground {
+                    // Waiting on a background command or subagent: keep the session
+                    // working so SessionStore's 90s decay doesn't fire a premature done.
+                    upsert(id: id, root: r, ts: now, state: "thinking", minRefreshInterval: 25)
+                    waiting.remove(id)
                 }
             }
         }
@@ -167,20 +175,69 @@ final class AntigravityWatcher {
         WorkDiff.run(path, args, in: "/", timeout: 5, anyExit: true)
     }
 
-    private static func lastEntry(_ url: URL) -> [String: Any]? {
-        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+    private static let transcriptTailBytes: UInt64 = 131_072
+
+    static func recentEntries(_ url: URL) -> [[String: Any]] {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? fh.close() }
         let size = (try? fh.seekToEnd()) ?? 0
-        try? fh.seek(toOffset: size - min(size, 8192))
-        guard let data = try? fh.readToEnd(),
-              let text = String(data: data, encoding: .utf8),
-              let last = text.split(separator: "\n")
-                .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
-        else { return nil }
-        return (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String: Any]
+        let offset = size - min(size, transcriptTailBytes)
+        try? fh.seek(toOffset: offset)
+        guard let data = try? fh.readToEnd(), !data.isEmpty else { return [] }
+        // Lossy UTF-8 decoding survives seeking into the middle of a multi-byte character;
+        // the truncated leading line is dropped immediately below.
+        let text = String(decoding: data, as: UTF8.self)
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        if offset > 0, !lines.isEmpty {
+            // Seeking mid-file usually starts inside an earlier JSON line; drop it.
+            lines.removeFirst()
+        }
+        return lines.compactMap { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8))) as? [String: Any]
+        }
     }
 
-    private static func isFinalResponse(_ o: [String: Any]?) -> Bool {
+    static func startedBackgroundTaskID(in content: String) -> String? {
+        guard let range = content.range(of: "with task id:", options: .caseInsensitive) else {
+            return nil
+        }
+        let tail = content[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
+        let token = tail.prefix(while: {
+            !$0.isWhitespace && $0 != "\"" && $0 != "'" && $0 != ","
+        })
+        return token.isEmpty ? nil : String(token)
+    }
+
+    /// Background tasks started in the transcript tail that have not yet emitted a
+    /// completion/cancellation message. Antigravity's transcript is append-only, so
+    /// a task's original `status: "RUNNING"` line is never updated in place; completion
+    /// arrives later as a SYSTEM_MESSAGE (or manage_task result) naming the same task id.
+    static func activeBackgroundTasks(in entries: [[String: Any]]) -> Set<String> {
+        var active: Set<String> = []
+        for entry in entries {
+            guard let content = entry["content"] as? String else { continue }
+            if entry["status"] as? String == "RUNNING",
+               let id = startedBackgroundTaskID(in: content) {
+                active.insert(id)
+                continue
+            }
+            if !active.isEmpty {
+                let lower = content.lowercased()
+                let endsTask = lower.contains("finished") || lower.contains("completed")
+                    || lower.contains("killed") || lower.contains("terminated")
+                    || lower.contains("cancelled") || lower.contains("canceled")
+                    || lower.contains("exited") || lower.contains("failed")
+                if endsTask {
+                    active = active.filter { !content.contains($0) }
+                }
+            }
+        }
+        return active
+    }
+
+    static func isFinalResponse(_ o: [String: Any]?) -> Bool {
         guard let o else { return false }
         return o["source"] as? String == "MODEL"
             && o["status"] as? String == "DONE"
@@ -188,14 +245,15 @@ final class AntigravityWatcher {
             && o["tool_calls"] == nil
     }
 
-    private static func pendingToolCall(_ o: [String: Any]?) -> String? {
+    static func pendingToolCall(_ o: [String: Any]?) -> String? {
         guard let o, o["source"] as? String == "MODEL",
               let calls = o["tool_calls"] as? [[String: Any]], let first = calls.first
         else { return nil }
         return first["name"] as? String ?? "tool"
     }
 
-    private func upsert(id: String, root r: Root, ts: TimeInterval, state: String, label: String? = nil) {
+    private func upsert(id: String, root r: Root, ts: TimeInterval, state: String,
+                        label: String? = nil, minRefreshInterval: TimeInterval = 0) {
         let safe = String(id.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }.prefix(64))
         guard !safe.isEmpty else { return }
         let url = SessionStore.stateDir.appendingPathComponent(safe + ".json")
@@ -205,7 +263,9 @@ final class AntigravityWatcher {
         // A hook write with a newer ts is authoritative; a same-ts state change
         // (thinking → permission after the quiet threshold) must still land.
         let prevTs = o["ts"] as? Double ?? 0
-        guard ts > prevTs || (ts >= prevTs && state != (o["state"] as? String)) else { return }
+        let prevState = o["state"] as? String
+        if minRefreshInterval > 0, state == prevState, ts - prevTs < minRefreshInterval { return }
+        guard ts > prevTs || (ts >= prevTs && state != prevState) else { return }
         o["agent"] = "antigravity"
         o["state"] = state
         o["started"] = true

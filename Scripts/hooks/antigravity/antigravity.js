@@ -62,6 +62,49 @@ const paired = (k, v) => (typeof v === "string"
   : v);
 const writeAtomic = (f, o) => { const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o, paired)); fs.renameSync(t, f); };
 
+const TAIL_BYTES = 131072;
+const END_RE = /\b(finished|completed|killed|terminated|cancelled|canceled|exited|failed)\b/i;
+
+const hasActiveBackgroundTask = (transcriptPath, id) => {
+  const candidates = [];
+  if (transcriptPath && typeof transcriptPath === "string") candidates.push(transcriptPath);
+  if (id && id !== "unknown") {
+    for (const dir of ["antigravity", "antigravity-cli"]) {
+      candidates.push(path.join(os.homedir(), ".gemini", dir, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"));
+    }
+  }
+  const file = candidates.find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+  if (!file) return false;
+  try {
+    const stat = fs.statSync(file);
+    const len = Math.min(stat.size, TAIL_BYTES);
+    const offset = stat.size - len;
+    const buf = Buffer.alloc(len);
+    const fd = fs.openSync(file, "r");
+    try { fs.readSync(fd, buf, 0, len, offset); } finally { fs.closeSync(fd); }
+    const lines = buf.toString("utf8").split("\n");
+    if (offset > 0) lines.shift();
+    const active = new Set();
+    for (const raw of lines) {
+      const s = raw.trim();
+      if (!s) continue;
+      let o; try { o = JSON.parse(s); } catch { continue; }
+      const content = typeof o.content === "string" ? o.content : "";
+      if (!content) continue;
+      if (o.status === "RUNNING") {
+        const m = /with task id:\s*([^\s"',]+)/i.exec(content);
+        if (m && m[1]) { active.add(m[1]); continue; }
+      }
+      if (active.size > 0 && END_RE.test(content)) {
+        for (const tid of Array.from(active)) {
+          if (content.includes(tid)) active.delete(tid);
+        }
+      }
+    }
+    return active.size > 0;
+  } catch { return false; }
+};
+
 let _isApp;
 const isApp = () => {
   if (_isApp === undefined) {
@@ -97,11 +140,13 @@ function run() {
   // "this hook does not object": agy 1.2.14 still applies its own permission
   // system on top of it (verified 2026-10-01), so nothing is approved for the user.
   if (event === "PreToolUse") { try { fs.writeSync(1, '{"decision":"allow"}'); } catch {} }
-  const state = STATE[event];
+  let state = STATE[event];
   if (!state) return process.exit(0);
 
+  const transcriptPath = j.transcriptPath || j.transcript_path || "";
   const id = j.conversationId || j.conversation_id || j.session_id || j.sessionId
-    || path.basename(String(j.transcriptPath || j.transcript_path || ""), ".json");
+    || path.basename(String(transcriptPath), ".json");
+  if (state === "done" && hasActiveBackgroundTask(transcriptPath, id)) state = "thinking";
   const workspaces = j.workspacePaths || j.workspace_paths || [];
   const cwd = j.cwd || (Array.isArray(workspaces) && workspaces[0]) || "";
   const tool = j.tool_name || j.toolName
