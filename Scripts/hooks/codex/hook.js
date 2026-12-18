@@ -18,7 +18,27 @@
 // Wired as:  "<node>" "<hooks>/codex/hook.js" <script.js> [verb]
 "use strict";
 
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
+
+function codexUsesAutoReviewer() {
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const configPath = path.join(codexHome, "config.toml");
+  try {
+    const raw = fs.readFileSync(configPath, "utf8");
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.replace(/#.*$/, "").trim();
+      if (!line) continue;
+      if (line.startsWith("[")) break; // top-level keys only
+      const m = line.match(/^approvals_reviewer\s*=\s*["']([^"']+)["']$/);
+      if (m) {
+        return m[1] === "guardian_subagent" || m[1] === "auto_review";
+      }
+    }
+  } catch {}
+  return false;
+}
 
 process.env.AGENTBAR_AGENT = "codex";
 // Codex's own notify bridge has named these rows `codex-<thread-id>` since the
@@ -31,6 +51,13 @@ const [script, ...rest] = process.argv.slice(2);
 if (!script || script.includes("/") || script.includes("\\") || !script.endsWith(".js")) {
   // A hook that cannot tell what to run must do nothing at all: for
   // PermissionRequest, silence is what falls through to Codex's own prompt.
+  process.exit(0);
+}
+
+// Codex fires PermissionRequest hooks before its own automated reviewer
+// (guardian_subagent / auto_review). Yield silently so Codex's reviewer can
+// handle routine approvals without blocking in AgentBar.
+if (script === "permission.js" && codexUsesAutoReviewer()) {
   process.exit(0);
 }
 
