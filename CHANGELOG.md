@@ -3,6 +3,16 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **Antigravity stays `thinking` while background tasks are running.** Both
+  `AntigravityWatcher` and the Antigravity `Stop` hook now track active
+  background task IDs in `transcript_full.jsonl` so intermediate model replies
+  and quiet background commands do not prematurely mark the session `done` —
+  thanks @Boompengp (#36).
+
 ## 1.69.0 - 2026-12-16
 
 ### Added
