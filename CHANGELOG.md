@@ -3,6 +3,16 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **Codex `PermissionRequest` hook yields to Codex's auto reviewer.** When
+  `approvals_reviewer` in `config.toml` is set to `guardian_subagent` or
+  `auto_review`, the Codex shim now exits silently on `permission.js` instead of
+  blocking in AgentBar so Codex's own automated reviewer can run — thanks
+  @Boompengp (#35).
+
 ## 1.69.0 - 2026-12-16
 
 ### Added
