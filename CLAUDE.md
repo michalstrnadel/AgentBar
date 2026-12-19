@@ -88,8 +88,9 @@ open "build/AgentBar.app"
    rule 3 violation, not a feature.
    **Take a break** (`BreakGame`, `HuntGame`, `IslandController+Game`) is the island
    itself, opened into one of two small games (`GameChoice`: the space bugs, or Bug
-   Hunt) — not a new surface — and only from a click on the island's ⋯ menu or its
-   joystick. Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
+   Hunt) — not a new surface — and only from a click on the island's ⋯ menu, or on its
+   joystick while a game is put aside (since v2 the footer's corner holds the stop
+   button instead). Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
    back on Esc or Close; it pauses the moment the panel loses the keyboard, and it
    steps aside the instant something new waits on the person, showing the rows with
    that request in them. Closed, paused or yielded, its clock does not run.
@@ -149,8 +150,13 @@ open "build/AgentBar.app"
    start there. Rules own a Settings page (`RulesView`, `RuleSheet`), and that sheet
    spends most of its room on the rule's edges rather than on its fields.
 4. Hooks must never block the host agent: async, atomic writes, exit fast.
-   Sole exception: `permission.js` blocks while the session is already waiting on
-   the human, and must always time out silently to the normal terminal prompt.
+   Two exceptions, both bounded. `permission.js` blocks while the session is already
+   waiting on the human, and must always time out silently to the normal terminal
+   prompt. And since v2 the rewind snapshot taken before a **risky shell command**
+   (`Scripts/hooks/snapshot.js`, its table only) runs synchronously, because a
+   snapshot that races `rm -rf` saves nothing: it gets at most 300 ms, and over
+   budget it is abandoned, the command noted "unprotected" on the tape, and the hook
+   exits as if it had never tried. A turn's snapshot always runs detached.
 5. Adding an agent: entry in `Agents.swift`, sprite in `Sources/AgentBar/Sprites/`,
    optional hook dir in `Scripts/hooks/<agent>/` plus its installer step in
    `HookInstaller.swift` AND the Linux CLI's `install-hooks`, and the agent id in

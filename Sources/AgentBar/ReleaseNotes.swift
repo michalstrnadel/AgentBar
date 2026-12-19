@@ -143,7 +143,7 @@ enum ReleaseNotes {
         load(app.appendingPathComponent("Contents/Resources/CHANGELOG.md"))
     }
 
-    static let allReleasesURL = URL(string: "https://github.com/michalstrnadel/AgentBar/releases")!
+    static let allReleasesURL = Brand.releasesURL
 
     /// "5 October 2026" for "2026-10-05"; the raw text if it will not parse.
     static func displayDate(_ ymd: String, locale: Locale = Locale(identifier: "en_GB")) -> String {

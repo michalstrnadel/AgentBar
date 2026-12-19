@@ -18,6 +18,75 @@ All notable changes to AgentBar are documented here. This project follows
   without a notification. Subagents are not tracked yet —
   thanks @Boompengp (#36).
 
+## 1.70.0 - 2026-12-19
+
+### Added
+
+- **Usage, sharper.** Every meter now carries a hairline where an even pace would
+  have you, so being ahead of your week is something you see. When a window is
+  well ahead of its clock the menu says so — "24% ahead of pace · runs out ~19:21"
+  — and under the leading window it says **who spent it**: "this 5h: parser 52% ·
+  api-gateway 21% · elsewhere 6%", split among the sessions that were working while
+  it rose. Claude's per-model weekly caps (Opus, Sonnet) and extra usage this month
+  join the block. Numbers that have stopped updating stay, faded and dated ("as of
+  16:47"), instead of passing for now. `agentbar usage` shows the same picture as
+  the menu, Claude included, from the app's `~/.agentbar/usage.json`.
+
+- **Stop.** The island's corner, where the gamepad was, is now a stop button, and
+  both menus have **Stop All Agents**; `agentbar stop` does the same from a terminal.
+  One click and every agent's next tool call is refused, in its own harness's words
+  (Claude Code, Codex, Copilot, Qwen, Gemini, Cursor, Antigravity, OpenCode), and the
+  shell commands already running under a command-line agent freeze where they are.
+  Nothing under an editor or a terminal app is touched; a cloud agent is named as
+  out of reach. The island turns into one line, "Stopped · 3 agents", its mascots
+  hold still, and **Hold to resume** lets everything go on: frozen commands continue
+  from where they were. Both acts are written to the decision ledger. Take a break
+  and the Office are under ⋯; the gamepad returns while a game is put aside.
+- **Tripwires**, all off until switched on, and none of them can approve anything.
+  A repository can carry `.agentbar/policy.yml`: paths no agent may write, commands
+  refused, commands always sent to you (`agentbar policy check` shows what it does;
+  an `allow` in it is ignored, because whoever wrote the repo is not you).
+  `agentbar tripwire loop 8` stops everyone when one command runs eight times in a
+  row; `agentbar tripwire burn 20` stops everyone past $20 an hour.
+  `agentbar canary arm` plants decoy AWS and SSH keys; one showing up in a tool's
+  output stops everyone. The stopped island says which wire fired, and every trip
+  is in the decision ledger.
+- **Rewind.** AgentBar now keeps points of every git project an agent works in: one
+  when a turn starts, and one just before a shell command that changes files in place
+  (`rm`, `mv`, `sed -i`, `git reset`, a package install, a `>` that overwrites). Going
+  back undoes what the agent did, **including what it did through the shell**, for
+  Claude Code, Codex, Copilot CLI, Qwen Code, Gemini CLI, Cursor and OpenCode alike.
+  Right-click a session ▸ **Rewind…**, or click the `↺ 2 min` beside its cost: the
+  points sit on one line, choosing one says exactly what going back would put back and
+  remove, and a held button does it. Your work as it was is saved first, so a rewind
+  can itself be undone. It also tells you what it cannot take back: a `git push`, a
+  request to a server, a database command, and other sessions whose work sits in the
+  same stretch. From the terminal: `agentbar rewind`, `agentbar rewind <id>`.
+- **What this turn changed.** The first row of the island shows `+320 −80` beside the
+  rewind line: what the session's current turn has changed so far.
+
+### Changed
+
+- When the island holds more than fits on screen, its rows now fade out at the
+  edge they run past, top or bottom, instead of being cut by a ruled line above
+  the footer. A panel that fits shows no fade at all.
+
+### How it works, briefly
+
+- Points live in `~/.agentbar/snapshots/`, one private git repository per project,
+  never inside your project's own `.git`, which AgentBar does not write. Files your
+  `.gitignore` ignores (`.env`, `node_modules`) are not kept. The folder is private
+  to you, left out of Time Machine, and points older than 14 days go; so does the
+  oldest half of a project that passes 2 GB.
+- The point before a risky command may hold that command for up to 300 ms; past that
+  it is skipped and the record says so. Measured: 61 ms on a 550-file repository,
+  95 ms at 10,000 files, 149 ms at 50,000.
+- Every shell command an agent runs is listed per project, with passwords, tokens
+  and keys replaced by a marker before anything is written.
+- `agentbar rewind off` stops it; `agentbar rewind --purge` deletes the points.
+- A rewind is written to the decision record as its own kind of row, sealed like the
+  rest, and counted as no decision.
+
 ## 1.69.0 - 2026-12-16
 
 ### Added

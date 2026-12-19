@@ -5,6 +5,7 @@
 const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
 
 const AGENT = "gemini";
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -89,6 +90,12 @@ function run() {
   const state = STATE[event];
   if (!state) return process.exit(0);
 
+  // AgentBar's stop (docs/protocol.md, "paused"): BeforeTool may veto, and does.
+  if (event === "BeforeTool" && fs.existsSync(path.join(stateRoot(), "paused"))) {
+    try { fs.writeSync(1, JSON.stringify({ decision: "deny", reason: STOPPED })); } catch {}
+    return process.exit(0);
+  }
+
   const id = j.session_id || j.sessionId || "";
   const cwd = j.cwd || "";
   const statePath = path.join(stateDir, safeId(id) + ".json");
@@ -127,6 +134,41 @@ function run() {
   }
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
+
+  // Tripwires (Scripts/hooks/tripwire.js): refuse, ask or stop; never allow.
+  // AfterTool may withhold a result, so a canary in one is kept from the model.
+  if (event === "BeforeTool" || event === "AfterTool") {
+    try {
+      const wires = require(path.join(__dirname, "..", "tripwire.js"));
+      const where = cwd || prev.cwd || "";
+      const input = j.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+      if (event === "BeforeTool") {
+        const shell = typeof input.command === "string" && /shell|command|bash/i.test(j.tool_name || "") ? input.command : "";
+        const v = wires.pre({ session: safeId(id), agent: AGENT, cwd: where, tool: j.tool_name, input, shell });
+        if (v) {
+          fs.writeSync(1, JSON.stringify({ decision: v.action, reason: v.reason }));
+          if (v.action === "deny") return process.exit(0);
+        }
+      } else {
+        const hit = wires.post({ session: safeId(id), agent: AGENT, output: j.tool_response });
+        if (hit) fs.writeSync(1, JSON.stringify({ decision: "deny", reason: hit.reason }));
+      }
+    } catch (e) { warn("tripwire", e); }
+  }
+
+  // Rewind (Scripts/hooks/snapshot.js): a point when a turn begins, and the tape
+  // plus a bounded point before a shell command that changes files in place.
+  // A missing or broken engine means no snapshot, never a failed hook.
+  if (event === "BeforeAgent" || event === "BeforeTool") {
+    try {
+      const snap = require(path.join(__dirname, "..", "snapshot.js"));
+      const where = cwd || prev.cwd || "";
+      const command = j.tool_input && typeof j.tool_input.command === "string" ? j.tool_input.command : "";
+      if (event === "BeforeAgent") snap.onPrompt({ cwd: where, session: safeId(id), agent: AGENT });
+      else if (command && snap.isShellTool(j.tool_name)) snap.onShell({ cwd: where, session: safeId(id), agent: AGENT, command });
+    } catch (e) { warn("rewind snapshot", e); }
+  }
+
   const ts = Math.floor(Date.now() / 1000);
   const oneLine = (s) => sliceSafe(String(s).replace(/\s+/g, " ").trim(), 120);
   try {

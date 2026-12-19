@@ -5,9 +5,33 @@ import Foundation
 /// against a ceiling nobody stated would be a picture of a number that does not
 /// exist.
 struct UsageWindow: Equatable {
-    let name: String            // "5h" / "weekly"
+    let name: String            // "5h" / "weekly" / "Opus" / "Sonnet"
     let usedPercent: Double     // 0...100
     let resetsAt: Date?
+    /// How long the window is, when known. With `resetsAt` it says where the
+    /// window *started*, and so where an even pace would have you by now
+    /// (`UsagePace.expected`). Nil keeps a window from pretending to have a pace.
+    var duration: TimeInterval? = nil
+
+    init(name: String, usedPercent: Double, resetsAt: Date?, duration: TimeInterval? = nil) {
+        self.name = name
+        self.usedPercent = usedPercent
+        self.resetsAt = resetsAt
+        self.duration = duration ?? Self.knownDuration(name)
+    }
+
+    /// The lengths the providers publish under these names.
+    static func knownDuration(_ name: String) -> TimeInterval? {
+        switch name {
+        case "5h": return 5 * 3600
+        case "weekly", "Opus", "Sonnet": return 7 * 86400
+        default:
+            // "90m" / "8h" from a window_minutes the provider stated.
+            if name.hasSuffix("h"), let h = Double(name.dropLast()) { return h * 3600 }
+            if name.hasSuffix("m"), let m = Double(name.dropLast()) { return m * 60 }
+            return nil
+        }
+    }
 
     /// The question people actually ask. The meter shows what is spent; the
     /// number beside it says what is left, because that is the half you act on.
@@ -46,14 +70,24 @@ final class UsageCenter {
         /// `text` so a surface that draws meters can place it without having to
         /// take a sentence back apart.
         let note: String?
+        /// When the numbers were true. Old ones still show — a number with its age
+        /// beats no number — but dimmed and dated (`isStale`).
+        var asOf: Date? = nil
 
         init(provider: String, text: String, detail: String? = nil,
-             windows: [UsageWindow] = [], note: String? = nil) {
+             windows: [UsageWindow] = [], note: String? = nil, asOf: Date? = nil) {
             self.provider = provider
             self.text = text
             self.detail = detail
             self.windows = windows
             self.note = note
+            self.asOf = asOf
+        }
+
+        /// Older than this and the meter is drawn faded, with "as of 14:02".
+        static let staleAfter: TimeInterval = 20 * 60
+        func isStale(now: Date = Date()) -> Bool {
+            asOf.map { now.timeIntervalSince($0) > Self.staleAfter } ?? false
         }
     }
 
@@ -101,6 +135,8 @@ final class UsageCenter {
             ClaudeQuota.shared.refreshIfDue { [weak self] in self?.refresh() }
             ClaudeWebQuota.shared.refreshIfDue { [weak self] in self?.refresh() }
             UsagePace.shared.record(fresh)
+            UsageAttribution.shared.record(fresh)
+            UsageSnapshotFile.write(fresh)
             DispatchQueue.main.async {
                 let changed = fresh.map(Self.signature) != self.readings.map(Self.signature)
                 self.readings = fresh
@@ -146,7 +182,7 @@ final class UsageCenter {
         guard let file = newestRollout(), let tail = tail(of: file, bytes: 64 * 1024),
               let usage = codexUsage(tail: tail)
         else { return nil }
-        return reading(provider: "Codex", windows: usage.windows, note: usage.creditsNote)
+        return reading(provider: "Codex", windows: usage.windows, note: usage.creditsNote, asOf: usage.asOf)
     }
 
     struct CodexUsage: Equatable {
@@ -155,6 +191,8 @@ final class UsageCenter {
         /// balance *is* "what is left", and for every other one it is a zero that
         /// would read as bad news.
         var creditsNote: String?
+        /// The newest line's time: Codex writes only while a session runs.
+        var asOf: Date?
     }
 
     /// What a rollout's tail says about the account, as a pure function.
@@ -188,6 +226,7 @@ final class UsageCenter {
             let id = limits["limit_id"] as? String ?? "codex"
             guard seen.insert(id).inserted else { continue }
             found = true
+            if out.asOf == nil, let stamp = o["timestamp"] as? String { out.asOf = parseISO(stamp) }
             if id == "codex" {
                 if let w = codexWindow(limits["primary"], fallback: "5h") { out.windows.append(w) }
                 if let w = codexWindow(limits["secondary"], fallback: "weekly") {
@@ -274,7 +313,7 @@ final class UsageCenter {
     /// tooltip nobody opens.
     static func reading(provider: String, windows: [UsageWindow], now: Date = Date(),
                         note: String? = nil, account: String? = nil,
-                        source: String? = nil) -> Reading? {
+                        source: String? = nil, asOf: Date? = nil) -> Reading? {
         let lead = windows.first { !$0.expired(now: now) } ?? windows.first
         var parts: [String] = []
         if let lead { parts.append(short(lead, now: now)) }
@@ -282,12 +321,19 @@ final class UsageCenter {
         guard !parts.isEmpty else { return nil }
         var extras = windows.filter { $0.name != lead?.name }
             .map { "\($0.name): \(short($0, now: now))" }
+        // Each window against its own clock, in words: the tick on the meter, said.
+        for w in windows {
+            if let e = UsagePace.even(w, now: now) { extras.append("\(w.name) pace: \(UsagePace.describe(e, now: now))") }
+        }
+        if let asOf, now.timeIntervalSince(asOf) > Reading.staleAfter {
+            extras.append("as of \(when(asOf, now: now)) — nothing newer has been written")
+        }
         if let account { extras.append("account: \(account)") }
         // Where the number came from, when that is worth knowing.
         if let source { extras.append(source) }
         return Reading(provider: provider, text: parts.joined(separator: " · "),
                        detail: extras.isEmpty ? nil : extras.joined(separator: "\n"),
-                       windows: windows, note: note)
+                       windows: windows, note: note, asOf: asOf)
     }
 
     /// What is left, and when it starts over.
@@ -399,16 +445,25 @@ final class UsageCenter {
         // different things is worse than either of them alone.
         // First Claude Code's own figures, through the AgentBar mod: no network,
         // no Keychain, and as fresh as its last request.
+        // Two doors to the same numbers over the network: the login you signed
+        // into here, and Claude Code's own stored token. Whichever answered.
+        let network = ClaudeWebQuota.shared.latest() ?? ClaudeQuota.shared.latest()
         if let live {
-            return Self.reading(provider: "Claude", windows: live.windows,
-                                source: ClaudeLiveQuota.sourceLine)
+            // The live figures win for what they carry (5h, weekly); the network
+            // adds what only it knows — per-model caps, extra usage — when it is
+            // recent enough to stand beside them.
+            var windows = live.windows
+            var note: String?
+            if let network, Date().timeIntervalSince(network.at) < 3600 {
+                windows += network.windows.filter { w in !windows.contains { $0.name == w.name } }
+                note = network.extra?.sentence
+            }
+            return Self.reading(provider: "Claude", windows: windows, note: note,
+                                source: ClaudeLiveQuota.sourceLine, asOf: live.at)
         }
-        // Two doors to the same numbers: the login you signed into here, and
-        // Claude Code's own stored token. Either is a real answer; whichever
-        // answered is the one shown, and never both.
-        if let snap = ClaudeWebQuota.shared.latest() ?? ClaudeQuota.shared.latest() {
-            return Self.reading(provider: "Claude", windows: snap.windows,
-                                account: snap.account)
+        if let snap = network {
+            return Self.reading(provider: "Claude", windows: snap.windows, note: snap.extra?.sentence,
+                                account: snap.account, asOf: snap.at)
         }
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser

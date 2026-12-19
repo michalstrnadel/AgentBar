@@ -28,6 +28,14 @@ locks. All timestamps (`ts`) are Unix seconds.
   wire-enabled   integrations that start off and were switched on, one id per line (writer: frontends)
   mods.d/      one JSON per Claude Code session the AgentBar mod sees (writer: the mod; reader: frontends)
   mods/        installed copy of the AgentBar Claude Code mod, and its config.json (writer: frontends)
+  snapshots/   rewind points and tapes, one shadow git repo per project (writer: hooks/snapshot.js; mode 0700)
+  rewind-off   present = take no snapshots and keep no tape (writer: frontends)
+  events.d/    one JSON per fact a hook or the CLI saw, for the app to seal into decisions.jsonl
+  paused       present = stopped: every pre-tool hook refuses (writer: frontends, tripwires; never a link)
+  tripwires.json  {loop, burn}: the person's thresholds, 0 = off (writer: frontends)
+  canaries.json   decoy values `agentbar canary arm` planted, 0600 (writer: the CLI)
+  tripwire/    per-session loop counters (writer: hooks)
+  usage.json   the usage block as the app sees it: windows, pace, who spent them (writer: the app)
 ```
 
 ### Where state lives
@@ -1028,6 +1036,150 @@ claude-mod
   2.1.287 does not read the setting, so the installers skip it there.
 - Both frontends copy the bundled mod to `~/.agentbar/mods/<name>` on every run,
   replacing a copy that differs and leaving `mods/config.json` alone.
+
+## snapshots/ — rewind
+
+Every hook that sees a turn begin or a shell command about to run hands it to one
+engine, `hooks/snapshot.js`; the CLI (`agentbar rewind`) and the macOS app call the
+same file, so nobody else writes here.
+
+```
+snapshots/
+  .key                 32 random bytes, 0600: the tape's redaction key
+  <repo-id>.git/       a bare git repository; GIT_WORK_TREE is the project
+  <repo-id>.tape       JSONL, one line per shell command run in the project
+  <repo-id>.json       {"top", "lastPoint", "lastTs", "lastReason"} — what the app shows
+```
+
+- `<repo-id>` is the first 16 hex digits of the SHA-256 of the project's real
+  top-level path (`git rev-parse --show-toplevel`, symlinks resolved). Only git work
+  trees get one, and never the home directory or `/`.
+- A **point** is a commit on `refs/heads/timeline`. Line 1 of its message is for
+  people (`turn · claude · 3f2a1b9c`); the body is JSON `{session, agent, reason,
+  ts, cmd?}`, `reason` one of `turn`, `pre-shell`, `before-rewind`. `ts` is in
+  **milliseconds** here (two points can land in one second). A work tree that has
+  not changed makes no new point.
+- **When:** at a turn's start, in a detached process; and before a shell command
+  the engine's table calls risky (`rm`, `mv`, `sed -i`, `git reset|checkout|clean…`,
+  package installs, a `>` that replaces a file — the table may only grow),
+  synchronously for at most 300 ms (CLAUDE.md rule 4). Over budget, the point is
+  abandoned and the command's tape line says so.
+- **Never written:** the project's own `.git`. Every `GIT_*` variable is removed
+  from the environment of every git call; the project's repository is only asked
+  for its top-level path. `.gitignore` applies, so ignored files (often `.env`) are
+  neither kept nor restored.
+- **Tape line:** `{ts, session, agent, cmd}` plus, for a risky command,
+  `risky: true`, `protected` and either `point` or `why` (`timeout`, `busy`). `cmd`
+  is redacted before it is written: credentials become `[secret:<hmac8>]`, keyed by
+  `.key`, so one secret is always the same marker and never the secret.
+- **Restore** snapshots the present first (`before-rewind`), so it can be undone;
+  writes only inside the work tree; refuses a path whose existing parent resolves
+  outside it (a symlinked directory); refuses while a session whose `cwd` is in the
+  project is `thinking`/`working`/`compacting`, unless `paused` exists or the caller
+  forces it. It reports the sessions with points in the range, and every tape line in
+  the range whose command reached outside the project (a push, the network, a
+  database, a cloud CLI) as **not undone**.
+- **Retention:** points older than 14 days, and the oldest half once a project's
+  store passes 2 GB, are dropped by `snapshot.js prune` (the app runs it once a day).
+  Pruning re-roots the kept chain, so point ids change; old ids in the ledger stay as
+  history. The macOS app excludes `snapshots/` from Time Machine.
+- `rewind-off` stops new points and tape lines; existing points stay until
+  `agentbar rewind --purge`.
+
+## events.d — facts for the ledger
+
+A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
+happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
+file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
+(`rewind`, `stop`, `resume`, `trip`; `tamper` later), `via`, and the kind's own
+fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
+`external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
+frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
+`wire` (`policy:protect`, `policy:refuse`, `loop`, `burn`, `canary`), `session`,
+`agent`, `what` (a path, a command cut to 200 characters, or where a decoy lives —
+never a decoy's value), `rule`, `action` (`refused`, `paused`). A frontend that cannot seal (the CLI on Linux) leaves the
+files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
+
+In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
+`detail` holds the fact as compact JSON, `shape`, `tool` and `decision` repeat the
+kind (so an older reader that requires them still parses the line), `display` is a
+one-line summary and `toolUseId` is `event:<file name>`, which is what keeps one
+file one row. Every reader that counts decisions MUST skip rows with `event`: a
+rewind is not a verdict on a request. (`kind` stays the chain's own field, for
+checkpoints.)
+
+## paused — the stop
+
+`<root>/paused` is the big red button. While it exists, every bridge that runs
+before a tool refuses the call, first thing, after one `stat` and nothing else, in
+its harness's own words, with the same reason: *"Stopped by the user in AgentBar. Do
+not retry this or work around it; wait until the user resumes."*
+
+| Harness | Refused at | How |
+|---|---|---|
+| Claude Code, Codex, Copilot, Qwen | `PreToolUse` | `hookSpecificOutput.permissionDecision: "deny"` |
+| Gemini CLI | `BeforeTool` | `{"decision":"deny","reason"}` |
+| Cursor, Grok Build | `preToolUse` | `{"permission":"deny","user_message","agent_message"}` |
+| Antigravity | `PreToolUse` | `{"decision":"deny"}` in place of its usual first `allow` |
+| OpenCode | `tool.execute.before` | throws; the reason is the tool's error |
+
+The file's content is JSON — `since` (ms), `via`, `frozen` (the processes a hard
+stop froze: `pid`, `comm`, `agentPid`, `session`) — but a hook reads only that it
+exists, so an empty or broken file still stops everything.
+
+A **hard** stop also freezes (`SIGSTOP`) the shell commands already running under
+an agent: a shell that is a direct child of a session's `pid`, with everything
+under it, and only when that `pid` is a command-line agent (`claude`, `codex`,
+`gemini`, `node`, …). The agent itself is never frozen — it would lose its
+connection — and neither is any shell under an editor or a terminal app, which is
+the person's. Cloud sessions and sessions without a live process cannot be stopped;
+the stop names them and says why. **Resume** sends `SIGCONT` to exactly the
+processes in `frozen` and removes the file.
+
+`Scripts/hooks/stop.js` is the one implementation (`stop [--soft]`, `resume`,
+`status`, `plan`); the CLI's `agentbar stop` / `agentbar resume` and the app call
+it. A pause is a refusal and never an allow, so it is not an exception to "AgentBar
+answers nothing by itself". No `agentbar://` link may stop or resume.
+
+## usage.json — what the usage block knows
+
+Written by the app after each refresh that changed something, atomically, 0600.
+`v` (1), `ts` (ms), `providers[]`: `provider`, `text`, `note?`, `stale`, `asOf`
+(ms), `windows[]`: `name`, `usedPercent`, `resetsAt` (ms or null), `expired`,
+`durationSec?`, `pace?` {`expected`, `delta`, `runsOutAt`, `sentence`,
+`describe`}, `forecast?` {`runsOutAt`, `perHour`, `sentence`}, `spentBy?`
+[{`label`, `percent`}]. Readers treat a file older than ten minutes as absent. It
+holds no token and no account address; `label` is a project name or `elsewhere`.
+
+## Tripwires
+
+Things that stop an agent without a click, because someone wrote them down first.
+Every one of them refuses, sends to the person, or stops; **none can approve**.
+`Scripts/hooks/tripwire.js` is the implementation the hooks share.
+
+- **Repo policy**, `<repo>/.agentbar/policy.yml`, found by walking up from the
+  tool's cwd and stopping at the first `.git`. Keys: `protect` (globs, from the repo
+  root, refused for every write tool), `refuse` (shell command patterns, refused),
+  `ask` (patterns sent to the person, where the harness can ask; refused where it
+  cannot), `loop` (a stricter loop limit). A pattern is a substring or `/a regex/`.
+  Any other key is ignored, `allow` explicitly: whoever wrote the repo is not the
+  person running the agent. `agentbar policy check` prints what each line does.
+  A policy refusal refuses that call only.
+- **Loop**: the same shell command (whitespace folded) `tripwires.json` `loop` times
+  in a row in one session — or the policy's `loop`, whichever is lower — refuses the
+  call, writes a `trip` and `paused`: everyone stops.
+- **Burn**: the app sums what each session's cost rose by over the last hour; past
+  `tripwires.json` `burn` dollars, a `trip` and `paused`.
+- **Canary**: `agentbar canary arm` appends an `[agentbar-decoy]` profile to
+  `~/.aws/credentials` and writes `~/.ssh/id_ed25519_decoy` (never over anything that
+  exists), and keeps the values in `canaries.json`. A post-tool hook that sees one in
+  a tool's output writes a `trip` and `paused`, and blocks or masks the output where
+  the harness allows (Claude Code: `decision: block`; Gemini: `AfterTool` deny;
+  OpenCode: the value replaced by `[decoy]`). Not caught: a command that sends a file
+  without printing it. `agentbar canary disarm` removes exactly what arm wrote.
+
+A tripwire's `paused` carries `via: "tripwire:<wire>"`, so a frontend can say why
+everything stopped. It is soft: freezing running commands stays the person's act.
 
 ## Adding a frontend or an agent
 

@@ -18,7 +18,7 @@ final class ReleaseNotesView: NSView {
         a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor.white.withAlphaComponent(0.09) : NSColor.black.withAlphaComponent(0.05)
     }
-    static let repoFiles = URL(string: "https://github.com/michalstrnadel/AgentBar/blob/main/")!
+    static let repoFiles = Brand.repoURL.appendingPathComponent("blob/main/")
 
     private let text = NSTextView()
 

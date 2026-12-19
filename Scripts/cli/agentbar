@@ -19,6 +19,9 @@
 //                                   --install [--force|--compose] / --uninstall wire it
 //   agentbar history [--days N]     what finished today, with what it cost and what
 //                                   moved in the repo — state.d forgets, this doesn't
+//   agentbar rewind [--list | <id> [--dry-run] | off | on | --purge | --prune]
+//                                   points of the project in the cwd and going back
+//                                   to one (engine: Scripts/hooks/snapshot.js)
 //   agentbar doctor [--json]        diagnose a silent integration: hooks wired?
 //                                   node path still there? dirs writable? when did
 //                                   each agent last report?
@@ -39,16 +42,23 @@
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path");
 
+// Every name a rename would touch (Sources/AgentBar/Brand.swift and
+// Scripts/hooks/brand.js hold the same; the three must agree).
+const BRAND = {
+  name: "AgentBar", cli: "agentbar", dataDir: ".agentbar",
+  homeVariable: "AGENTBAR_HOME", urlScheme: "agentbar",
+};
+
 // The state root (docs/protocol.md, "Where state lives"): AGENTBAR_HOME when set,
 // ~/.agentbar otherwise. Unlike the hooks, which ignore a relative value because
 // they must never fail their host, the CLI refuses one: a typo in a test must not
 // quietly read and write the real directory. No `~` expansion; trailing slashes go.
-const defaultBase = path.join(os.homedir(), ".agentbar");
+const defaultBase = path.join(os.homedir(), BRAND.dataDir);
 const base = (() => {
-  const v = process.env.AGENTBAR_HOME || "";
+  const v = process.env[BRAND.homeVariable] || "";
   if (!v) return defaultBase;
   if (!path.isAbsolute(v)) {
-    console.error(`agentbar: AGENTBAR_HOME must be an absolute path, not "${v}"`);
+    console.error(`${BRAND.cli}: ${BRAND.homeVariable} must be an absolute path, not "${v}"`);
     process.exit(2);
   }
   return v.replace(/\/+$/, "") || "/";
@@ -56,7 +66,7 @@ const base = (() => {
 // A root of its own, not ~/.agentbar spelled another way.
 const customBase = path.resolve(base) !== path.resolve(defaultBase);
 // How the root is named in what this prints: unchanged when it is the default.
-const shownBase = customBase ? base : "~/.agentbar";
+const shownBase = customBase ? base : "~/" + BRAND.dataDir;
 const stateDir = path.join(base, "state.d");
 const reqDir = path.join(base, "requests.d");
 const ansDir = path.join(base, "answers.d");
@@ -568,7 +578,9 @@ function readDecisions() {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }   // a torn line costs one line
-    if (o && o.shape && o.decision) out.push(o);
+    // An event row (`event`: rewind, stop, …) is something that happened to the
+    // work, not a verdict; no count of decisions may see it.
+    if (o && o.shape && o.decision && !o.event) out.push(o);
   }
   return out;
 }
@@ -1542,7 +1554,62 @@ const meter = (used) => {
   return used >= 95 ? red(bar) : used >= 80 ? yellow(bar) : dim(bar);
 };
 
+// The app's own picture (Sources/AgentBar/UsageSnapshotFile.swift): Claude's windows,
+// the pace against each window's clock and who spent it. Fresh for ten minutes; the
+// app rewrites it whenever it changes.
+function appUsage() {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(base, "usage.json"), "utf8"));
+    if (!o || o.v !== 1 || !Array.isArray(o.providers) || Date.now() - o.ts > 10 * 60 * 1000) return null;
+    return o;
+  } catch { return null; }
+}
+
+// `██████│░░░` — the bar with a tick where an even pace would be.
+const paceMeter = (used, expected) => {
+  const filled = Math.min(10, Math.max(used > 0 ? 1 : 0, Math.round(used / 10)));
+  const cells = Array.from({ length: 10 }, (_, i) => (i < filled ? "█" : "░"));
+  if (typeof expected === "number") cells[Math.min(9, Math.max(0, Math.floor(expected / 10)))] = "│";
+  const bar = cells.join("");
+  return used >= 95 ? red(bar) : used >= 80 ? yellow(bar) : dim(bar);
+};
+
+function printAppUsage(app) {
+  // The same wording the Codex path uses, so one command never speaks two ways.
+  const when = (ms) => resetText(ms / 1000);
+  const clock = when;
+  for (const p of app.providers) {
+    if (p.stale && p.asOf) console.log(`${bold(p.provider.padEnd(9))}${dim("as of " + clock(p.asOf))}`);
+    if (!p.windows.length) console.log(`${bold(p.provider.padEnd(9))}${p.text}`);
+    p.windows.forEach((w, i) => {
+      const name = i === 0 && !p.stale ? p.provider : "";
+      const left = `${Math.round(Math.max(0, 100 - w.usedPercent))}% left`;
+      const text = w.expired ? "window reset" : `${left}${w.resetsAt ? ` · resets ${when(w.resetsAt)}` : ""}`;
+      const bar = w.expired ? " ".repeat(10) : paceMeter(w.usedPercent, p.stale ? null : w.pace && w.pace.expected);
+      console.log(`${bold(name.padEnd(9))}${dim(w.name.padEnd(8))}${bar}  ${p.stale ? dim(text) : text}`);
+      if (w.expired || p.stale) return;
+      const pace = w.forecast && w.forecast.runsOutAt
+        ? `At this pace: limit ~${when(w.forecast.runsOutAt)} (+${Math.round(w.forecast.perHour)} %/h)`
+        : w.pace && w.pace.sentence
+          ? `${Math.round(w.pace.delta)}% ahead of pace${w.pace.runsOutAt ? ` · runs out ~${when(w.pace.runsOutAt)}` : ""}`
+          : null;
+      if (pace) console.log(" ".repeat(17) + yellow(pace));
+      if (i === 0 && w.spentBy && w.spentBy.length) {
+        const top = w.spentBy.slice(0, 3).map((s) => `${s.label} ${Math.round(s.percent)}%`).join(" · ");
+        console.log(" ".repeat(17) + dim(`this ${w.name}: ${top}`));
+      }
+    });
+    if (p.note) console.log(" ".repeat(17) + dim(p.note));
+  }
+}
+
 function printUsage(json) {
+  const app = appUsage();
+  if (app) {
+    if (json) { console.log(JSON.stringify(app, null, 2)); return; }
+    printAppUsage(app);
+    return;
+  }
   const codex = codexUsage();
   const copilot = copilotSpend();
   if (json) {
@@ -4061,6 +4128,237 @@ function reportSession(argv) {
   } catch (e) { console.error("agentbar report: " + e.message); process.exit(1); }
 }
 
+// MARK: - Rewind
+
+// The engine is the hooks' own (Scripts/hooks/snapshot.js), so the CLI, the app and
+// the hooks cannot disagree about a point. Next to this file in a checkout, or the
+// installed copy under the state root.
+function rewindEngine() {
+  for (const p of [path.join(__dirname, "..", "hooks", "snapshot.js"), path.join(base, "hooks", "snapshot.js")]) {
+    if (fs.existsSync(p)) return require(p);
+  }
+  console.error(`${BRAND.cli} rewind: snapshot.js not found next to this CLI or in ${shownBase}/hooks`);
+  process.exit(1);
+}
+
+const ago = (ms) => {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+};
+
+function confirm(question) {
+  if (!process.stdin.isTTY) return false;
+  process.stdout.write(question + " [y/N] ");
+  const buf = Buffer.alloc(16);
+  let n = 0;
+  try { n = fs.readSync(0, buf, 0, 16, null); } catch { return false; }
+  return /^y/i.test(buf.toString("utf8", 0, n));
+}
+
+function printRestore(r, json) {
+  if (json) { console.log(JSON.stringify(r, null, 2)); if (!r.ok) process.exitCode = 1; return; }
+  if (!r.ok) {
+    console.error(`${BRAND.cli} rewind: ${r.error}`);
+    for (const w of r.working || []) console.error(`  working: ${w.agent || "?"} ${w.id}`);
+    process.exitCode = 1;
+    if (!r.files && !r.restored) return;
+  }
+  const verb = r.dryRun ? "would" : "did";
+  console.log(`${bold(r.dryRun ? "Rewind (dry run)" : "Rewound")} ${r.top} → ${r.to.slice(0, 8)}`);
+  console.log(`  ${verb} restore ${r.restored.length} file(s), ${verb} remove ${r.removed.length}`);
+  for (const p of r.restored.slice(0, 20)) console.log(`    ↺ ${p}`);
+  for (const p of r.removed.slice(0, 20)) console.log(`    − ${p}`);
+  if (r.restored.length + r.removed.length > 40) console.log(dim(`    … and more`));
+  if (r.sessions.length > 1) {
+    console.log(`  ${bold("Sessions in range")} — their work goes back too:`);
+    for (const s of r.sessions) console.log(`    ${s.agent || "?"} ${s.id} (${s.files} file(s))`);
+  }
+  if (r.shared.length) console.log(`  ${bold("Shared")} (left alone, touched by another session too): ${r.shared.join(", ")}`);
+  if (r.refused.length) console.log(`  ${bold("Refused")} (would write outside the project): ${r.refused.join(", ")}`);
+  if (r.notUndone.length) {
+    console.log(`  ${bold("Not undone")} — these reached outside the project:`);
+    for (const e of r.notUndone) console.log(`    ${dim(new Date(e.ts).toLocaleTimeString())} ${e.cmd}\n      ${e.hint}`);
+  }
+  console.log(dim(`  Not covered: ${r.notCovered}`));
+  if (r.before) console.log(dim(`  Undo this rewind: ${BRAND.cli} rewind ${r.before.slice(0, 8)}`));
+}
+
+// `agentbar rewind` — list points, restore one, switch it off, purge.
+function rewindCmd(args, json) {
+  const snap = rewindEngine();
+  const flag = (f) => args.includes(f);
+  const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
+  const positional = args.filter((a, i) => !a.startsWith("--") && !["--session", "--only-session", "--limit"].includes(args[i - 1]));
+  const sub = positional[0];
+
+  if (sub === "off" || sub === "on") {
+    if (sub === "off") { fs.mkdirSync(base, { recursive: true }); fs.writeFileSync(snap.OFF_FILE, ""); }
+    else { try { fs.unlinkSync(snap.OFF_FILE); } catch {} }
+    console.log(sub === "off" ? "Rewind is off: no new snapshots or tape. Existing points stay until --purge."
+                              : "Rewind is on: a point at each turn and before commands that change files.");
+    return;
+  }
+  if (flag("--prune")) {
+    const out = snap.repos().map((r) => Object.assign({ top: r.top }, snap.prune(r)));
+    if (json) console.log(JSON.stringify(out, null, 2));
+    else for (const o of out) console.log(`${o.top}: kept ${o.kept ?? "?"}, dropped ${o.dropped ?? 0}${o.busy ? " (busy, try later)" : ""}`);
+    return;
+  }
+  if (flag("--purge")) {
+    const targets = flag("--all") ? snap.repos() : [snap.repoFor(process.cwd())].filter(Boolean);
+    if (!targets.length) { console.error(`${BRAND.cli} rewind: no rewind points here`); process.exitCode = 1; return; }
+    const what = flag("--all") ? `all ${targets.length} project(s)` : targets[0].top;
+    if (!flag("--yes") && !confirm(`Delete every rewind point and the tape for ${what}?`)) { console.log("Nothing deleted."); return; }
+    for (const r of targets) snap.purge(r);
+    console.log(`Deleted rewind points for ${what}.`);
+    return;
+  }
+
+  const repo = snap.repoFor(process.cwd());
+  if (!repo) {
+    console.error(`${BRAND.cli} rewind: not inside a git work tree (rewind keeps points for git projects only)`);
+    process.exitCode = 1; return;
+  }
+
+  if (!sub || flag("--list")) {
+    const pts = snap.points(repo, { limit: Number(opt("--limit")) || 50, session: opt("--session") });
+    if (json) { console.log(JSON.stringify({ repo: repo.id, top: repo.top, off: fs.existsSync(snap.OFF_FILE), points: pts }, null, 2)); return; }
+    if (!pts.length) { console.log(`No rewind points yet for ${repo.top}.`); return; }
+    console.log(bold(repo.top) + dim(`  (${pts.length} newest first; ${BRAND.cli} rewind <id> to go back)`));
+    for (const p of pts) {
+      const stat = p.files ? `${p.files} file(s) +${p.added} −${p.removed}` : dim("no change");
+      const what = p.cmd ? dim(` ${String(p.cmd).slice(0, 60)}`) : "";
+      console.log(`  ${p.id.slice(0, 8)}  ${ago(p.ts).padEnd(10)} ${p.reason.padEnd(13)} ${(p.agent || "").padEnd(8)} ${stat}${what}`);
+    }
+    return;
+  }
+
+  // A restore. The dry run first, always, so what happens is said before it does.
+  const base_ = { cwd: process.cwd(), to: sub, onlySession: opt("--only-session"), force: flag("--force"), via: "cli" };
+  const dry = snap.restore(Object.assign({}, base_, { dryRun: true }));
+  if (!dry.ok || flag("--dry-run")) return printRestore(dry, json);
+  if (!flag("--yes") && !json) {
+    printRestore(dry, false);
+    if (!confirm("Rewind now? (the present is saved first, so this can be undone)")) { console.log("Nothing changed."); return; }
+  } else if (!flag("--yes")) {
+    console.error(`${BRAND.cli} rewind: pass --yes to restore without asking`); process.exitCode = 2; return;
+  }
+  printRestore(snap.restore(base_), json);
+}
+
+// MARK: - Stop
+
+function stopEngine() {
+  for (const p of [path.join(__dirname, "..", "hooks", "stop.js"), path.join(base, "hooks", "stop.js")]) {
+    if (fs.existsSync(p)) return require(p);
+  }
+  console.error(`${BRAND.cli}: stop.js not found next to this CLI or in ${shownBase}/hooks`);
+  process.exit(1);
+}
+
+// `agentbar stop [--soft] [--status]` — every agent's next tool call is refused, and
+// (unless --soft) the shell commands running under command-line agents are frozen.
+function stopCmd(args, json) {
+  const e = stopEngine();
+  if (args.includes("--status")) {
+    const st = e.status();
+    if (json) { console.log(JSON.stringify(st, null, 2)); return; }
+    console.log(st.paused ? `Stopped since ${new Date(st.since).toLocaleTimeString()} (${st.via}); ${(st.frozen || []).length} command(s) frozen. ${BRAND.cli} resume to go on.`
+                          : "Not stopped.");
+    return;
+  }
+  const r = e.stop({ via: "cli", hard: !args.includes("--soft") });
+  if (json) { console.log(JSON.stringify(r, null, 2)); return; }
+  console.log(bold("Stopped.") + ` Every agent's next tool call is refused` +
+    (r.frozen.length ? `; ${r.frozen.length} running command(s) frozen.` : "."));
+  for (const u of r.unstoppable) console.log(dim(`  ${u.agent}: ${u.why}`));
+  console.log(dim(`  ${BRAND.cli} resume — let them go on.`));
+}
+
+function resumeCmd(json) {
+  const r = stopEngine().resume({ via: "cli" });
+  if (json) { console.log(JSON.stringify(r, null, 2)); return; }
+  console.log(r.wasPaused ? `Resumed${r.thawed ? `; ${r.thawed} frozen command(s) running again` : ""}.` : "Nothing was stopped.");
+}
+
+// MARK: - Tripwires
+
+function tripwireEngine() {
+  for (const p of [path.join(__dirname, "..", "hooks", "tripwire.js"), path.join(base, "hooks", "tripwire.js")]) {
+    if (fs.existsSync(p)) return require(p);
+  }
+  console.error(`${BRAND.cli}: tripwire.js not found next to this CLI or in ${shownBase}/hooks`);
+  process.exit(1);
+}
+
+// `agentbar tripwire [loop N|off] [burn USD|off]` — the person's own thresholds.
+function tripwireCmd(args, json) {
+  const t = tripwireEngine();
+  const c = t.config();
+  for (let i = 0; i < args.length; i += 2) {
+    const k = args[i], v = args[i + 1];
+    if (!["loop", "burn"].includes(k) || v === undefined) {
+      console.error(`usage: ${BRAND.cli} tripwire [loop <N>|off] [burn <usd per hour>|off]`); process.exit(2);
+    }
+    const n = v === "off" ? 0 : Number(v);
+    if (!Number.isFinite(n) || n < 0 || (k === "loop" && n !== 0 && (n < 2 || !Number.isInteger(n)))) {
+      console.error(`${BRAND.cli}: ${k} wants ${k === "loop" ? "a whole number of 2 or more" : "a number of dollars"}, or off`); process.exit(2);
+    }
+    c[k] = n;
+  }
+  if (args.length) {
+    fs.mkdirSync(path.dirname(t.CONFIG()), { recursive: true });
+    fs.writeFileSync(t.CONFIG(), JSON.stringify(c) + "\n", { mode: 0o600 });
+  }
+  if (json) { console.log(JSON.stringify(c, null, 2)); return; }
+  console.log(`loop: ${c.loop ? `stop everyone when one command runs ${c.loop} times in a row` : "off"}`);
+  console.log(`burn: ${c.burn ? `stop everyone past $${c.burn} an hour (needs the app)` : "off"}`);
+}
+
+// `agentbar canary arm|disarm|status`
+function canaryCmd(args, json) {
+  const t = tripwireEngine();
+  const verb = args[0] || "status";
+  let r;
+  if (verb === "arm") r = t.arm();
+  else if (verb === "disarm") r = t.disarm();
+  else if (verb === "status") r = { armed: t.canaries().length > 0, values: t.canaries().map(({ id, where }) => ({ id, where })) };
+  else { console.error(`usage: ${BRAND.cli} canary arm|disarm|status`); process.exit(2); }
+  if (json) { console.log(JSON.stringify(r, null, 2)); return; }
+  if (verb === "arm") {
+    console.log(r.already ? "Already armed." : bold("Armed.") + " A decoy that shows up in any tool's output stops every agent.");
+    for (const v of r.values) console.log(dim(`  ${v.where}`));
+    console.log(dim("  Not caught: a command that sends a file without printing it (curl -d @file)."));
+  } else if (verb === "disarm") {
+    console.log(r.wasArmed ? "Disarmed; the decoys are removed." : "Nothing was armed.");
+  } else {
+    console.log(r.armed ? `Armed: ${r.values.map((v) => v.where).filter((w, i, a) => a.indexOf(w) === i).join(", ")}` : `Not armed. ${BRAND.cli} canary arm`);
+  }
+}
+
+// `agentbar policy check [dir]` — what the repo's .agentbar/policy.yml would do.
+function policyCmd(args, json) {
+  const t = tripwireEngine();
+  if (args[0] !== "check") { console.error(`usage: ${BRAND.cli} policy check [dir]`); process.exit(2); }
+  const dir = path.resolve(args[1] || process.cwd());
+  const p = t.policyFor(dir);
+  if (json) { console.log(JSON.stringify(p, null, 2)); if (p && p.errors.length) process.exitCode = 1; return; }
+  if (!p) { console.log(`No .agentbar/policy.yml for ${dir}.`); return; }
+  console.log(bold(p.file));
+  for (const g of p.protect) console.log(`  refuses writes to   ${g}`);
+  for (const r of p.refuse) console.log(`  refuses commands    ${r}`);
+  for (const a of p.ask) console.log(`  asks you about      ${a}`);
+  if (p.loop) console.log(`  stops everyone when one command runs ${p.loop} times in a row`);
+  for (const u of p.unknown) {
+    console.log(u === "allow" ? `  ignored: allow — a repo policy can never approve anything` : `  ignored: ${u} (not a policy key)`);
+  }
+  for (const e of p.errors) console.log(`  error: ${e}`);
+  if (p.errors.length) process.exitCode = 1;
+}
+
 // MARK: - Main
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -4092,6 +4390,12 @@ if (require.main !== module) {
   case "unwire": refuseUnderCustomBase(cmd); setWired(argv, false); break;
   case "report": reportSession(argv); break;
   case "statusline": statusline(argv); break;
+  case "rewind": rewindCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "stop": stopCmd(argv, json); break;
+  case "tripwire": tripwireCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "canary": canaryCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "policy": policyCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "resume": resumeCmd(json); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
@@ -4110,6 +4414,17 @@ if (require.main !== module) {
                                   unless --force replaces it or --compose keeps it and adds ours after.
                                   --uninstall takes it out (and gives a composed line back)
   agentbar history [--days N]     what finished today (or over N days) [--json]
+  agentbar rewind [--list]        rewind points of the project you are in, newest first [--json]
+  agentbar rewind <id> [--dry-run] [--only-session ID] [--force] [--yes]
+                                  put the project back as it was at that point; the present is
+                                  saved first, and what cannot be undone (pushes, network) is listed
+  agentbar rewind off | on        stop or resume taking points; --purge [--all] deletes them
+  agentbar stop [--soft]          the big red button: refuse every agent's next tool call and freeze
+                                  the shell commands running under them (--soft: refuse only)
+  agentbar resume                 let them go on; frozen commands continue where they were
+  agentbar tripwire [loop N|off] [burn USD|off]   stop everyone on a loop or a spend rate (off by default)
+  agentbar canary arm|disarm|status               decoy secrets; one in a tool's output stops everyone
+  agentbar policy check [dir]     what this repo's .agentbar/policy.yml refuses or asks (it can never allow)
   agentbar usage [--json]         what's left of each provider's quota
   agentbar approvals [--days N]   prompts you keep answering + how long they waited [--json]
                                   --export writes the decisions themselves as CSV

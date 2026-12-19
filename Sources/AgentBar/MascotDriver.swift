@@ -274,7 +274,9 @@ final class MascotDriver {
         animationTimer?.invalidate()
         timerFps = fps
         animationTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
-            guard let self, let frame = self.reel?.advance() else { return }
+            // Stopped: every mascot holds the frame it was on. The state is carried
+            // by stillness, not by a new drawing.
+            guard let self, !PauseSwitch.shared.isPaused, let frame = self.reel?.advance() else { return }
             self.image = self.draw(frame)
         }
     }

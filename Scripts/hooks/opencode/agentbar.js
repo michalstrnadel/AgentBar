@@ -7,8 +7,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 const AGENT = "opencode";
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -64,6 +66,32 @@ const running = () => {
     return Date.now() / 1000 - w.ts < 60;
   } catch { return false; }
 };
+
+// Rewind's engine is the installed hooks' copy (this file is copied into OpenCode's
+// plugin folder, so it has no sibling to load). Missing or broken: no snapshots,
+// never a failed tool call.
+const rewind = (() => {
+  let engine;
+  return () => {
+    if (engine === undefined) {
+      try { engine = createRequire(import.meta.url)(path.join(base, "hooks", "snapshot.js")); }
+      catch { engine = null; }
+    }
+    return engine;
+  };
+})();
+
+// The tripwires, from the same installed copy. They refuse, ask or stop; never allow.
+const tripwire = (() => {
+  let engine;
+  return () => {
+    if (engine === undefined) {
+      try { engine = createRequire(import.meta.url)(path.join(base, "hooks", "tripwire.js")); }
+      catch { engine = null; }
+    }
+    return engine;
+  };
+})();
 
 export const AgentBar = async ({ directory }) => {
   const cwd = directory || process.cwd();
@@ -140,12 +168,41 @@ export const AgentBar = async ({ directory }) => {
   const failed = new Set();
 
   return {
-    "tool.execute.before": async (input) => {
+    "tool.execute.before": async (input, output) => {
+      // AgentBar's stop (docs/protocol.md, "paused"): a throw here refuses the call,
+      // for subagents too, with the reason as the tool's error.
+      if (fs.existsSync(path.join(base, "paused"))) throw new Error(STOPPED);
+      // A repo policy, the loop wire (subagents included): OpenCode has no "ask",
+      // so anything not let through is refused, with the reason as the error.
+      const wires = tripwire();
+      if (wires) {
+        const shell = typeof output?.args?.command === "string" && /bash|shell/i.test(input?.tool || "") ? output.args.command : "";
+        let v = null;
+        try { v = wires.pre({ session: safeId(input?.sessionID || "?"), agent: AGENT, cwd, tool: input?.tool, input: output?.args, shell }); } catch {}
+        if (v) throw new Error(v.reason);
+      }
       const id = input?.sessionID; if (!id || children.has(id)) return;
       failed.delete(id); // real work: the last turn's failure is history
+      // A shell command that changes files in place gets a bounded point first
+      // (CLAUDE.md rule 4's exception), and every shell command goes on the tape.
+      const command = output?.args?.command;
+      if (typeof command === "string" && command) {
+        const snap = rewind();
+        try { if (snap && snap.isShellTool(input?.tool)) snap.onShell({ cwd, session: safeId(id), agent: AGENT, command }); } catch {}
+      }
       write(id, { state: "tool", label: oneLine(input?.tool || "Using tool") });
     },
-    "tool.execute.after": async (input) => {
+    "tool.execute.after": async (input, output) => {
+      // A canary in the output: trip, and mask it before the model reads it.
+      const wires = tripwire();
+      if (wires && output && typeof output.output === "string") {
+        let hit = null;
+        try { hit = wires.post({ session: safeId(input?.sessionID || "?"), agent: AGENT, output: output.output }); } catch {}
+        if (hit) {
+          for (const c of wires.canaries()) output.output = output.output.split(c.value).join("[decoy]");
+          output.output += `\n\n${hit.reason}`;
+        }
+      }
       const id = input?.sessionID; if (!id || children.has(id)) return;
       write(id, { state: "thinking", label: "Thinking…" });
     },
@@ -165,6 +222,7 @@ export const AgentBar = async ({ directory }) => {
           // no tool ever runs, so text-only turns don't pop up already done.
           if (id && p?.info?.role === "user") {
             failed.delete(id);
+            try { const snap = rewind(); if (snap) snap.onPrompt({ cwd, session: safeId(id), agent: AGENT }); } catch {}
             write(id, { state: "thinking", label: "Thinking…" });
           }
           break;

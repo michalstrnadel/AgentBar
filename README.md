@@ -12,6 +12,41 @@
   <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
 </p>
 
+### New: rewind and stop
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Rewind.** Before every turn and before every risky shell command (`rm`, `sed -i`,
+`git reset`…), AgentBar snapshots the project (a git checkout) into its own shadow
+repository — never your `.git`. Something went wrong? Pick a point and hold the
+button: the files come back, and what can't come back (a push, a request) is named.
+`agentbar rewind` does the same from a terminal.
+
+<img src="docs/assets/rewind.png" width="100%" alt="The Rewind page: a timeline of three points for the project parser, the files going back listed, a git push named as not undoable, and a Hold to rewind button">
+
+</td>
+<td width="50%" valign="top">
+
+**Stop.** One button in the island's corner, or `agentbar stop`: every agent's next
+tool call is refused in its own harness's words, and running shell commands freeze
+where they are. Hold to resume. **Tripwires** (off until you switch them on) pull
+the same brake by themselves: a command looping, spend per hour over a limit, or a
+decoy secret being read. A repo's `.agentbar/policy.yml` can refuse paths and
+commands; it can never approve one.
+
+<img src="docs/assets/stop.png" width="100%" alt="The island stopped: Stopped · 3 agents, every tool call is refused, 2 running commands frozen, Hold to resume">
+
+**Usage, with pace.** Every quota meter carries a tick where an even pace would
+put you, says when you will run out at this rate, and who spent the window.
+
+<img src="docs/assets/usage-pace.png" width="70%" alt="Usage block: Claude 5h 84% with a pace tick, 24% ahead of pace, runs out ~19:21; this 5h: parser 52%, api-gateway 21%">
+
+</td>
+</tr>
+</table>
+
 ### New for the end of 2026
 
 <table>

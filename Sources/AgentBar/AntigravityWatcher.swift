@@ -307,8 +307,18 @@ final class AntigravityWatcher {
         }
     }
 
+    /// Both shapes, like the hook's `Date.parse`: a timestamp with fractional seconds
+    /// would otherwise lose its deadline and hold the turn open for 15 minutes.
+    private static let isoPlain = ISO8601DateFormatter()
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
     private static func createdAt(_ entry: [String: Any]) -> Date? {
-        (entry["created_at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+        guard let s = entry["created_at"] as? String else { return nil }
+        return isoPlain.date(from: s) ?? isoFractional.date(from: s)
     }
 
     /// A timer that fires wakes the agent with a message whose sender is the task id

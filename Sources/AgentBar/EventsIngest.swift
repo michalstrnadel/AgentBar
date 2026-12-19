@@ -1,0 +1,98 @@
+import Foundation
+
+/// Seals what hooks and the CLI saw into the ledger. They hold no key, so they drop a
+/// fact into `events.d/` (`docs/protocol.md`, "events.d") and this turns each file
+/// into one `decisions.jsonl` **event row** — sealed like any row the app writes —
+/// and then deletes the file.
+///
+/// One file, one row, ever: the row's `toolUseId` is `event:<file name>`, checked
+/// against the ledger before writing, so a file whose delete failed is not written
+/// twice. Written whatever *Remember what I decided* says, the way a rule's firing
+/// is: these are things AgentBar did (a rewind, a stop), and it answers for them.
+final class EventsIngest {
+    static let shared = EventsIngest()
+
+    private let dir: URL
+    private let ledgerURL: URL
+    private let queue = DispatchQueue(label: "agentbar.events-ingest", qos: .utility)
+    private var timer: Timer?
+
+    init(dir: URL = AgentBarHome.url("events.d", isDirectory: true), ledgerURL: URL = DecisionLedger.fileURL) {
+        self.dir = dir
+        self.ledgerURL = ledgerURL
+    }
+
+    func start() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.sweep() }
+        sweep()
+    }
+
+    /// One pass over the folder, off the main queue.
+    func sweep() { queue.async { [self] in ingestNow() } }
+
+    /// Synchronous, for tests and for the pass itself.
+    @discardableResult
+    func ingestNow() -> Int {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return 0 }
+        let files = names.filter { $0.hasSuffix(".json") }.sorted()
+        guard !files.isEmpty else { return 0 }
+        let known = Set(DecisionLedger.events(url: ledgerURL).map(\.toolUseId))
+        var rows: [DecisionLedger.Record] = []
+        var done: [URL] = []
+        for name in files {
+            let url = dir.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: url),
+                  let fact = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                // Unreadable is not ours to guess at; a write in flight has a .tmp name.
+                continue
+            }
+            let id = "event:" + name
+            if !known.contains(id), let row = Self.row(fact, id: id) { rows.append(row) }
+            done.append(url)
+        }
+        if !rows.isEmpty, !DecisionLedger.append(rows, to: ledgerURL) { return 0 }
+        for url in done { try? fm.removeItem(at: url) }
+        return rows.count
+    }
+
+    // MARK: - Pure
+
+    /// The ledger row for one fact, or nil when it names no kind this version knows
+    /// how to say (it is still removed: the file was read, and a newer AgentBar will
+    /// have written its own row).
+    static func row(_ fact: [String: Any], id: String) -> DecisionLedger.Record? {
+        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper"].contains(kind)
+        else { return nil }
+        var r = DecisionLedger.Record()
+        let ms = (fact["ts"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
+        r.ts = ms / 1000
+        r.event = kind
+        r.tool = kind
+        r.shape = kind
+        r.decision = kind
+        r.via = fact["via"] as? String ?? ""
+        r.toolUseId = id
+        let top = fact["top"] as? String ?? ""
+        r.cwd = top
+        r.project = top.isEmpty ? "" : (top as NSString).lastPathComponent
+        r.display = summary(kind, fact)
+        if let d = try? JSONSerialization.data(withJSONObject: fact, options: [.sortedKeys]) {
+            r.detail = String(decoding: d, as: UTF8.self)
+        }
+        return r
+    }
+
+    static func summary(_ kind: String, _ f: [String: Any]) -> String {
+        switch kind {
+        case "rewind":
+            let to = String((f["to"] as? String ?? "").prefix(8))
+            let files = (f["files"] as? NSNumber)?.intValue ?? 0
+            let ext = (f["external"] as? NSNumber)?.intValue ?? 0
+            return "Rewound to \(to) · \(files) file\(files == 1 ? "" : "s")" + (ext > 0 ? " · \(ext) not undone" : "")
+        default:
+            return kind.capitalized
+        }
+    }
+}

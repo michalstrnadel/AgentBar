@@ -105,6 +105,20 @@ import Testing
         #expect(AntigravityWatcher.activeBackgroundTasks(in: afterKill).isEmpty)
     }
 
+    @Test func timerPastDueLeavesEvenWithFractionalTimestamp() {
+        let started = "2026-12-19T10:00:00.123Z"
+        let entries: [[String: Any]] = [[
+            "source": "MODEL",
+            "type": "GENERIC",
+            "status": "RUNNING",
+            "created_at": started,
+            "content": "Tool is running as a background task with task id: conv-1/timer-1\nTask Description: Timer: 1m, Prompt: check the build",
+        ]]
+        let base = ISO8601DateFormatter().date(from: "2026-12-19T10:00:00Z")!
+        #expect(AntigravityWatcher.activeBackgroundTasks(in: entries, now: base.addingTimeInterval(90)) == ["conv-1/timer-1"])
+        #expect(AntigravityWatcher.activeBackgroundTasks(in: entries, now: base.addingTimeInterval(125)).isEmpty)
+    }
+
     @Test func recentEntriesSurvivesMidUTF8TailSplit() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentbar-antigravity-utf8-\(UUID().uuidString)", isDirectory: true)
