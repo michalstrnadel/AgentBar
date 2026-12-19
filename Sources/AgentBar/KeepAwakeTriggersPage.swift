@@ -12,6 +12,8 @@ final class KeepAwakeTriggersPage: NSObject {
     private var chargerBox: NSSwitch!
     private var displayBox: NSSwitch!
     private var askingBox: NSSwitch!
+    private var cpuBox: NSSwitch!
+    private let cpuPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let appList = NSStackView()
     private var batteryBox: NSSwitch!
     private let floorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -25,6 +27,16 @@ final class KeepAwakeTriggersPage: NSObject {
         chargerBox = SettingsChrome.toggle(target: self, action: #selector(triggersChanged))
         displayBox = SettingsChrome.toggle(target: self, action: #selector(triggersChanged))
         askingBox = SettingsChrome.toggle(target: self, action: #selector(triggersChanged))
+        cpuBox = SettingsChrome.toggle(target: self, action: #selector(triggersChanged))
+        cpuPopup.controlSize = .small
+        for p in KeepAwakePrefs.cpuChoices {
+            cpuPopup.addItem(withTitle: "Above \(p)%")
+            cpuPopup.lastItem?.tag = p
+        }
+        cpuPopup.target = self
+        cpuPopup.action = #selector(triggersChanged)
+        let cpuControls = NSStackView(views: [cpuPopup, cpuBox])
+        cpuControls.spacing = SettingsChrome.Space.tight
         appList.orientation = .vertical
         appList.alignment = .leading
         appList.spacing = SettingsChrome.Space.tight
@@ -61,6 +73,9 @@ final class KeepAwakeTriggersPage: NSObject {
                 SettingsChrome.row("While an app asks the Mac to stay awake",
                                    "An export, a download, caffeinate in a terminal.",
                                    control: askingBox),
+                SettingsChrome.row("While the CPU is busy",
+                                   "A build or a render: two minutes above, until two minutes below.",
+                                   control: cpuControls),
                 SettingsChrome.customRow(apps),
             ]),
             SettingsChrome.header("Pause or stop by itself."),
@@ -90,6 +105,9 @@ final class KeepAwakeTriggersPage: NSObject {
         chargerBox.state = t.charger ? .on : .off
         displayBox.state = t.display ? .on : .off
         askingBox.state = t.asking ? .on : .off
+        cpuBox.state = t.cpu ? .on : .off
+        cpuPopup.selectItem(withTag: t.cpuThreshold)
+        cpuPopup.isEnabled = t.cpu
         appList.arrangedSubviews.forEach { $0.removeFromSuperview() }
         appList.isHidden = t.apps.isEmpty
         for id in t.apps {
@@ -134,6 +152,8 @@ final class KeepAwakeTriggersPage: NSObject {
         t.charger = chargerBox.state == .on
         t.display = displayBox.state == .on
         t.asking = askingBox.state == .on
+        t.cpu = cpuBox.state == .on
+        t.cpuThreshold = cpuPopup.selectedTag()
         save(t)
     }
 

@@ -101,6 +101,7 @@ enum MenuBuilder {
         today.submenu?.delegate = controller // hold live refresh while it is open
         menu.addItem(today)
         menu.addItem(yourDayRow())
+        menu.addItem(usageReportRow())
         menu.addItem(.separator())
 
         // Start a task, rather than an agent: the launcher, reachable without the
@@ -185,6 +186,17 @@ enum MenuBuilder {
         item.target = WrapWindow.shared
         item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         item.toolTip = "Your day, week or month with your agents, on one card to keep or share"
+        return item
+    }
+
+    /// Usage Report…: limits, what the logs say was spent, and where it went — a page
+    /// in Your Day's window, opened only from here or a click on the island's meters.
+    static func usageReportRow() -> NSMenuItem {
+        let item = NSMenuItem(title: "Usage Report…", action: #selector(WrapWindow.openUsageFromMenu(_:)),
+                              keyEquivalent: "")
+        item.target = WrapWindow.shared
+        item.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: nil)
+        item.toolTip = "Limits and resets, spend by day, model and project, from this Mac's agent logs"
         return item
     }
 

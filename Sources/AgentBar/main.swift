@@ -135,8 +135,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PauseSwitch.shared.start()
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
+            Notifier.shared.usageChanged(UsageCenter.shared.readings)
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
         }
+        ProviderStatus.shared.onChange = {
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+        }
+        ProviderStatus.shared.sync()
         UsageCenter.shared.start()
+        // What the logs say was spent, day by day. Local files only; the first pass
+        // reads weeks of transcripts on a background queue and is remembered.
+        CostLedger.shared.onChange = {
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+        }
+        CostLedger.shared.start()
 
         // Settings changes fan out from here — the surfaces never reach into
         // each other. (One closure, single-assignment: this is the only owner.)

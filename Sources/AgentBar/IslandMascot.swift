@@ -422,7 +422,7 @@ final class IslandMascotView: NSView {
 
     private static let islandAppearance = NSAppearance(named: .darkAqua) ?? NSAppearance.currentDrawing()
 
-    private static func rasterised(_ image: NSImage, scale: CGFloat) -> CGImage? {
+    static func rasterised(_ image: NSImage, scale: CGFloat) -> CGImage? {
         let w = Int((image.size.width * scale).rounded(.up))
         let h = Int((image.size.height * scale).rounded(.up))
         guard w > 0, h > 0,

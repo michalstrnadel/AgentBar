@@ -117,12 +117,21 @@ enum AppMenuModel {
         let on = k.current != nil || k.held
         var children = [AppMenuEntry(id: "awake.status", title: k.reason,
                                      symbol: on ? "cup.and.saucer.fill" : "moon.zzz", status: k.status)]
-        if let end = k.status.endsAt, k.current != nil, k.current != .whileAgentsWork {
+        // More time, whenever the live mode is a deadline — also past it, while it
+        // holds on for agents still working, when more time is what it needs.
+        if let end = k.deadline ?? k.status.endsAt, k.current != nil, k.current != .whileAgentsWork {
             let lid = k.lidEndsAt.map { " Closed-lid mode still ends at \(KeepAwakePolicy.clock($0))." } ?? ""
-            children.append(AppMenuEntry(
-                id: "awake.extend", title: "Add 15 Minutes", symbol: "plus.circle", action: .keepAwakeExtend,
-                toolTip: "Awake until \(KeepAwakePolicy.clock(end.addingTimeInterval(KeepAwake.extendStep))) "
-                    + "instead of \(KeepAwakePolicy.clock(end)).\(lid)"))
+            for (id, title, step, action) in [
+                ("awake.extend", "Add 15 Minutes", KeepAwake.extendStep, AppMenuAction.keepAwakeExtend),
+                ("awake.extendHour", "Add 1 Hour", KeepAwake.extendHourStep, .keepAwakeExtendHour),
+            ] {
+                children.append(AppMenuEntry(
+                    id: id, title: title, symbol: "plus.circle", action: action,
+                    toolTip: (k.overtime
+                        ? "\(KeepAwakePolicy.span(step)) more, counted from now."
+                        : "Awake until \(KeepAwakePolicy.clock(end.addingTimeInterval(step))) "
+                            + "instead of \(KeepAwakePolicy.clock(end)).") + lid))
+            }
         }
         children.append(.separator("awake.sep0"))
         children += KeepAwakeChoice.allCases.map { c in
@@ -299,6 +308,7 @@ enum AppMenuAction: Equatable {
     case keepAwake(KeepAwakeChoice)
     case keepAwakeOff
     case keepAwakeExtend
+    case keepAwakeExtendHour
     case keepAwakeRestoreLid
     case keepAwakeToggleDisplay
     case keepAwakeToggleLid
@@ -340,6 +350,12 @@ enum AppMenuAction: Equatable {
                                                              macOSVersion: AppMenuModel.macOSVersion))
         case .quit:
             NSApp.terminate(nil)
+        case .keepAwake(.other) where KeepAwake.shared.currentChoice != .other:
+            // "Other…" asks for its span inside the click that chose it.
+            guard let minutes = KeepAwakeDurationPicker.ask(minutes: KeepAwakePrefs.customMinutes()) else { return }
+            KeepAwakePrefs.setCustomMinutes(minutes)
+            KeepAwake.shared.start(.other)
+            SettingsWindow.shared.refreshIfVisible()
         case .keepAwake(let choice):
             KeepAwake.shared.pick(choice)
             SettingsWindow.shared.refreshIfVisible()
@@ -347,6 +363,9 @@ enum AppMenuAction: Equatable {
             KeepAwake.shared.stop()
         case .keepAwakeExtend:
             KeepAwake.shared.extend()
+            SettingsWindow.shared.refreshIfVisible()
+        case .keepAwakeExtendHour:
+            KeepAwake.shared.extend(by: KeepAwake.extendHourStep)
             SettingsWindow.shared.refreshIfVisible()
         case .keepAwakeRestoreLid:
             LidSleep.shared.restoreLeftover { _ in
@@ -415,6 +434,11 @@ struct KeepAwakeMenu: Equatable {
     /// When the running closed-lid session ends by itself, which "Add 15 Minutes"
     /// cannot move.
     var lidEndsAt: Date?
+    /// The live mode's deadline, also once it has passed and the mode holds on for
+    /// working agents; nil reads the status row's countdown instead.
+    var deadline: Date?
+    /// Past the deadline, held on for working agents: more time counts from now.
+    var overtime = false
 
     static var current: KeepAwakeMenu {
         let k = KeepAwake.shared
@@ -428,7 +452,9 @@ struct KeepAwakeMenu: Equatable {
                              lidInterrupted: LidSleep.shared.interrupted,
                              held: k.decision.trigger != nil,
                              sleepWhenDone: KeepAwakePrefs.settings().sleepWhenDone,
-                             lidEndsAt: k.lidEndsAt)
+                             lidEndsAt: k.lidEndsAt,
+                             deadline: k.deadline,
+                             overtime: k.decision.overtime != nil)
     }
 }
 
@@ -441,7 +467,10 @@ extension KeepAwakeChoice {
         case .thirtyMinutes:   return "Awake for the next 30 minutes"
         case .oneHour:         return "Awake for the next hour"
         case .twoHours:        return "Awake for the next two hours"
+        case .threeHours:      return "Awake for the next three hours"
+        case .eightHours:      return "Awake for the next eight hours — a night, a long run"
         case .untilTime:       return "Awake until this time — change it in Keep Awake Settings"
+        case .other:           return "Awake for as long as you choose — asks for hours and minutes"
         case .indefinite:      return "Awake until you turn it off — no time limit"
         }
     }

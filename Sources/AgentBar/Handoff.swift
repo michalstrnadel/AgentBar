@@ -13,6 +13,11 @@ import Cocoa
 /// last recap. The recap is the agent's words, so it goes in quoted, cut to one
 /// short line, and only into a field the person reads before pressing Return.
 enum Handoff {
+    /// Posted by a click on Continue in ▸ an agent, before the launcher opens.
+    static let didContinue = Notification.Name("AgentBar.handoffDidContinue")
+    static let sessionKey = "session"
+    static let agentKey = "agent"
+
     /// The quota a session draws on, as `UsageCenter` names its provider.
     static func provider(for agentID: String) -> String? {
         switch agentID {
@@ -137,6 +142,10 @@ final class HandoffMenu: NSObject {
     @objc private func continueIn(_ sender: NSMenuItem) {
         guard let pick = sender.representedObject as? Pick, let agent = pick.agent else { return }
         if !agent.takesPrompt { put(Handoff.prompt(for: pick.session)) }
+        // The click, and only the click, sends the mascot over with a note
+        // (`HandoffWalk`): a link fills the launcher without ever coming here.
+        NotificationCenter.default.post(name: Handoff.didContinue, object: nil,
+                                        userInfo: [Handoff.sessionKey: pick.session.id, Handoff.agentKey: agent.id])
         LauncherPanel.shared.show(prefill: Handoff.fill(pick.session, to: agent),
                                   handedFrom: pick.session.agent.name)
     }

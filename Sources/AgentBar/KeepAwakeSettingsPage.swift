@@ -14,6 +14,8 @@ final class KeepAwakeSettingsPage: NSObject {
     private let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let untilPicker = NSDatePicker()
     private var untilRow: NSView!
+    private var finishBox: NSSwitch!
+    private let endPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private var displayBox: NSSwitch!
     private var keyboardBox: NSSwitch!
     private var keyboardRow: NSView!
@@ -50,6 +52,15 @@ final class KeepAwakeSettingsPage: NSObject {
         untilPicker.controlSize = .small
         untilPicker.target = self
         untilPicker.action = #selector(untilChanged)
+
+        finishBox = SettingsChrome.toggle(target: self, action: #selector(toggleFinish))
+        endPopup.controlSize = .small
+        for a in KeepAwakeEndAction.allCases {
+            endPopup.addItem(withTitle: a.title)
+            endPopup.lastItem?.representedObject = a.rawValue
+        }
+        endPopup.target = self
+        endPopup.action = #selector(endActionChanged)
 
         displayBox = SettingsChrome.toggle(target: self, action: #selector(toggleDisplay))
         keyboardBox = SettingsChrome.toggle(target: self, action: #selector(toggleKeyboard))
@@ -95,6 +106,12 @@ final class KeepAwakeSettingsPage: NSObject {
                 untilRow,
             ]),
             SettingsChrome.card([
+                SettingsChrome.row("Don't cut off working agents",
+                                   "A timed mode that ends while an agent works holds on until it finishes, "
+                                   + "and five minutes after.", control: finishBox),
+                SettingsChrome.row("When a timed mode ends", control: endPopup),
+            ]),
+            SettingsChrome.card([
                 SettingsChrome.row("Keep the screen on",
                                    "Off: the screen dims and locks as usual; the Mac keeps working.",
                                    control: displayBox),
@@ -138,8 +155,13 @@ final class KeepAwakeSettingsPage: NSObject {
         statusRow.stringValue = k.isOn ? k.decision.reason : "Off — the Mac sleeps as usual."
 
         let untilMinutes = KeepAwakePrefs.untilMinutes()
+        let custom = KeepAwakePrefs.customMinutes()
         for (i, c) in KeepAwakeChoice.allCases.enumerated() {
-            modePopup.item(at: i)?.title = c.title(untilMinutes: untilMinutes)
+            // "Other…" names its span once one is picked, so the pop-up says what
+            // the switch would start.
+            modePopup.item(at: i)?.title = c == .other && KeepAwakePrefs.lastChoice() == .other
+                ? "Other (\(KeepAwakePolicy.span(TimeInterval(custom * 60))))…"
+                : c.title(untilMinutes: untilMinutes)
         }
         let shown = k.currentChoice ?? KeepAwakePrefs.lastChoice()
         modePopup.selectItem(at: KeepAwakeChoice.allCases.firstIndex(of: shown) ?? 0)
@@ -152,6 +174,8 @@ final class KeepAwakeSettingsPage: NSObject {
         header.stringValue = "Quickest: the cup in the island's footer; right-click it for every mode"
             + (KeepAwakePrefs.shortcut() ? ", or press \(KeyCombo.awake.display) anywhere." : ".")
         let s = KeepAwakePrefs.settings()
+        finishBox.state = s.finishWork ? .on : .off
+        endPopup.selectItem(at: KeepAwakeEndAction.allCases.firstIndex(of: s.endAction) ?? 0)
         displayBox.state = s.keepDisplayOn ? .on : .off
         keyboardBox.state = KeepAwakePrefs.keyboardDark() ? .on : .off
         // An iMac or a Mac mini has no backlit keyboard to turn off.
@@ -196,6 +220,14 @@ final class KeepAwakeSettingsPage: NSObject {
     @objc private func modeChanged() {
         guard let raw = modePopup.selectedItem?.representedObject as? String,
               let c = KeepAwakeChoice(rawValue: raw) else { return }
+        // "Other…" asks for its span inside this click; cancelled, nothing changes.
+        if c == .other {
+            guard let minutes = KeepAwakeDurationPicker.ask(minutes: KeepAwakePrefs.customMinutes()) else {
+                reload()
+                return
+            }
+            KeepAwakePrefs.setCustomMinutes(minutes)
+        }
         if KeepAwake.shared.isOn { KeepAwake.shared.start(c) } else { KeepAwakePrefs.setLastChoice(c) }
         reload()
         onChange?()
@@ -208,6 +240,18 @@ final class KeepAwakeSettingsPage: NSObject {
         // default should not quietly move a promise already made.
         reload()
         onChange?()
+    }
+
+    @objc private func toggleFinish() {
+        KeepAwakePrefs.setFinishWork(finishBox.state == .on)
+        changed()
+    }
+
+    @objc private func endActionChanged() {
+        guard let raw = endPopup.selectedItem?.representedObject as? String,
+              let a = KeepAwakeEndAction(rawValue: raw) else { return }
+        KeepAwakePrefs.setEndAction(a)
+        changed()
     }
 
     @objc private func toggleDisplay() {

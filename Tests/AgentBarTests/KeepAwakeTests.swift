@@ -673,3 +673,228 @@ private func inputs(_ mode: KeepAwakeMode?, _ sessions: [Session] = [], now: Dat
         #expect(held.headline(now: t0) == "Awake while the charger is in")
     }
 }
+
+/// 3 h, 8 h and "Other…", a deadline that does not cut working agents off, what
+/// happens when it ends, the reminder, closed-lid on battery and the CPU trigger.
+@Suite struct KeepAwakeTimedTests {
+    private func suite() throws -> UserDefaults {
+        try #require(UserDefaults(suiteName: "agentbar-keepawake-timed-\(UUID().uuidString)"))
+    }
+
+    @Test func longerSpansAndOtherBecomeDeadlines() {
+        #expect(KeepAwakeChoice.threeHours.mode(now: t0, untilMinutes: 0) == .until(t0.addingTimeInterval(3 * 3600)))
+        #expect(KeepAwakeChoice.eightHours.mode(now: t0, untilMinutes: 0) == .until(t0.addingTimeInterval(8 * 3600)))
+        #expect(KeepAwakeChoice.other.mode(now: t0, untilMinutes: 0, customMinutes: 95)
+                == .until(t0.addingTimeInterval(95 * 60)))
+        #expect(KeepAwakeChoice.matching(.until(t0), lastChoice: .other) == .other)
+        #expect(KeepAwakeChoice.matching(.until(t0), lastChoice: .eightHours) == .eightHours)
+        #expect(KeepAwakeChoice.other.title(untilMinutes: 0) == "Other…")
+        #expect(KeepAwakeChoice.other.title(untilMinutes: 0, customMinutes: 90) == "For 1 h 30 min")
+        #expect(KeepAwakeChoice.threeHours.title(untilMinutes: 0) == "For 3 Hours")
+    }
+
+    /// The menu's order, and the stored names a saved last choice is read back by.
+    @Test func theOrderIsTheMenusAndOldNamesStillRead() throws {
+        #expect(KeepAwakeChoice.allCases == [.whileAgentsWork, .fifteenMinutes, .thirtyMinutes, .oneHour, .twoHours,
+                                             .threeHours, .eightHours, .untilTime, .other, .indefinite])
+        for raw in ["whileAgentsWork", "fifteenMinutes", "thirtyMinutes", "oneHour", "twoHours", "untilTime",
+                    "indefinite"] {
+            #expect(KeepAwakeChoice(rawValue: raw) != nil, "\(raw)")
+        }
+        let d = try suite()
+        KeepAwakePrefs.setLastChoice(.other, d)
+        KeepAwakePrefs.setCustomMinutes(150, d)
+        #expect(KeepAwakePrefs.lastChoice(d) == .other)
+        #expect(KeepAwakePrefs.customMinutes(d) == 150)
+        KeepAwakePrefs.setCustomMinutes(0, d)
+        #expect(KeepAwakePrefs.customMinutes(d) == 1)
+        KeepAwakePrefs.setCustomMinutes(99_999, d)
+        #expect(KeepAwakePrefs.customMinutes(d) == 24 * 60)
+        #expect(KeepAwakePrefs.customMinutes(try suite()) == 90)
+    }
+
+    @Test func thePickerTakesHoursAndMinutes() {
+        #expect(KeepAwakeDurationPicker.minutes(hours: 2, minutes: 15) == 135)
+        #expect(KeepAwakeDurationPicker.minutes(hours: 0, minutes: 0) == nil, "nothing is not a span")
+        #expect(KeepAwakeDurationPicker.minutes(hours: 25, minutes: 0) == nil, "a day at most")
+    }
+
+    @Test func finishWorkAndTheEndActionDefaultAndRoundTrip() throws {
+        let d = try suite()
+        #expect(KeepAwakePrefs.settings(d).finishWork, "on unless switched off")
+        #expect(KeepAwakePrefs.settings(d).endAction == .nothing)
+        KeepAwakePrefs.setFinishWork(false, d)
+        KeepAwakePrefs.setEndAction(.sleep, d)
+        #expect(!KeepAwakePrefs.settings(d).finishWork)
+        #expect(KeepAwakePrefs.settings(d).endAction == .sleep)
+        d.set("nonsense", forKey: "keepAwakeEndAction")
+        #expect(KeepAwakePrefs.settings(d).endAction == .nothing)
+    }
+
+    /// The deadline comes while an agent works: the Mac stays up until it is done,
+    /// then for the grace, then the mode ends.
+    @Test func aDeadlineHoldsOnForWorkingAgents() throws {
+        let end = t0.addingTimeInterval(3600)
+        let working = try session([:])
+        let past = end.addingTimeInterval(120)
+        let held = KeepAwakePolicy.decide(inputs(.until(end), [working, try session(["state": "tool"])],
+                                                 now: past, lastWorkAt: past))
+        #expect(held.assertion == .system)
+        #expect(!held.expired)
+        #expect(held.overtime == end)
+        #expect(held.endsAt == nil, "nothing to count down while they work")
+        #expect(held.reason == "Awake past \(KeepAwakePolicy.clock(end)) · 2 agents still working")
+
+        let done = try session(["state": "done"])
+        let grace = KeepAwakePolicy.decide(inputs(.until(end), [done], now: past.addingTimeInterval(60),
+                                                  lastWorkAt: past))
+        #expect(grace.assertion == .system)
+        #expect(grace.endsAt == past.addingTimeInterval(KeepAwakePolicy.grace))
+        #expect(grace.reason.hasPrefix("Awake past \(KeepAwakePolicy.clock(end)) · agents done"))
+
+        let over = KeepAwakePolicy.decide(inputs(.until(end), [done],
+                                                 now: past.addingTimeInterval(KeepAwakePolicy.grace + 1),
+                                                 lastWorkAt: past))
+        #expect(over.expired)
+    }
+
+    @Test func workThatStoppedBeforeTheDeadlineEarnsNoGrace() throws {
+        let end = t0.addingTimeInterval(3600)
+        let d = KeepAwakePolicy.decide(inputs(.until(end), [try session(["state": "done"])],
+                                              now: end.addingTimeInterval(10), lastWorkAt: end.addingTimeInterval(-60)))
+        #expect(d.expired)
+    }
+
+    @Test func switchedOffOrLetSleepTheDeadlineEndsOnTime() throws {
+        let end = t0.addingTimeInterval(3600)
+        let working = try session([:])
+        let past = end.addingTimeInterval(1)
+        var off = KeepAwakeSettings()
+        off.finishWork = false
+        #expect(KeepAwakePolicy.decide(inputs(.until(end), [working], now: past, settings: off)).expired)
+        var letSleep = inputs(.until(end), [working], now: past)
+        letSleep.letSleepAt = end
+        #expect(KeepAwakePolicy.decide(letSleep).expired)
+        letSleep.letSleepAt = end.addingTimeInterval(-3600)
+        #expect(!KeepAwakePolicy.decide(letSleep).expired, "only the deadline it was said about")
+    }
+
+    /// A request nobody answers holds a deadline over for half an hour, not all night.
+    @Test func aWaitingRequestHoldsAnOvertimeOnlyUntilItsCap() throws {
+        let end = t0.addingTimeInterval(600)
+        let waiting = try session(["state": "permission", "ts": 1_000])
+        let i = inputs(.until(end), [waiting], now: end.addingTimeInterval(60), lastWorkAt: end.addingTimeInterval(60))
+        #expect(KeepAwakePolicy.decide(i).overtime == end)
+        #expect(KeepAwakePolicy.nextEvaluation(i) == t0.addingTimeInterval(KeepAwakePolicy.humanWaitCap))
+    }
+
+    @Test func theStatusLineSaysItIsPastTheDeadline() throws {
+        let end = t0.addingTimeInterval(3600)
+        let past = end.addingTimeInterval(60)
+        let d = KeepAwakePolicy.decide(inputs(.until(end), [try session([:])], now: past, lastWorkAt: past))
+        let l = KeepAwakeStatusLine.make(mode: .until(end), decision: d, since: t0, lastWorkAt: past)
+        #expect(l.clock == .none)
+        #expect(l.title == d.reason)
+        #expect(l.detail.hasPrefix("Past \(KeepAwakePolicy.clock(end))"))
+    }
+
+    @Test func theReminderComesOnceInTheLastFiveMinutesWhileAgentsWork() {
+        let end = t0.addingTimeInterval(3600)
+        let near = end.addingTimeInterval(-4 * 60)
+        #expect(KeepAwakePolicy.shouldRemind(mode: .until(end), working: 1, reminded: nil, now: near))
+        #expect(!KeepAwakePolicy.shouldRemind(mode: .until(end), working: 0, reminded: nil, now: near),
+                "an ending that cuts nothing off is not news")
+        #expect(!KeepAwakePolicy.shouldRemind(mode: .until(end), working: 1, reminded: end, now: near), "once")
+        #expect(KeepAwakePolicy.shouldRemind(mode: .until(end), working: 1, reminded: end.addingTimeInterval(-900),
+                                             now: near), "a new deadline earns a new reminder")
+        #expect(!KeepAwakePolicy.shouldRemind(mode: .until(end), working: 1, reminded: nil,
+                                              now: end.addingTimeInterval(-6 * 60)), "too early")
+        #expect(!KeepAwakePolicy.shouldRemind(mode: .until(end), working: 1, reminded: nil, now: end), "too late")
+        #expect(!KeepAwakePolicy.shouldRemind(mode: .indefinite, working: 1, reminded: nil, now: near))
+        #expect(KeepAwakePolicy.nextEvaluation(inputs(.until(end), now: end.addingTimeInterval(-5 * 60 - 30)))
+                == end.addingTimeInterval(-5 * 60), "the look lands on the five-minute mark")
+    }
+
+    @Test func theReminderSaysWhatWillHappen() {
+        let end = t0.addingTimeInterval(3600)
+        let on = Notifier.awakeEndingText(end: end, working: 2, carriesOn: true)
+        #expect(on.title == "Keep Awake ends at \(KeepAwakePolicy.clock(end))")
+        #expect(on.body == "2 agents are still working. The Mac stays up until they finish, then sleeps.")
+        #expect(Notifier.awakeEndingText(end: end, working: 1, carriesOn: false).body
+                == "An agent is still working, and the Mac may sleep under them.")
+    }
+
+    /// "Sleep once agents are done": not under a working agent, not under a person
+    /// at the keyboard, and given up when the person comes back.
+    @Test func sleepAtTheEndWaitsForTheAgentsAndForNobodyToBeThere() {
+        let end = t0
+        let later = end.addingTimeInterval(20 * 60)
+        #expect(KeepAwakePolicy.sleepAtEnd(endedAt: end, working: 1, lastWorkAt: later, humanIdle: 30 * 60,
+                                           now: later) == .wait)
+        #expect(KeepAwakePolicy.sleepAtEnd(endedAt: end, working: 0, lastWorkAt: later.addingTimeInterval(-60),
+                                           humanIdle: 30 * 60, now: later) == .wait, "the grace first")
+        #expect(KeepAwakePolicy.sleepAtEnd(endedAt: end, working: 0, lastWorkAt: end, humanIdle: 30 * 60,
+                                           now: later) == .now)
+        #expect(KeepAwakePolicy.sleepAtEnd(endedAt: end, working: 0, lastWorkAt: nil, humanIdle: 60,
+                                           now: later) == .cancel, "someone used the Mac after it ended")
+        #expect(KeepAwakePolicy.sleepAtEnd(endedAt: end, working: 0, lastWorkAt: nil, humanIdle: 2 * 60,
+                                           now: end.addingTimeInterval(1)) == .wait,
+                "left two minutes before the end: waits for the grace")
+    }
+
+    @Test func closedLidOnBatteryEndsInsteadOfPausing() {
+        let low = BatteryReading(onBattery: true, percent: 15)
+        let paused = KeepAwakePolicy.decide(inputs(.indefinite, battery: low))
+        #expect(KeepAwakePolicy.endsOnBattery(lidOn: true, paused))
+        #expect(!KeepAwakePolicy.endsOnBattery(lidOn: false, paused), "the lid open, a pause as before")
+        let lowPower = KeepAwakePolicy.decide(inputs(.indefinite, lowPower: true))
+        #expect(!KeepAwakePolicy.endsOnBattery(lidOn: true, lowPower))
+        #expect(!KeepAwakePolicy.endsOnBattery(lidOn: true, KeepAwakePolicy.decide(inputs(.indefinite))))
+    }
+
+    @Test func theCPUMustStayBusyForTwoMinutesBothWays() {
+        var m = CPUBusyMeter()
+        var now = t0
+        func step(_ p: Double) -> Bool {
+            defer { now = now.addingTimeInterval(CPUBusyMeter.interval) }
+            return m.step(percent: p, threshold: 60, now: now)
+        }
+        #expect(!step(90))
+        #expect(!step(90))
+        #expect(!step(30), "a dip starts the wait over")
+        for _ in 0..<4 { #expect(!step(90)) }
+        #expect(step(90), "two minutes above")
+        #expect(step(10))
+        #expect(step(10))
+        #expect(step(10))
+        #expect(step(10))
+        #expect(!step(10), "two minutes below")
+    }
+
+    @Test func theLoadIsTheBusyShareBetweenTwoReadings() {
+        let a = CPULoad.Ticks(busy: 100, total: 1000)
+        #expect(CPULoad.percent(from: a, to: .init(busy: 400, total: 1500)) == 60)
+        #expect(CPULoad.percent(from: a, to: a) == nil)
+        #expect(CPULoad.ticks() != nil, "this Mac answers")
+    }
+
+    @Test func theCPUTriggerHoldsAndNamesItself() throws {
+        var s = KeepAwakeTriggerSettings()
+        s.cpu = true
+        #expect(s.any)
+        #expect(KeepAwakeTriggerPolicy.hold(s, .init(), snoozed: [], appName: { $0 }) == nil)
+        let busy = KeepAwakeTriggerConditions(cpuBusy: true)
+        let hold = try #require(KeepAwakeTriggerPolicy.hold(s, busy, snoozed: [], appName: { $0 }))
+        #expect(hold.trigger == .cpu)
+        #expect(KeepAwakePolicy.decide(inputs(nil, trigger: hold)).reason == "Awake while the CPU is busy")
+        #expect(KeepAwakeTriggerPolicy.hold(s, busy, snoozed: [.cpu], appName: { $0 }) == nil)
+        #expect(KeepAwakeTriggerPolicy.liftSnoozes([.cpu], .init()).isEmpty, "lifted once it calms down")
+
+        let d = try suite()
+        #expect(!KeepAwakePrefs.triggers(d).cpu, "off until switched on")
+        #expect(KeepAwakePrefs.triggers(d).cpuThreshold == 60)
+        s.cpuThreshold = 80
+        KeepAwakePrefs.setTriggers(s, d)
+        #expect(KeepAwakePrefs.triggers(d) == s)
+    }
+}

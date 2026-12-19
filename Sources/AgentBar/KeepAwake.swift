@@ -25,6 +25,10 @@ final class KeepAwake {
     /// "While agents work" started before any agent is working: how long the
     /// closed-lid half waits for one to start before it lets the Mac sleep again.
     static let lidWaitForWork: TimeInterval = 10 * 60
+    /// How far past a deadline the closed-lid watcher may run, while the mode holds
+    /// on for working agents. The app ends it sooner when they finish; this is the
+    /// root side's own bound, for an app that stopped answering.
+    static let lidOvertime: TimeInterval = 2 * 3600
     private var userSessionActive = true
     private let assertion = KeepAwakeAssertionHolder()
     private let nudge = PresenceNudge()
@@ -52,6 +56,13 @@ final class KeepAwake {
     /// True only while handling the click that started a mode: the one moment a
     /// password dialog is something the person just asked for.
     private var inClick = false
+    /// The deadline the reminder has been posted for, so it comes once per deadline.
+    private var remindedFor: Date?
+    /// "Let It Sleep" on the reminder: this deadline ends on time even with agents working.
+    private var letSleepAt: Date?
+    /// A timed mode ended with "sleep once agents are done": when it ended, while
+    /// the sleep waits on the agents and on the person being away.
+    private var sleepAfterEnd: Date?
 
     /// Restores a mode that was on when the app last quit, and starts listening
     /// for wake and user switches. Called once at launch.
@@ -120,7 +131,9 @@ final class KeepAwake {
     func start(_ choice: KeepAwakeChoice) {
         KeepAwakePrefs.setLastChoice(choice)
         let now = Date()
-        setMode(choice.mode(now: now, untilMinutes: KeepAwakePrefs.untilMinutes()))
+        setMode(choice.mode(now: now, untilMinutes: KeepAwakePrefs.untilMinutes(),
+                            customMinutes: KeepAwakePrefs.customMinutes()))
+        sleepAfterEnd = nil
         startedAt = now
         KeepAwakePrefs.setSince(now)
         lastWorkAt = nil
@@ -133,6 +146,8 @@ final class KeepAwake {
 
     /// What "Add 15 Minutes" adds.
     static let extendStep: TimeInterval = 15 * 60
+    /// What "Add 1 Hour" adds — the menu's row and the reminder's button.
+    static let extendHourStep: TimeInterval = 3600
 
     /// "Add 15 Minutes": a running countdown gets longer instead of starting over,
     /// so the bar keeps its beginning and simply has more left. Only a deadline
@@ -142,6 +157,22 @@ final class KeepAwake {
         guard case .until(let end) = mode else { return }
         setMode(.until(max(end, Date()).addingTimeInterval(seconds)))
         reevaluate()
+    }
+
+    /// "Let It Sleep" on the reminder: the live deadline ends on time, even if
+    /// agents are still working then. Only the deadline the banner was about — a
+    /// later one, after "Add 1 Hour" in the menu, holds on as usual.
+    func letItSleep(at end: Date) {
+        guard case .until(let live) = mode, live == end else { return }
+        letSleepAt = end
+        reevaluate()
+    }
+
+    /// The live mode's deadline, also once it has passed and the mode holds on for
+    /// agents still working.
+    var deadline: Date? {
+        if case .until(let end) = mode { return end }
+        return nil
     }
 
     /// The deadline closed-lid mode was started with, when it runs.
@@ -229,6 +260,8 @@ final class KeepAwake {
         if decision.paused != nil { return "paused" }
         if decision.trigger != nil, decision.endsAt == nil { return "auto" }
         if let end = decision.endsAt { return KeepAwakePolicy.badge(end.timeIntervalSinceNow) }
+        // Past its deadline for the agents: how many it is waiting on.
+        if decision.overtime != nil { return "\(decision.working)" }
         switch mode {
         case .indefinite:      return "∞"
         case .whileAgentsWork: return decision.working > 0 ? "\(decision.working)" : "armed"
@@ -250,7 +283,7 @@ final class KeepAwake {
                                settings: KeepAwakePrefs.settings(),
                                lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                                screenLocked: ScreenLock.shared.isLocked,
-                               trigger: hold)
+                               trigger: hold, letSleepAt: letSleepAt)
     }
 
     func reevaluate() {
@@ -283,13 +316,24 @@ final class KeepAwake {
             battery = nil
         }
 
+        let settings = KeepAwakePrefs.settings()
         var d = KeepAwakePolicy.decide(inputs(now))
         if d.expired {
+            let endedAt = deadline ?? now
+            setMode(nil)
+            lidRequested = false
+            letSleepAt = nil
+            d = KeepAwakePolicy.decide(inputs(now))
+            ended(at: endedAt, settings.endAction)
+        }
+        if KeepAwakePolicy.endsOnBattery(lidOn: mode != nil && (LidSleep.shared.isOn || lidRequested), d) {
+            // Closed-lid mode on a battery below the floor: end it rather than pause,
+            // so the watcher lets a closed Mac sleep instead of waiting for a charger.
             setMode(nil)
             lidRequested = false
             d = KeepAwakePolicy.decide(inputs(now))
         }
-        let settings = KeepAwakePrefs.settings()
+        remindIfEnding(d, now: now)
         let locked = ScreenLock.shared.isLocked
         assertion.apply(d.assertion, reason: d.reason)
         AwakeLog.shared.holding(logKind(d))
@@ -319,6 +363,31 @@ final class KeepAwake {
         if changed { onChange?() }
     }
 
+    /// A timed mode reached its end: the person's "When it ends". A lock happens
+    /// now; a sleep waits for the agents and for nobody to be at the Mac
+    /// (`applyLockAndSleep`), the way Sleep When Done does.
+    private func ended(at end: Date, _ action: KeepAwakeEndAction) {
+        switch action {
+        case .nothing:
+            break
+        case .lock:
+            if ScreenLock.shared.canLock, !ScreenLock.shared.isLocked { ScreenLock.shared.lock() }
+        case .sleep:
+            sleepAfterEnd = end
+        }
+    }
+
+    /// Five minutes before a deadline, while an agent works, a banner asks whether
+    /// to give it more time. Off unless switched on (`Notifier.Prefs.awakeEnding`).
+    private func remindIfEnding(_ d: KeepAwakeDecision, now: Date) {
+        guard Notifier.Prefs.awakeEnding,
+              KeepAwakePolicy.shouldRemind(mode: mode, working: d.working, reminded: remindedFor, now: now),
+              let end = deadline else { return }
+        remindedFor = end
+        Notifier.shared.postAwakeEnding(end: end, working: d.working,
+                                        carriesOn: KeepAwakePrefs.settings().finishWork)
+    }
+
     private func logKind(_ d: KeepAwakeDecision) -> AwakeLog.Stretch.Kind? {
         guard d.isOn else { return nil }
         if d.trigger != nil { return .trigger }
@@ -343,6 +412,22 @@ final class KeepAwake {
         }
 
         let effective = mode ?? hold?.mode
+        // A mode clicked on since takes over; the old one's end has no say.
+        if mode != nil { sleepAfterEnd = nil }
+        if let endedAt = sleepAfterEnd, !sleeping {
+            // Counted here, not read off `d`: with the mode over, the decision no
+            // longer looks at sessions at all.
+            let working = sessions.filter { KeepAwakePolicy.isLocalWork($0, now: now) }.count
+            switch KeepAwakePolicy.sleepAtEnd(endedAt: endedAt, working: working, lastWorkAt: lastWorkAt,
+                                              humanIdle: idle, now: now) {
+            case .cancel: sleepAfterEnd = nil
+            case .now where AppSleepRequests.asking().isEmpty:
+                sleepAfterEnd = nil
+                sleepNow()
+                return
+            default: break
+            }
+        }
         // Not while an app asked to keep the Mac up: a forced sleep would cut an
         // export or a download short. Read last — it walks every process's requests.
         if !sleeping, KeepAwakePolicy.shouldSleepNow(mode: effective, settings: settings, working: d.working,
@@ -358,6 +443,7 @@ final class KeepAwake {
         if settings.sleepWhenDone, case .whileAgentsWork = effective, lastWorkAt != nil, d.working == 0 {
             sleepWaits = !sleeping
         }
+        if sleepAfterEnd != nil, !sleeping { sleepWaits = true }
         if lockWaits || sleepWaits {
             if idleTimer == nil {
                 let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.reevaluate() }
@@ -429,7 +515,11 @@ final class KeepAwake {
         let wanted = lidRequested && holding && !tooHot
         if wanted, inClick, !lid.isOn, !lid.isStarting {
             let deadline: Date = {
-                if case .until(let end) = mode { return end }
+                // A deadline that may hold on for working agents gives the root
+                // watcher room to: it would otherwise sleep a closed Mac mid-build.
+                if case .until(let end) = mode {
+                    return KeepAwakePrefs.settings().finishWork ? end.addingTimeInterval(Self.lidOvertime) : end
+                }
                 return now.addingTimeInterval(LidSleep.maxDuration)
             }()
             lid.start(until: deadline) { [weak self] ok in

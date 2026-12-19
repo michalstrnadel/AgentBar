@@ -3,10 +3,67 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.71.0 - 2026-12-19
+
+### Added
+
+- **Usage Report.** A click on the island's meters, or **Usage Report…** in the
+  menu, opens a page in Your Day's window with what the limits are doing and what
+  the agents spent: today, the last 7 or 30 days, a bar for every day (point at
+  one for its figures), the models and projects it went to, and beside each limit
+  how it burned down against an even pace, with the reset counted down. Spend is
+  read from Claude Code's transcripts and Codex's logs on this Mac and priced at
+  API list prices — what the same work would cost on the API, for every session,
+  with or without the mod. Models without a known price are counted in tokens and
+  left out of the dollars, and the page says so. The first read covers five weeks
+  of logs on a background queue and is remembered in `~/.agentbar/cost.json`;
+  after that only what the logs gained is read.
+- **`agentbar usage` shows spend** under the limits: today, 7 and 30 days, a
+  30-day sparkline and where most of it went; `--json` carries the same figures.
+- **Limit banners.** Settings ▸ Notifications ▸ *When a usage limit runs out or
+  comes back, and you're away* — off by default, and only while you're away.
+- **Provider status.** Settings ▸ Usage ▸ *Show when a provider is having an
+  outage* asks the public status pages of Anthropic, OpenAI, GitHub and Cursor
+  every five minutes and names the trouble in the usage report. Off by default;
+  it is a network call.
+- **The hand-off walk.** Pick **Continue in ▸** an agent on an open island and the
+  session's mascot walks over to the agent it is handing to — or to where its row
+  will appear — hands it a small folded note, and walks back, in about a second.
+  Only from that click; never from a link or a turn ending, and it takes no clicks
+  while it plays. With Reduce Motion the note just crossfades from one row to the
+  other.
+
+- **Keep Mac Awake, longer and kinder to work in progress.** The menu adds
+  **For 3 Hours**, **For 8 Hours** and **Other…**, which asks for hours and
+  minutes and remembers them for the cup's next click. A running countdown offers
+  **Add 1 Hour** beside Add 15 Minutes.
+- **Don't cut off working agents** (Settings ▸ Keep Awake, on by default): a timed
+  mode that reaches its end while an agent works holds on until it finishes, and
+  five minutes after — "Awake past 18:00 · 2 agents still working". A request
+  nobody answers holds it for half an hour at most.
+- **When a timed mode ends:** nothing, lock the screen, or sleep once the agents
+  are done and nobody is at the Mac.
+- **A reminder five minutes before the end**, only while an agent works, with
+  **Add 1 Hour** and **Let It Sleep** on the banner (Settings ▸ Notifications, off
+  by default).
+- **While the CPU is busy** (Settings ▸ Awake Triggers, off by default): holds the
+  Mac up once the processors stay above 60% for two minutes, and lets go after two
+  minutes below.
+
+### Changed
+
+- **Closed-lid mode on battery ends instead of pausing** once the battery falls
+  below the floor, so a closed Mac in a bag goes to sleep rather than waiting for a
+  charger. Elsewhere the battery still pauses Keep Awake as before.
 
 ### Fixed
 
+- **The island's footer says what its buttons do.** Pointing at the stop button,
+  the cup, ⋯ or the gamepad now shows a short line in place of the usage meters
+  ("Stop every agent — resume by holding") and gives the meters back when the
+  pointer leaves. The tooltips were always there, but macOS draws tooltips only
+  for the active app, and AgentBar almost never is, so on the island they never
+  showed.
 - **Antigravity stays `thinking` while background tasks are running.** Both
   `AntigravityWatcher` and the Antigravity `Stop` hook now track active
   background task IDs in `transcript_full.jsonl` so intermediate model replies
