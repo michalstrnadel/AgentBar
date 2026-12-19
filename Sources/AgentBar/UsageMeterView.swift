@@ -43,6 +43,11 @@ final class UsageMeterView: NSView {
         var spans = false
         /// Drawn in amber: a window about to run out.
         var warn = false
+        /// Where an even pace would be, percent: a hairline across the meter, so
+        /// "ahead of the week" is something you see, not something you work out.
+        var expected: Double? = nil
+        /// The numbers are old (`Reading.isStale`): drawn faded.
+        var dim = false
     }
 
     private static let rowHeight: CGFloat = 17
@@ -88,17 +93,37 @@ final class UsageMeterView: NSView {
                                spans: true))
                 continue
             }
+            let stale = r.isStale()
+            if stale, let at = r.asOf {
+                // Said once, up front, in the place the provider's name already is.
+                out.append(Row(provider: r.provider, window: "", used: nil,
+                               trailing: "as of \(UsageCenter.when(at))", spans: true, dim: true))
+            }
             for (i, w) in r.windows.enumerated() {
                 // A window past its reset gets no meter. Nobody has written a
                 // number since it rolled over: a full bar would be the last
                 // window's news, and an empty one a zero nobody measured.
-                out.append(Row(provider: i == 0 ? r.provider : "",
+                out.append(Row(provider: i == 0 && !stale ? r.provider : "",
                                window: w.name,
                                used: w.expired() ? nil : w.usedPercent,
-                               trailing: UsageCenter.short(w)))
-                if !w.expired(), let f = UsagePace.shared.forecast(provider: r.provider, window: w) {
+                               trailing: UsageCenter.short(w),
+                               expected: stale ? nil : UsagePace.expected(w),
+                               dim: stale))
+                guard !w.expired(), !stale else { continue }
+                // The last half hour's pace first, when it ends this window early;
+                // otherwise the window's own average, when it is well ahead.
+                if let f = UsagePace.shared.forecast(provider: r.provider, window: w) {
                     out.append(Row(provider: "", window: "", used: nil, trailing: UsagePace.sentence(f),
                                    spans: true, warn: true))
+                } else if let e = UsagePace.even(w), let s = UsagePace.sentence(e) {
+                    out.append(Row(provider: "", window: "", used: nil, trailing: s,
+                                   spans: true, warn: e.runsOutAt != nil))
+                }
+                // Who spent it, under the window that leads.
+                if i == 0, let who = UsageAttribution.line(
+                    UsageAttribution.shared.shares(provider: r.provider, window: w)) {
+                    out.append(Row(provider: "", window: "", used: nil,
+                                   trailing: "this \(w.name): \(who)", spans: true))
                 }
             }
         }
@@ -129,11 +154,15 @@ final class UsageMeterView: NSView {
             let left = "\(Int(w.remainingPercent.rounded()))% left"
             // The pace, only when it ends before the reset — and amber only when
             // that is within the half hour.
-            if let f = UsagePace.shared.forecast(provider: r.provider, window: w) {
+            let stale = r.isStale()
+            let expected = stale ? nil : UsagePace.expected(w)
+            if !stale, let f = UsagePace.shared.forecast(provider: r.provider, window: w) {
                 return Row(provider: r.provider, window: "", used: w.usedPercent,
-                           trailing: left + " · " + UsagePace.short(f), warn: UsagePace.urgent(f))
+                           trailing: left + " · " + UsagePace.short(f), warn: UsagePace.urgent(f),
+                           expected: expected)
             }
-            return Row(provider: r.provider, window: "", used: w.usedPercent, trailing: left)
+            return Row(provider: r.provider, window: "", used: w.usedPercent, trailing: left,
+                       expected: expected, dim: stale)
         }
     }
 
@@ -227,7 +256,7 @@ final class UsageMeterView: NSView {
     /// One piece of the island's line: a provider's name, its bar, or its number.
     enum Piece: Equatable {
         case name(String)
-        case meter(Double)
+        case meter(Double, expected: Double?, dim: Bool)
         case trailing(String)
         /// A trailing number about to run out, drawn in amber.
         case warning(String)
@@ -270,7 +299,7 @@ final class UsageMeterView: NSView {
             x += name + 6
 
             if let used = row.used {
-                place(.meter(used), wanting: compactMeter)
+                place(.meter(used, expected: row.expected, dim: row.dim), wanting: compactMeter)
                 x += compactMeter + 6
             }
             let trailing = (row.trailing as NSString)
@@ -296,10 +325,10 @@ final class UsageMeterView: NSView {
                     .foregroundColor: NSColor.white.withAlphaComponent(0.72),
                     .paragraphStyle: Self.truncating,
                 ])
-            case .meter(let used):
+            case .meter(let used, let expected, let dim):
                 drawMeter(in: NSRect(x: x, y: (bounds.height - Self.meterHeight) / 2,
                                      width: width, height: Self.meterHeight),
-                          used: used, onDark: true)
+                          used: used, onDark: true, expected: expected, dim: dim)
             case .trailing(let text), .warning(let text):
                 let warn: Bool = { if case .warning = piece { return true } else { return false } }()
                 (text as NSString).draw(in: box, withAttributes: [
@@ -360,7 +389,7 @@ final class UsageMeterView: NSView {
         if let used = row.used {
             drawMeter(in: NSRect(x: x, y: y + (Self.rowHeight - Self.meterHeight) / 2,
                                  width: Self.meterWidth, height: Self.meterHeight),
-                      used: used, onDark: false)
+                      used: used, onDark: false, expected: row.expected, dim: row.dim)
         }
         x += meterColumn
 
@@ -370,7 +399,7 @@ final class UsageMeterView: NSView {
             withAttributes: [.font: Self.digits,
                              // The number is the answer; it gets the readable
                              // grey, and the window's name beside it the quiet one.
-                             .foregroundColor: NSColor.secondaryLabelColor,
+                             .foregroundColor: row.dim ? NSColor.tertiaryLabelColor : NSColor.secondaryLabelColor,
                              .paragraphStyle: Self.truncating])
     }
 
@@ -378,10 +407,16 @@ final class UsageMeterView: NSView {
     /// value has told you nothing; one that turns amber at four fifths and red at
     /// nineteen twentieths is saying the only thing a colour can usefully say
     /// here.
-    private func drawMeter(in rect: NSRect, used: Double, onDark: Bool) {
+    private func drawMeter(in rect: NSRect, used: Double, onDark: Bool,
+                           expected: Double? = nil, dim: Bool = false) {
         // A bar squeezed to nothing draws nothing, rather than the one rounded
         // cap the minimum width below would otherwise put past the right edge.
         guard rect.width > 0 else { return }
+        // Old numbers fade as a whole: track, fill and tick alike.
+        NSGraphicsContext.current?.saveGraphicsState()
+        defer { NSGraphicsContext.current?.restoreGraphicsState() }
+        if dim { NSGraphicsContext.current?.cgContext.setAlpha(0.45) }
+        defer { if let expected { drawPaceTick(in: rect, at: expected, onDark: onDark) } }
         let ink = onDark ? NSColor.white : NSColor.labelColor
         let radius = rect.height / 2
         ink.withAlphaComponent(onDark ? 0.16 : 0.12).setFill()
@@ -402,6 +437,18 @@ final class UsageMeterView: NSView {
         NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY,
                                          width: width, height: rect.height),
                      xRadius: radius, yRadius: radius).fill()
+    }
+
+    /// Where an even pace would be: a hairline a little taller than the bar, in
+    /// the bar's own ink. No colour — the fill already turns amber when it matters.
+    private func drawPaceTick(in rect: NSRect, at expected: Double, onDark: Bool) {
+        let x = rect.minX + rect.width * CGFloat(min(max(expected, 0), 100) / 100)
+        let ink = onDark ? NSColor.white : NSColor.labelColor
+        ink.withAlphaComponent(onDark ? 0.85 : 0.7).setFill()
+        let scale = window?.backingScaleFactor ?? 2
+        let w: CGFloat = 1 / scale * 1.5
+        NSRect(x: (x * scale).rounded() / scale - w / 2, y: rect.minY - 2,
+               width: w, height: rect.height + 4).fill()
     }
 
     private static let truncating: NSParagraphStyle = {
@@ -438,16 +485,25 @@ extension UsageMeterView {
                 provider: "Claude", text: "",
                 windows: [UsageWindow(name: "5h", usedPercent: 84,
                                       resetsAt: now.addingTimeInterval(7_200)),
-                          UsageWindow(name: "weekly", usedPercent: 3,
-                                      resetsAt: now.addingTimeInterval(-60))]),
+                          UsageWindow(name: "weekly", usedPercent: 41,
+                                      resetsAt: now.addingTimeInterval(3 * 86_400)),
+                          UsageWindow(name: "Opus", usedPercent: 3,
+                                      resetsAt: now.addingTimeInterval(-60))],
+                note: "Extra usage $12.40 of $50 this month", asOf: now),
             UsageCenter.Reading(provider: "Copilot", text: "2.4 AIU today"),
         ]
+        UsageAttribution.shared.prime(provider: "Claude", window: readings[1].windows[0],
+                                      by: ["parser": 52, "api-gateway": 21, UsageAttribution.elsewhere: 6])
         // The state this feature is mostly in before somebody answers a Keychain
         // prompt: a provider with a sentence, no ceiling, and a reason. Its own
         // panel because a note under a provider that has no windows was, until a
         // test said otherwise, dropped on the floor.
+        // Codex's numbers from two hours ago, the way they look once its session
+        // has stopped writing them: dated and faded, not gone.
+        var old = readings[0]
+        old.asOf = now.addingTimeInterval(-7_200)
         let unavailable: [UsageCenter.Reading] = [
-            readings[0],
+            old,
             UsageCenter.Reading(provider: "Claude",
                                 text: "~654k tok this 5h block · resets 12:00",
                                 note: "waiting on Keychain permission"),

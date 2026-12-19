@@ -1554,7 +1554,62 @@ const meter = (used) => {
   return used >= 95 ? red(bar) : used >= 80 ? yellow(bar) : dim(bar);
 };
 
+// The app's own picture (Sources/AgentBar/UsageSnapshotFile.swift): Claude's windows,
+// the pace against each window's clock and who spent it. Fresh for ten minutes; the
+// app rewrites it whenever it changes.
+function appUsage() {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(base, "usage.json"), "utf8"));
+    if (!o || o.v !== 1 || !Array.isArray(o.providers) || Date.now() - o.ts > 10 * 60 * 1000) return null;
+    return o;
+  } catch { return null; }
+}
+
+// `██████│░░░` — the bar with a tick where an even pace would be.
+const paceMeter = (used, expected) => {
+  const filled = Math.min(10, Math.max(used > 0 ? 1 : 0, Math.round(used / 10)));
+  const cells = Array.from({ length: 10 }, (_, i) => (i < filled ? "█" : "░"));
+  if (typeof expected === "number") cells[Math.min(9, Math.max(0, Math.floor(expected / 10)))] = "│";
+  const bar = cells.join("");
+  return used >= 95 ? red(bar) : used >= 80 ? yellow(bar) : dim(bar);
+};
+
+function printAppUsage(app) {
+  // The same wording the Codex path uses, so one command never speaks two ways.
+  const when = (ms) => resetText(ms / 1000);
+  const clock = when;
+  for (const p of app.providers) {
+    if (p.stale && p.asOf) console.log(`${bold(p.provider.padEnd(9))}${dim("as of " + clock(p.asOf))}`);
+    if (!p.windows.length) console.log(`${bold(p.provider.padEnd(9))}${p.text}`);
+    p.windows.forEach((w, i) => {
+      const name = i === 0 && !p.stale ? p.provider : "";
+      const left = `${Math.round(Math.max(0, 100 - w.usedPercent))}% left`;
+      const text = w.expired ? "window reset" : `${left}${w.resetsAt ? ` · resets ${when(w.resetsAt)}` : ""}`;
+      const bar = w.expired ? " ".repeat(10) : paceMeter(w.usedPercent, p.stale ? null : w.pace && w.pace.expected);
+      console.log(`${bold(name.padEnd(9))}${dim(w.name.padEnd(8))}${bar}  ${p.stale ? dim(text) : text}`);
+      if (w.expired || p.stale) return;
+      const pace = w.forecast && w.forecast.runsOutAt
+        ? `At this pace: limit ~${when(w.forecast.runsOutAt)} (+${Math.round(w.forecast.perHour)} %/h)`
+        : w.pace && w.pace.sentence
+          ? `${Math.round(w.pace.delta)}% ahead of pace${w.pace.runsOutAt ? ` · runs out ~${when(w.pace.runsOutAt)}` : ""}`
+          : null;
+      if (pace) console.log(" ".repeat(17) + yellow(pace));
+      if (i === 0 && w.spentBy && w.spentBy.length) {
+        const top = w.spentBy.slice(0, 3).map((s) => `${s.label} ${Math.round(s.percent)}%`).join(" · ");
+        console.log(" ".repeat(17) + dim(`this ${w.name}: ${top}`));
+      }
+    });
+    if (p.note) console.log(" ".repeat(17) + dim(p.note));
+  }
+}
+
 function printUsage(json) {
+  const app = appUsage();
+  if (app) {
+    if (json) { console.log(JSON.stringify(app, null, 2)); return; }
+    printAppUsage(app);
+    return;
+  }
   const codex = codexUsage();
   const copilot = copilotSpend();
   if (json) {

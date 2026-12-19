@@ -7,6 +7,16 @@ All notable changes to AgentBar are documented here. This project follows
 
 ### Added
 
+- **Usage, sharper.** Every meter now carries a hairline where an even pace would
+  have you, so being ahead of your week is something you see. When a window is
+  well ahead of its clock the menu says so — "24% ahead of pace · runs out ~19:21"
+  — and under the leading window it says **who spent it**: "this 5h: parser 52% ·
+  api-gateway 21% · elsewhere 6%", split among the sessions that were working while
+  it rose. Claude's per-model weekly caps (Opus, Sonnet) and extra usage this month
+  join the block. Numbers that have stopped updating stay, faded and dated ("as of
+  16:47"), instead of passing for now. `agentbar usage` shows the same picture as
+  the menu, Claude included, from the app's `~/.agentbar/usage.json`.
+
 - **Stop.** The island's corner, where the gamepad was, is now a stop button, and
   both menus have **Stop All Agents**; `agentbar stop` does the same from a terminal.
   One click and every agent's next tool call is refused, in its own harness's words

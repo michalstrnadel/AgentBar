@@ -90,6 +90,25 @@ final class ClaudeQuota {
         /// but one of them.
         let account: String?
         let at: Date
+        /// Pay-as-you-go past the plan, when the account has it switched on.
+        var extra: ExtraUsage? = nil
+    }
+
+    /// Extra usage: what was spent past the plan this month, against the cap the
+    /// person set. The endpoint counts in cents.
+    struct ExtraUsage: Equatable {
+        let used: Double
+        let limit: Double
+        let currency: String
+
+        /// "Extra usage $12.40 of $50 this month"
+        var sentence: String {
+            let symbol = currency == "USD" ? "$" : currency + " "
+            func money(_ v: Double) -> String {
+                v.rounded() == v ? String(format: "%@%.0f", symbol, v) : String(format: "%@%.2f", symbol, v)
+            }
+            return "Extra usage \(money(used)) of \(money(limit)) this month"
+        }
     }
 
     // MARK: - Why there is no number
@@ -372,7 +391,21 @@ final class ClaudeQuota {
         if let w = window(o["five_hour"], name: "5h") { windows.append(w) }
         if let w = window(o["seven_day"], name: "weekly") { windows.append(w) }
         guard !windows.isEmpty else { return nil }
-        return Snapshot(windows: windows, account: account, at: at)
+        // The weekly caps some plans keep per model. Null on plans without one,
+        // and then there is no row: a model cap nobody has is not a 0 %.
+        if let w = window(o["seven_day_opus"], name: "Opus") { windows.append(w) }
+        if let w = window(o["seven_day_sonnet"], name: "Sonnet") { windows.append(w) }
+        return Snapshot(windows: windows, account: account, at: at, extra: extraUsage(o["extra_usage"]))
+    }
+
+    static func extraUsage(_ any: Any?) -> ExtraUsage? {
+        guard let o = any as? [String: Any], o["is_enabled"] as? Bool != false,
+              let used = (o["used_credits"] as? NSNumber)?.doubleValue,
+              let limit = ((o["monthly_limit"] ?? o["monthly_credit_limit"]) as? NSNumber)?.doubleValue,
+              used.isFinite, limit.isFinite, limit > 0, used >= 0
+        else { return nil }
+        let currency = (o["currency"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "USD"
+        return ExtraUsage(used: used / 100, limit: limit / 100, currency: currency)
     }
 
     private static func window(_ any: Any?, name: String) -> UsageWindow? {
