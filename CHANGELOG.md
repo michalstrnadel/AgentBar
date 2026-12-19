@@ -21,8 +21,7 @@ All notable changes to AgentBar are documented here. This project follows
   last 24 hours: which sessions finished, failed or wait on you, the files they
   changed, what your rules answered, what tripped and what it cost. Opened only from
   the menu; it copies as an image, without project names unless you ask.
-- **`agentbar session <id>`** and **`agentbar away [--since night|8h|DATE]`** (also
-  `agentbar report --since …`) print the same two pages.
+- **`agentbar session <id>`** and **`agentbar away [--since night|8h|DATE]`** print the same two pages.
 - **Move to Its Own Worktree…** on a collision: when two agents collide,
   right-click the collision (or the row) and AgentBar makes a worktree beside the
   repo on a new `lane/…` branch from the last commit, then opens the launcher there
