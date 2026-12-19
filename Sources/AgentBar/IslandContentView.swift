@@ -14,7 +14,11 @@ final class IslandContentView: NSView {
     /// Pinned strip along the bottom edge — the way into Settings and Quit must
     /// not scroll away under a panel full of cards.
     private let footerHost = NSView()
-    private let footerHairline = NSView()
+    /// Soft edges instead of a ruled line: each shows only while rows sit past it,
+    /// so a panel that fits shows neither and an overflowing one says "more this
+    /// way" without drawing anything new. See `OverflowFade`.
+    private let topFade = OverflowFade(edge: .top)
+    private let bottomFade = OverflowFade(edge: .bottom)
     private var footerHeight: NSLayoutConstraint!
     private var stackTop: NSLayoutConstraint!
     /// Everything that spans the panel side to side, inset by the ears so nothing —
@@ -67,13 +71,14 @@ final class IslandContentView: NSView {
         footerHost.translatesAutoresizingMaskIntoConstraints = false
         addSubview(footerHost)
         footerHeight = footerHost.heightAnchor.constraint(equalToConstant: 0)
-        // Only drawn once the rows actually overflow — with everything on
-        // screen there is nothing for the strip to separate itself from.
-        footerHairline.wantsLayer = true
-        footerHairline.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-        footerHairline.alphaValue = 0
-        footerHairline.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(footerHairline)
+        for fade in [topFade, bottomFade] {
+            fade.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(fade)
+        }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
+                                               name: NSView.boundsDidChangeNotification,
+                                               object: scroll.contentView)
 
         stackTop = stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 0)
         sideInsets = [
@@ -81,16 +86,20 @@ final class IslandContentView: NSView {
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             footerHost.leadingAnchor.constraint(equalTo: leadingAnchor),
             footerHost.trailingAnchor.constraint(equalTo: trailingAnchor),
-            footerHairline.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.hPad),
-            footerHairline.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.hPad),
+            topFade.leadingAnchor.constraint(equalTo: leadingAnchor),
+            topFade.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomFade.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottomFade.trailingAnchor.constraint(equalTo: trailingAnchor),
         ]
         NSLayoutConstraint.activate(sideInsets + [
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.bottomAnchor.constraint(equalTo: footerHost.topAnchor),
             footerHost.bottomAnchor.constraint(equalTo: bottomAnchor),
             footerHeight,
-            footerHairline.bottomAnchor.constraint(equalTo: footerHost.topAnchor),
-            footerHairline.heightAnchor.constraint(equalToConstant: 1),
+            topFade.topAnchor.constraint(equalTo: scroll.topAnchor),
+            topFade.heightAnchor.constraint(equalToConstant: OverflowFade.height),
+            bottomFade.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+            bottomFade.heightAnchor.constraint(equalToConstant: OverflowFade.height),
             doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             doc.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
@@ -155,9 +164,8 @@ final class IslandContentView: NSView {
     private func updateSideInsets() {
         let e = ear
         for c in sideInsets {
-            let base: CGFloat = c.firstItem === footerHairline ? Self.hPad : 0
             let inward = c.firstAttribute == .leading ? 1 : -1
-            let value = CGFloat(inward) * (base + e)
+            let value = CGFloat(inward) * e
             if c.constant != value { c.constant = value }
         }
     }
@@ -174,7 +182,6 @@ final class IslandContentView: NSView {
         for v in footerHost.subviews { v.removeFromSuperview() }
         guard let view else {
             footerHeight.constant = 0
-            footerHairline.alphaValue = 0
             return
         }
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -213,6 +220,10 @@ final class IslandContentView: NSView {
         stack.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to: resetScroll ? .zero : offset)
         scroll.reflectScrolledClipView(scroll.contentView)
+        // New rows change how much sits past the edges without the panel itself
+        // relaying out, so the fades are asked here too, not only in `layout()`.
+        layoutSubtreeIfNeeded()
+        updateFades(animated: false)
         guard !was.isEmpty else { return }
         for v in views {
             guard let id = v.identifier, let y = was[id] else { continue }
@@ -260,9 +271,17 @@ final class IslandContentView: NSView {
         outline.path = IslandShape.path(in: bounds.size, corner: Self.corner,
                                         ear: ear, flushTop: flushTop)
         CATransaction.commit()
-        // The hairline earns its keep only when rows pass under the strip.
-        let overflowing = stack.fittingSize.height + topInset > scroll.contentView.bounds.height
-        footerHairline.alphaValue = (overflowing && footerHeight.constant > 0) ? 1 : 0
+        updateFades(animated: false)
+    }
+
+    @objc private func scrolled() { updateFades(animated: true) }
+
+    private func updateFades(animated: Bool) {
+        let clip = scroll.contentView.bounds
+        let edges = OverflowFade.edges(offset: clip.origin.y, visible: clip.height,
+                                       content: doc.frame.height)
+        topFade.show(edges.top, animated: animated)
+        bottomFade.show(edges.bottom, animated: animated)
     }
 
     override func updateTrackingAreas() {

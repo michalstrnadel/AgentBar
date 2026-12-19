@@ -50,6 +50,12 @@ All notable changes to AgentBar are documented here. This project follows
 - **What this turn changed.** The first row of the island shows `+320 −80` beside the
   rewind line: what the session's current turn has changed so far.
 
+### Changed
+
+- When the island holds more than fits on screen, its rows now fade out at the
+  edge they run past, top or bottom, instead of being cut by a ruled line above
+  the footer. A panel that fits shows no fade at all.
+
 ### How it works, briefly
 
 - Points live in `~/.agentbar/snapshots/`, one private git repository per project,
