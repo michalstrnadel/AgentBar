@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WorkDiff.shared.observe(sessions)
             self.history.observe(sessions)
             Notifier.shared.observe(sessions)
+            BurnWire.shared.observe(sessions)
             // The real sessions, before any demo is merged: a made-up request must
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)
@@ -130,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // prune of old points. Neither shows anything.
         EventsIngest.shared.start()
         RewindHousekeeping.start()
+        PauseSwitch.shared.start()
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
         }

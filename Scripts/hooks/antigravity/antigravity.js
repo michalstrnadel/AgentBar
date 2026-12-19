@@ -96,7 +96,17 @@ function run() {
   // app ignores stdout, so it costs that side nothing. "allow" here only means
   // "this hook does not object": agy 1.2.14 still applies its own permission
   // system on top of it (verified 2026-10-01), so nothing is approved for the user.
-  if (event === "PreToolUse") { try { fs.writeSync(1, '{"decision":"allow"}'); } catch {} }
+  // While AgentBar's stop is on (docs/protocol.md, "paused") the same first word is
+  // a refusal instead, with the reason the agent reads.
+  if (event === "PreToolUse") {
+    const stopped = (() => { try { return fs.existsSync(path.join(stateRoot(), "paused")); } catch { return false; } })();
+    try {
+      fs.writeSync(1, stopped
+        ? JSON.stringify({ decision: "deny", reason: "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes." })
+        : '{"decision":"allow"}');
+    } catch {}
+    if (stopped) process.exit(0);
+  }
   const state = STATE[event];
   if (!state) return process.exit(0);
 

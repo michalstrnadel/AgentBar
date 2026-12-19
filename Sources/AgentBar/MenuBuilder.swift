@@ -161,6 +161,8 @@ enum MenuBuilder {
 
         // Colour, sounds, appearance, diagnostics, Settings, updates, feedback, Quit:
         // the island's ⋯ menu renders this same list. See `AppMenuModel`.
+        for item in AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
+                                          target: controller, action: appMenuAction) { menu.addItem(item) }
         for item in appSection(.current, controller: controller) { menu.addItem(item) }
     }
 

@@ -57,6 +57,10 @@ extension IslandController {
         return b
     }
 
+    @objc func stopClicked(_ sender: Any?) {
+        PauseSwitch.shared.stop()
+    }
+
     /// Keep Mac Awake, one click from the corner like Take a break. The tooltip
     /// says what is happening and how to reach the other modes; whenever it will
     /// stop by itself, the time left counts down beside the cup.
@@ -125,7 +129,13 @@ extension IslandController {
             views.append(chip)
         }
         views.append(keepAwakeButton())
-        views.append(breakButton())
+        // Since v2 the corner holds the brake. Take a break and the Office live
+        // under ⋯; the gamepad comes back only while a game is put aside, so the way
+        // back to it stays visible. While stopped, the panel itself is the way out.
+        if breakGame != nil { views.append(breakButton()) }
+        if !PauseSwitch.shared.isPaused {
+            views.append(StopButton(target: self, action: #selector(stopClicked(_:))))
+        }
         views.append(dots)
         let row = NSStackView(views: views)
         row.orientation = .horizontal

@@ -7,6 +7,25 @@ All notable changes to AgentBar are documented here. This project follows
 
 ### Added
 
+- **Stop.** The island's corner, where the gamepad was, is now a stop button, and
+  both menus have **Stop All Agents**; `agentbar stop` does the same from a terminal.
+  One click and every agent's next tool call is refused, in its own harness's words
+  (Claude Code, Codex, Copilot, Qwen, Gemini, Cursor, Antigravity, OpenCode), and the
+  shell commands already running under a command-line agent freeze where they are.
+  Nothing under an editor or a terminal app is touched; a cloud agent is named as
+  out of reach. The island turns into one line, "Stopped · 3 agents", its mascots
+  hold still, and **Hold to resume** lets everything go on: frozen commands continue
+  from where they were. Both acts are written to the decision ledger. Take a break
+  and the Office are under ⋯; the gamepad returns while a game is put aside.
+- **Tripwires**, all off until switched on, and none of them can approve anything.
+  A repository can carry `.agentbar/policy.yml`: paths no agent may write, commands
+  refused, commands always sent to you (`agentbar policy check` shows what it does;
+  an `allow` in it is ignored, because whoever wrote the repo is not you).
+  `agentbar tripwire loop 8` stops everyone when one command runs eight times in a
+  row; `agentbar tripwire burn 20` stops everyone past $20 an hour.
+  `agentbar canary arm` plants decoy AWS and SSH keys; one showing up in a tool's
+  output stops everyone. The stopped island says which wire fired, and every trip
+  is in the decision ledger.
 - **Rewind.** AgentBar now keeps points of every git project an agent works in: one
   when a turn starts, and one just before a shell command that changes files in place
   (`rm`, `mv`, `sed -i`, `git reset`, a package install, a `>` that overwrites). Going

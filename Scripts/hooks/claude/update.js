@@ -23,6 +23,10 @@ const stateRoot = () => {
 const stateDir = path.join(stateRoot(), "state.d");
 const event = process.argv[2] || "";
 
+// What a refused tool call tells the agent while AgentBar's stop is on. The same
+// sentence in every bridge (Scripts/test/stop-test.sh checks them).
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
+
 // Written by the compact event, read by lifecycle.js and by the frontends
 // (Session.compactingLabel) — the three must agree on the exact string.
 const COMPACTING = "Compacting…";
@@ -156,6 +160,9 @@ const recapFromTranscript = (file) => {
 // The rewind engine, one directory up (copied with the hooks). Loaded lazily and
 // only on the events that use it; a copy without it, or one that throws while
 // loading, means no snapshot — never a failed hook.
+const tripwire = () => {
+  try { return require(path.join(__dirname, "..", "tripwire.js")); } catch { return null; }
+};
 const rewind = () => {
   try { return require(path.join(__dirname, "..", "snapshot.js")); } catch { return null; }
 };
@@ -230,6 +237,40 @@ function run() {
   let state = "idle", label = "";
   const input = p.tool_input && typeof p.tool_input === "object" ? p.tool_input : {};
   const testRun = SHELL_TOOLS.has(p.tool_name) && isTestRun(input.command);
+
+  // The big red button (docs/protocol.md, "paused"): while `paused` exists every
+  // tool call is refused, with a reason the agent can read. A refusal and never an
+  // allow, so rule 3 holds; the row is left as it was. One stat, nothing else read.
+  if (event === "pre" && fs.existsSync(path.join(stateRoot(), "paused"))) {
+    try {
+      fs.writeSync(1, JSON.stringify({ hookSpecificOutput: {
+        hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: STOPPED } }));
+    } catch {}
+    process.exit(0);
+  }
+
+  // Tripwires (Scripts/hooks/tripwire.js): a repo policy, the loop wire, canaries.
+  // They may refuse, send to the person ("ask"), or stop everyone; never allow.
+  if (event === "pre" || event === "post") {
+    const wires = tripwire();
+    if (wires && event === "pre") {
+      const shell = SHELL_TOOLS.has(p.tool_name) && typeof input.command === "string" ? input.command : "";
+      const v = wires.pre({ session: sid, agent: AGENT, cwd: p.cwd || cwd, tool: p.tool_name, input, shell });
+      if (v) {
+        try {
+          fs.writeSync(1, JSON.stringify({ hookSpecificOutput: {
+            hookEventName: "PreToolUse", permissionDecision: v.action, permissionDecisionReason: v.reason } }));
+        } catch {}
+        if (v.action === "deny") process.exit(0);
+      }
+    } else if (wires) {
+      const hit = wires.post({ session: sid, agent: AGENT, output: p.tool_response });
+      if (hit) {
+        // The output already reached the agent; what it reads next is why it stopped.
+        try { fs.writeSync(1, JSON.stringify({ decision: "block", reason: hit.reason })); } catch {}
+      }
+    }
+  }
 
   // Rewind: a point at each turn's start (detached), and the tape plus a bounded
   // point before a shell command that changes files in place. The tool's own cwd,

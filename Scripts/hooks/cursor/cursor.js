@@ -6,6 +6,7 @@
 const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
 
 const AGENT = "cursor";
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -91,6 +92,12 @@ function run() {
   const state = STATE[event];
   if (!state) return process.exit(0);
 
+  // AgentBar's stop (docs/protocol.md, "paused"): preToolUse may veto, and does.
+  if (event === "preToolUse" && fs.existsSync(path.join(stateRoot(), "paused"))) {
+    try { fs.writeSync(1, JSON.stringify({ permission: "deny", user_message: STOPPED, agent_message: STOPPED })); } catch {}
+    return process.exit(0);
+  }
+
   const id = j.conversation_id || j.generation_id || j.session_id || "";
   const cwd = j.cwd || (Array.isArray(j.workspace_roots) && j.workspace_roots[0]) || "";
   const statePath = path.join(stateDir, safeId(id) + ".json");
@@ -131,6 +138,25 @@ function run() {
   }
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
+
+  // Tripwires (Scripts/hooks/tripwire.js): refuse, ask or stop; never allow.
+  if (event === "preToolUse" || event === "postToolUse") {
+    try {
+      const wires = require(path.join(__dirname, "..", "tripwire.js"));
+      const where = cwd || prev.cwd || "";
+      const input = j.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+      if (event === "preToolUse") {
+        const shell = typeof input.command === "string" && /shell|terminal|bash/i.test(j.tool_name || "") ? input.command : "";
+        const v = wires.pre({ session: safeId(id), agent: AGENT, cwd: where, tool: j.tool_name, input, shell });
+        if (v) {
+          fs.writeSync(1, JSON.stringify({ permission: v.action, user_message: v.reason, agent_message: v.reason }));
+          if (v.action === "deny") return process.exit(0);
+        }
+      } else {
+        wires.post({ session: safeId(id), agent: AGENT, output: j.tool_output ?? j.tool_response });
+      }
+    } catch (e) { warn("tripwire", e); }
+  }
 
   // Rewind (Scripts/hooks/snapshot.js). This bridge registers no prompt event, so
   // the first tool call after the row was done or idle stands for the turn's start;

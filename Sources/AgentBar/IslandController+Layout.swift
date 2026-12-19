@@ -87,6 +87,12 @@ extension IslandController {
                 // Close are the way out, and nothing else should take a click from it.
                 content.setFooter(nil)
                 if content.rows != [game] { content.setRows([game], resetScroll: true) }
+            } else if PauseSwitch.shared.isPaused {
+                content.setFooter(footer())
+                let stopped = IslandStoppedView(agents: visibleSessions.count, state: PauseSwitch.shared.state,
+                                                width: Self.expandedWidth - IslandContentView.hPad * 2,
+                                                onResume: { PauseSwitch.shared.resume() })
+                content.setRows([stopped], resetScroll: true)
             } else {
                 content.setFooter(footer())
                 content.setRows(rows(), resetScroll: modeChanged,
