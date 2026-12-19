@@ -3,6 +3,22 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.71.1 - 2026-12-19
+
+### Added
+
+- **Right-click the meters for the details**, the way the cup gives its modes:
+  every limit with its reset and pace, spend today, for 7 and for 30 days, where
+  most of it went, and **Usage Report…**. A click still opens the report.
+
+### Fixed
+
+- **The Usage Report's Models and Projects no longer run into each other** in a
+  narrow window: a long name stays on one line and ends in an ellipsis. Models read
+  as "Opus 5.5" rather than "claude-opus-5-5".
+- **Work in a subagent's worktree counts under its repository**, not under the
+  worktree's generated name. The spend is read again once to file it there.
+
 ## 1.71.0 - 2026-12-19
 
 ### Added

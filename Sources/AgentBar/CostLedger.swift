@@ -42,7 +42,9 @@ final class CostLedger {
     }
 
     struct State: Codable {
-        var v = 1
+        /// 2: worktrees count under their repo; a v1 file is read again from scratch.
+        static let version = 2
+        var v = State.version
         var files: [String: FileMark] = [:]
         var buckets: [String: Bucket] = [:]   // Key encoded as a "\u{1F}"-joined string
         /// Claude message ids already counted, hashed. A resumed conversation copies
@@ -291,7 +293,7 @@ final class CostLedger {
 
     private func load() {
         guard let data = try? Data(contentsOf: Self.url),
-              let s = try? JSONDecoder().decode(State.self, from: data), s.v == 1 else { return }
+              let s = try? JSONDecoder().decode(State.self, from: data), s.v == State.version else { return }
         state = s
         seen = Set(s.seen)
     }

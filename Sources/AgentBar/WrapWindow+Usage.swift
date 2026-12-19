@@ -351,28 +351,38 @@ final class UsagePage: NSView {
         text("Models", .systemFont(ofSize: 15, weight: .semibold), WrapStyle.ink, x: margin, y: y, width: col)
         text("Projects", .systemFont(ofSize: 15, weight: .semibold), WrapStyle.ink, x: margin + col + 24, y: y, width: col)
         y += 28
-        func rows(_ list: [CostSummary.Rank], x: CGFloat, limit: Int) {
+        func rows(_ list: [CostSummary.Rank], x: CGFloat, limit: Int, isModel: Bool) {
             var yy = y
             for r in list.prefix(limit) {
-                text(r.name, .systemFont(ofSize: 12), WrapStyle.ink, x: x, y: yy, width: col * 0.6)
                 let figure = r.cost > 0 ? CostSummary.dollars(r.cost) : "\(UsageCenter.compact(r.tokens)) tok"
+                let name = isModel ? ModelPrices.displayName(r.name) : r.name
+                let figureWidth = (figure as NSString).size(withAttributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)]).width
+                text(name, .systemFont(ofSize: 12), WrapStyle.ink, x: x, y: yy, width: col - figureWidth - 10, oneLine: true)
                 text(figure, .monospacedDigitSystemFont(ofSize: 12, weight: .regular), WrapStyle.secondary,
                      x: x, y: yy, width: col, align: .right)
                 yy += 22
             }
         }
-        rows(model.all.models, x: margin, limit: 5)
-        rows(model.all.projects, x: margin + col + 24, limit: 6)
+        rows(model.all.models, x: margin, limit: 5, isModel: true)
+        rows(model.all.projects, x: margin + col + 24, limit: 6, isModel: false)
     }
 
     // MARK: - Helpers
 
     @discardableResult
     private func text(_ s: String, _ font: NSFont, _ colour: NSColor, x: CGFloat? = nil, y: CGFloat,
-                      width: CGFloat, align: NSTextAlignment = .left) -> CGFloat {
+                      width: CGFloat, align: NSTextAlignment = .left, oneLine: Bool = false) -> CGFloat {
         let p = NSMutableParagraphStyle()
         p.alignment = align
-        p.lineBreakMode = .byWordWrapping
+        p.lineBreakMode = oneLine ? .byTruncatingTail : .byWordWrapping
+        if oneLine {
+            let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: p])
+            let h = ceil(font.ascender - font.descender + font.leading)
+            a.draw(with: NSRect(x: x ?? margin, y: y, width: width, height: h),
+                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            return h
+        }
         let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: p])
         let r = a.boundingRect(with: NSSize(width: width, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
         a.draw(with: NSRect(x: x ?? margin, y: y, width: width, height: ceil(r.height) + 2),

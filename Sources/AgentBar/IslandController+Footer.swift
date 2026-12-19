@@ -57,7 +57,20 @@ extension IslandController {
         return b
     }
 
-    @objc func usageClicked() { WrapWindow.shared.showUsage() }
+    @objc func usageClicked() {
+        // A control-click is the right-click: the menu, not the report as well.
+        guard !NSEvent.modifierFlags.contains(.control) else { return }
+        WrapWindow.shared.showUsage()
+    }
+
+    /// The meters' right-click: the details, the way the cup's right-click gives its modes.
+    private func showUsageMenu(from view: NSView) {
+        let menu = UsageMenu.make(readings: UsageCenter.shared.readings,
+                                  buckets: CostLedger.shared.snapshot,
+                                  trouble: ProviderStatus.shared.trouble,
+                                  target: self, openReport: #selector(usageClicked))
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
+    }
 
     @objc func stopClicked(_ sender: Any?) {
         PauseSwitch.shared.stop()
@@ -125,6 +138,7 @@ extension IslandController {
             meters.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             // A click on the meters opens the report: the depth one click away.
             meters.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(usageClicked)))
+            meters.onMenu = { [weak self] view in self?.showUsageMenu(from: view) }
             meterView = meters
         }
         // The meters sit in the slot that says what a glyph does while the pointer
