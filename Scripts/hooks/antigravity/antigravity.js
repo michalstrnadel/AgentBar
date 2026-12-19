@@ -63,7 +63,43 @@ const paired = (k, v) => (typeof v === "string"
 const writeAtomic = (f, o) => { const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o, paired)); fs.renameSync(t, f); };
 
 const TAIL_BYTES = 131072;
-const END_RE = /\b(finished|completed|killed|terminated|cancelled|canceled|exited|failed)\b/i;
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const endedTaskIDs = (entry, active) => {
+  const content = typeof entry.content === "string" ? entry.content : "";
+  if (!content || active.size === 0) return [];
+  const ended = [];
+  if (entry.type === "SYSTEM_MESSAGE" || entry.source === "SYSTEM") {
+    for (const tid of active) {
+      const re = new RegExp(`Task id\\s+"${escapeRegex(tid)}"\\s+(finished|was canceled|was cancelled|was killed|terminated|failed|exited)\\s+with result:`, "i");
+      if (re.test(content)) ended.push(tid);
+    }
+    return ended;
+  }
+  const stripped = content.replace(/^(Created|Completed) At:.*$/gim, "");
+  const taskMatch = /^Task:\s*(\S+)\s*$/im.exec(stripped);
+  const statusMatch = /^Status:\s*([A-Z]+)\b/im.exec(stripped);
+  if (taskMatch && statusMatch) {
+    const tid = taskMatch[1];
+    const st = statusMatch[1].toUpperCase();
+    if (st === "RUNNING") return [];
+    if (active.has(tid) && /^(DONE|KILLED|FAILED|CANCELLED|CANCELED|EXITED|TERMINATED)$/.test(st)) {
+      return [tid];
+    }
+  }
+  for (const tid of active) {
+    const e = escapeRegex(tid);
+    const re = new RegExp(
+      `Killed background task\\s+${e}(?:[.\\s]|$)` +
+      `|Task\\s+"${e}"\\s+(cancelled|canceled|killed)\\b` +
+      `|Wait cancelled \\(task\\s+${e}\\s+has already finished` +
+      `|cannot kill task\\s+"${e}"`,
+      "i"
+    );
+    if (re.test(stripped)) ended.push(tid);
+  }
+  return ended;
+};
 
 const hasActiveBackgroundTask = (transcriptPath, id) => {
   const candidates = [];
@@ -95,11 +131,7 @@ const hasActiveBackgroundTask = (transcriptPath, id) => {
         const m = /with task id:\s*([^\s"',]+)/i.exec(content);
         if (m && m[1]) { active.add(m[1]); continue; }
       }
-      if (active.size > 0 && END_RE.test(content)) {
-        for (const tid of Array.from(active)) {
-          if (content.includes(tid)) active.delete(tid);
-        }
-      }
+      for (const tid of endedTaskIDs(o, active)) active.delete(tid);
     }
     return active.size > 0;
   } catch { return false; }

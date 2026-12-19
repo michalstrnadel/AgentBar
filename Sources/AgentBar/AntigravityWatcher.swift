@@ -210,6 +210,56 @@ final class AntigravityWatcher {
         return token.isEmpty ? nil : String(token)
     }
 
+    private static func endedTaskIDs(in entry: [String: Any], active: Set<String>) -> Set<String> {
+        guard !active.isEmpty, let content = entry["content"] as? String else { return [] }
+        var ended: Set<String> = []
+        let type = entry["type"] as? String
+        let source = entry["source"] as? String
+        if type == "SYSTEM_MESSAGE" || source == "SYSTEM" {
+            for tid in active {
+                let e = NSRegularExpression.escapedPattern(for: tid)
+                let pattern = "Task id\\s+\"\(e)\"\\s+(finished|was canceled|was cancelled|was killed|terminated|failed|exited)\\s+with result:"
+                if content.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+                    ended.insert(tid)
+                }
+            }
+            return ended
+        }
+        let stripped = content
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { line in
+                let t = line.trimmingCharacters(in: .whitespaces).lowercased()
+                return !t.hasPrefix("created at:") && !t.hasPrefix("completed at:")
+            }
+            .joined(separator: "\n")
+        if let taskRange = stripped.range(of: "(?im)^Task:\\s*(\\S+)\\s*$", options: .regularExpression),
+           let statusRange = stripped.range(of: "(?im)^Status:\\s*([A-Z]+)\\b", options: .regularExpression) {
+            let tid = String(stripped[taskRange])
+                .replacingOccurrences(of: "(?im)^Task:\\s*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let status = String(stripped[statusRange])
+                .replacingOccurrences(of: "(?im)^Status:\\s*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased()
+            if status == "RUNNING" { return [] }
+            let terminal: Set<String> = ["DONE", "KILLED", "FAILED", "CANCELLED", "CANCELED", "EXITED", "TERMINATED"]
+            if active.contains(tid), terminal.contains(status) {
+                return [tid]
+            }
+        }
+        for tid in active {
+            let e = NSRegularExpression.escapedPattern(for: tid)
+            let pattern = "Killed background task\\s+\(e)(?:[.\\s]|$)"
+                + "|Task\\s+\"\(e)\"\\s+(cancelled|canceled|killed)\\b"
+                + "|Wait cancelled \\(task\\s+\(e)\\s+has already finished"
+                + "|cannot kill task\\s+\"\(e)\""
+            if stripped.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+                ended.insert(tid)
+            }
+        }
+        return ended
+    }
+
     /// Background tasks started in the transcript tail that have not yet emitted a
     /// completion/cancellation message. Antigravity's transcript is append-only, so
     /// a task's original `status: "RUNNING"` line is never updated in place; completion
@@ -223,16 +273,7 @@ final class AntigravityWatcher {
                 active.insert(id)
                 continue
             }
-            if !active.isEmpty {
-                let lower = content.lowercased()
-                let endsTask = lower.contains("finished") || lower.contains("completed")
-                    || lower.contains("killed") || lower.contains("terminated")
-                    || lower.contains("cancelled") || lower.contains("canceled")
-                    || lower.contains("exited") || lower.contains("failed")
-                if endsTask {
-                    active = active.filter { !content.contains($0) }
-                }
-            }
+            active.subtract(endedTaskIDs(in: entry, active: active))
         }
         return active
     }
