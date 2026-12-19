@@ -42,6 +42,10 @@ enum MenuBuilder {
                         menu.addItem(note)
                         if let lane = laneItem(for: s) { menu.addItem(lane) }
                     }
+                    if let port = portItem(for: s, ports: AgentPortsCache.shared.ports(for: s)) {
+                        port.submenu?.delegate = controller // hold live refresh while it is open
+                        menu.addItem(port)
+                    }
                 }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
                 // Cloud rows get no approval affordances: there is no local hook a

@@ -185,6 +185,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let keepAwake = KeepAwakeSettingsPage()
     private let awakeTriggers = KeepAwakeTriggersPage()
     private let phone = PhonePage()
+    private let toolQuotas = ToolQuotaSettings()
     private var decisionWeek: DecisionWeekView!
     private var notifySettingsButton: NSButton!
     private var notifyTestButton: NSButton!
@@ -197,6 +198,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // looking at.
         ClaudeQuota.shared.onStatus = { [weak self] in self?.syncQuota() }
         ClaudeWebQuota.shared.onStatus = { [weak self] in self?.syncQuota() }
+        toolQuotas.attach()
         watchNotes()
         reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -497,6 +499,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.onChange = { [weak self] in self?.onChange?() }
         awakeTriggers.onChange = { [weak self] in self?.onChange?() }
         phone.onChange = { [weak self] in self?.onChange?() }
+        toolQuotas.onChange = { [weak self] in self?.onChange?() }
         rulesView = RulesView()
         // A rule changed on the Rules page is a rule the week reads, so the week
         // is redrawn with it.
@@ -709,6 +712,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 ]),
                 SettingsChrome.header("Codex and Copilot need none of this — both are read "
                                       + "off this Mac."),
+            ])
+            add(toolQuotas.views)
+            add([
                 SettingsChrome.card([
                     SettingsChrome.row("Show when a provider is having an outage",
                                        "Asks the public status pages of Anthropic, OpenAI, GitHub "
@@ -983,6 +989,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.reload()
         awakeTriggers.reload()
         phone.reload()
+        toolQuotas.reload()
         notifyApprovalsBox.state = Notifier.Prefs.approvals ? .on : .off
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
         notifyQuietBox.state = Notifier.Prefs.quiet ? .on : .off
@@ -1622,6 +1629,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         cancelCaptures()
         ClaudeQuota.shared.onStatus = nil
         ClaudeWebQuota.shared.onStatus = nil
+        toolQuotas.detach()
         stopWatchingNotes()
     }
 

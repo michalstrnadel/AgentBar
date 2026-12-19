@@ -119,6 +119,8 @@ final class IslandRowView: NSView {
         // what this turn changed. A click goes to the Rewind page; nothing more here.
         var topViews: [NSView] = [title, spacer]
         if let line = RewindLine(session: session) { topViews.append(line) }
+        // A dev server it started: `localhost:5173`, a click from the browser.
+        if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session)) { topViews.append(port) }
         topViews.append(chips)
         let top = NSStackView(views: topViews)
         top.orientation = .horizontal
@@ -262,6 +264,10 @@ final class IslandRowView: NSView {
         title.maximumNumberOfLines = 1
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.translatesAutoresizingMaskIntoConstraints = false
+        // The dev server, ahead of the chips: quiet text, at most one port shown.
+        if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session), size: 9) {
+            chips.insertArrangedSubview(port, at: 0)
+        }
         chips.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(markView)

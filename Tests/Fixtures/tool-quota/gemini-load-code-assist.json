@@ -1,0 +1,6 @@
+{
+  "currentTier": {"id": "free-tier", "name": "Gemini Code Assist for individuals", "hasOnboardedPreviously": true},
+  "allowedTiers": [{"id": "free-tier", "isDefault": true}],
+  "cloudaicompanionProject": "example-project-12345",
+  "gcpManaged": false
+}

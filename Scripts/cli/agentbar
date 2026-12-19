@@ -1583,28 +1583,34 @@ function printAppUsage(app) {
   // The same wording the Codex path uses, so one command never speaks two ways.
   const when = (ms) => resetText(ms / 1000);
   const clock = when;
+  // Columns as wide as the longest name in them: "Antigravity" and a window
+  // called "Flash Lite" would otherwise push their own row out of line.
+  const pw = Math.max(9, ...app.providers.map((p) => String(p.provider).length + 1));
+  const ww = Math.max(8, ...app.providers.flatMap((p) => p.windows.map((w) => String(w.name).length + 1)));
+  const indent = " ".repeat(pw + ww);
   for (const p of app.providers) {
-    if (p.stale && p.asOf) console.log(`${bold(p.provider.padEnd(9))}${dim("as of " + clock(p.asOf))}`);
-    if (!p.windows.length) console.log(`${bold(p.provider.padEnd(9))}${p.text}`);
+    if (p.stale && p.asOf) console.log(`${bold(p.provider.padEnd(pw))}${dim("as of " + clock(p.asOf))}`);
+    if (!p.windows.length) console.log(`${bold(p.provider.padEnd(pw))}${p.text}`);
     p.windows.forEach((w, i) => {
       const name = i === 0 && !p.stale ? p.provider : "";
       const left = `${Math.round(Math.max(0, 100 - w.usedPercent))}% left`;
       const text = w.expired ? "window reset" : `${left}${w.resetsAt ? ` · resets ${when(w.resetsAt)}` : ""}`;
       const bar = w.expired ? " ".repeat(10) : paceMeter(w.usedPercent, p.stale ? null : w.pace && w.pace.expected);
-      console.log(`${bold(name.padEnd(9))}${dim(w.name.padEnd(8))}${bar}  ${p.stale ? dim(text) : text}`);
+      console.log(`${bold(name.padEnd(pw))}${dim(w.name.padEnd(ww))}${bar}  ${p.stale ? dim(text) : text}`);
       if (w.expired || p.stale) return;
       const pace = w.forecast && w.forecast.runsOutAt
         ? `At this pace: limit ~${when(w.forecast.runsOutAt)} (+${Math.round(w.forecast.perHour)} %/h)`
         : w.pace && w.pace.sentence
           ? `${Math.round(w.pace.delta)}% ahead of pace${w.pace.runsOutAt ? ` · runs out ~${when(w.pace.runsOutAt)}` : ""}`
           : null;
-      if (pace) console.log(" ".repeat(17) + yellow(pace));
+      if (pace) console.log(indent + yellow(pace));
       if (i === 0 && w.spentBy && w.spentBy.length) {
         const top = w.spentBy.slice(0, 3).map((s) => `${s.label} ${Math.round(s.percent)}%`).join(" · ");
-        console.log(" ".repeat(17) + dim(`this ${w.name}: ${top}`));
+        console.log(indent + dim(`this ${w.name}: ${top}`));
       }
     });
-    if (p.note) console.log(" ".repeat(17) + dim(p.note));
+    // A row with no meter already said its note as its text.
+    if (p.note && (p.windows.length || p.note !== p.text)) console.log(indent + dim(p.note));
   }
 }
 
@@ -1710,6 +1716,7 @@ function printUsage(json) {
   const notes = [];
   if (copilot && copilot.needsSqlite) notes.push("Copilot's ledger needs the sqlite3 binary; it isn't on PATH.");
   notes.push("Claude keeps its windows on its own servers; the macOS app can ask for them (Settings ▸ Usage).");
+  notes.push("So do Gemini CLI, Cursor and Antigravity; the app asks for each only when its switch is on.");
   console.log("\n" + notes.map((n) => dim(n)).join("\n"));
 }
 
@@ -5006,6 +5013,165 @@ function awayCmd(args, json) {
   console.log(dim(`  ${BRAND.cli} session <id> for one at length; ids with --json`));
 }
 
+// MARK: - Ports and jumping
+
+// The dev servers each session started: listening TCP ports whose process has the
+// session's agent among its ancestors, or — for a server detached from it — runs in
+// the session's project (the deepest project wins). Mirrors AgentPorts.swift: the
+// same range (1024–49151; below needs root, above is where port 0 lands), and the
+// agent's own sockets are not dev servers.
+const PORT_RANGE = [1024, 49152];
+
+function runQuiet(cmd, args, timeout = 5000) {
+  const { spawnSync } = require("child_process");
+  const r = spawnSync(cmd, args, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "ignore"] });
+  // Missing is null; a timeout keeps what it printed so far.
+  if (r.error && r.error.code === "ENOENT") return null;
+  return r.stdout || "";
+}
+
+// [{pid, port}] from `lsof -F`: a `p` line opens a process, each `n` line is one of
+// its sockets ("*:5173", "127.0.0.1:5173", "[::1]:5173"). Exported for the tests.
+function parseLsofListeners(text) {
+  const out = [];
+  const seen = new Set();
+  let pid = 0;
+  for (const line of String(text).split("\n")) {
+    if (line[0] === "p") pid = parseInt(line.slice(1), 10) || 0;
+    else if (line[0] === "n" && pid > 0) {
+      const port = parseInt(line.slice(line.lastIndexOf(":") + 1), 10);
+      const key = pid + ":" + port;
+      if (Number.isInteger(port) && port > 0 && !seen.has(key)) { seen.add(key); out.push({ pid, port }); }
+    }
+  }
+  return out;
+}
+
+function listeningSockets() {
+  const text = runQuiet("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]);
+  if (text === null) return null;   // no lsof here
+  return parseLsofListeners(text);
+}
+
+function parentTable() {
+  const table = {};
+  for (const line of (runQuiet("ps", ["-A", "-o", "pid=,ppid="]) || "").split("\n")) {
+    const [pid, ppid] = line.trim().split(/\s+/).map((n) => parseInt(n, 10));
+    if (pid > 0 && ppid >= 0) table[pid] = ppid;
+  }
+  return table;
+}
+
+function processCwds(pids) {
+  const out = {};
+  const rest = [];
+  for (const pid of pids) {
+    try { out[pid] = fs.readlinkSync(`/proc/${pid}/cwd`); } catch { rest.push(pid); }
+  }
+  if (rest.length) {
+    let pid = 0;
+    for (const line of (runQuiet("lsof", ["-a", "-d", "cwd", "-p", rest.join(","), "-Fn"]) || "").split("\n")) {
+      if (line[0] === "p") pid = parseInt(line.slice(1), 10) || 0;
+      else if (line[0] === "n" && pid > 0) out[pid] = line.slice(1);
+    }
+  }
+  return out;
+}
+
+// sessionId -> ascending ports. `owners` are state.d rows; `parent` a pid table.
+function matchPorts(listeners, owners, parent, home = os.homedir()) {
+  const byPid = {};
+  for (const o of owners) if (o.pid > 0 && (!byPid[o.pid] || (o.ts || 0) > (byPid[o.pid].ts || 0))) byPid[o.pid] = o;
+  const out = {};
+  for (const l of listeners) {
+    if (l.port < PORT_RANGE[0] || l.port >= PORT_RANGE[1] || l.pid === process.pid || byPid[l.pid]) continue;
+    let owner = null;
+    const seen = new Set([l.pid]);
+    for (let p = parent[l.pid], depth = 0; p > 1 && !seen.has(p) && depth < 64; p = parent[p], depth++) {
+      seen.add(p);
+      if (byPid[p]) { owner = byPid[p]; break; }
+    }
+    if (!owner && l.cwd) {
+      for (const o of owners) {
+        const root = String(o.cwd || "").replace(/\/$/, "");
+        if (!root || root === home || !(l.cwd === root || l.cwd.startsWith(root + "/"))) continue;
+        const better = !owner || root.length > owner.cwd.replace(/\/$/, "").length
+          || (root.length === owner.cwd.replace(/\/$/, "").length && (o.ts || 0) > (owner.ts || 0));
+        if (better) owner = o;
+      }
+    }
+    if (owner) (out[owner.id] = out[owner.id] || new Set()).add(l.port);
+  }
+  for (const id of Object.keys(out)) out[id] = [...out[id]].sort((a, b) => a - b);
+  return out;
+}
+
+function sessionPorts(ss) {
+  const owners = ss.filter((s) => s.entrypoint !== "cloud" && (s.pid > 0 || s.cwd));
+  if (!owners.length) return {};
+  const listeners = listeningSockets();
+  if (listeners === null) return null;
+  const cwds = processCwds([...new Set(listeners.map((l) => l.pid))]);
+  for (const l of listeners) l.cwd = cwds[l.pid] || null;
+  return matchPorts(listeners, owners, parentTable());
+}
+
+// `agentbar ports [--json]`
+function portsCmd(json) {
+  const ss = sessions();
+  const ports = sessionPorts(ss);
+  if (ports === null) { console.error(`${BRAND.cli} ports: needs lsof, which is not on this PATH`); process.exit(2); }
+  const rows = ss.map((s) => ({ id: s.id, agent: s.agent || "", project: s.project || "", cwd: s.cwd || "",
+                               state: s.state || "", ports: ports[s.id] || [] }));
+  if (json) return console.log(JSON.stringify(rows, null, 2));
+  if (!rows.length) return console.log(dim("No active sessions"));
+  for (const r of rows) {
+    const name = r.project || "session";
+    const where = r.ports.length ? r.ports.map((p) => `http://localhost:${p}`).join("  ") : dim("no dev server");
+    console.log(`${bold(name)}  ${dim((AGENT_NAMES[r.agent] || r.agent || "?"))}  ${where}`);
+  }
+}
+
+// The launcher's ranking (SessionSwitch.swift), for `agentbar focus <words>`: every
+// word must match; project start > project > branch or agent > prompt.
+function switchScore(s, words) {
+  const fold = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const project = fold(s.project), branch = fold(gitBranch(s.cwd)), agent = fold(AGENT_NAMES[s.agent] || s.agent),
+    prompt = fold(s.prompt);
+  let total = 0;
+  for (const w of words.map(fold)) {
+    if (project.startsWith(w)) total += 40;
+    else if (project.includes(w)) total += 30;
+    else if (branch.includes(w) || agent.startsWith(w)) total += 20;
+    else if (agent.includes(w)) total += 15;
+    else if (prompt.includes(w)) total += 10;
+    else return null;
+  }
+  return total;
+}
+
+// `agentbar focus [id | words…] [--dry-run]` — bring a session's terminal forward
+// through the running app (agentbar://focus). Never answers: a link hands no
+// waiting prompt anywhere, so a request stays on the island.
+function focusCmd(args) {
+  const dry = args.includes("--dry-run");
+  const words = args.filter((a) => a !== "--dry-run" && a !== "--json");
+  const ss = sessions().filter((s) => s.entrypoint !== "cloud");
+  let target = null;
+  if (words.length === 1) target = ss.find((s) => s.id === words[0]) || null;
+  if (!target && words.length) {
+    const ranked = ss.map((s) => [s, switchScore(s, words)]).filter(([, n]) => n !== null)
+      .sort((a, b) => b[1] - a[1] || (PRIORITY[b[0].state] || 0) - (PRIORITY[a[0].state] || 0) || (b[0].ts || 0) - (a[0].ts || 0));
+    target = ranked.length ? ranked[0][0] : null;
+    if (!target) { console.error(`${BRAND.cli} focus: no session matches "${words.join(" ")}"`); process.exit(1); }
+  }
+  const link = target ? `agentbar://focus?session=${encodeURIComponent(target.id)}` : "agentbar://focus";
+  if (dry) return console.log(link);
+  if (process.platform !== "darwin") { console.error(`${BRAND.cli} focus: needs the macOS app`); process.exit(2); }
+  const r = require("child_process").spawnSync("/usr/bin/open", [link], { stdio: "ignore", timeout: 5000 });
+  if (r.status !== 0) { console.error(`${BRAND.cli} focus: the app did not take the link`); process.exit(1); }
+}
+
 // MARK: - Main
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -5017,7 +5183,8 @@ if (require.main !== module) {
   module.exports = { verifyLedger, ledgerSummary, chainedLines, readRules, decisionShape, decisionShapeOfCall, decisionVerb, parseWireDisabled, loadWireDisabled,
                      loadWireEnabled, effectiveDisabled, modWired, modUnwired,
                      displayName, sessions, plausibleTime, HOOK_WIRING, wiringVerdict, wiringCommand,
-                     laneFolder, laneSlug, lanePlace, laneFiles };
+                     laneFolder, laneSlug, lanePlace, laneFiles,
+                     parseLsofListeners, matchPorts };
 } else switch (cmd) {
   case "status": case undefined: printStatus(json); break;
   case "requests": printRequests(json); break;
@@ -5048,11 +5215,16 @@ if (require.main !== module) {
   case "resume": resumeCmd(json); break;
   case "mcp": mcpServe(); break;
   case "lane": laneCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "ports": portsCmd(json); break;
+  case "focus": focusCmd(argv); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
   agentbar [status] [--json]      live sessions
   agentbar requests [--json]      pending approvals with detail
+  agentbar ports [--json]         the dev servers each session started (localhost:PORT)
+  agentbar focus [id | words…]    bring a session's terminal forward (macOS app; words match project,
+                                  agent, branch or prompt). Answers nothing; --dry-run prints the link
   agentbar approve [n] [--always] answer newest (or n-th) permission
   agentbar deny [n] [--note TEXT]  refuse; the note tells the agent what to do instead
   agentbar answer [n] <label|num>... answer a pending question by option

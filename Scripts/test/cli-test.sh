@@ -1169,6 +1169,20 @@ check "usage: --json is the app's snapshot"          'AGENTBAR_HOME="$UROOT" "$C
 node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f));o.ts-=11*60*1000;require("fs").writeFileSync(f,JSON.stringify(o))' "$UROOT/usage.json"
 check "usage: an old snapshot is not used"           '! AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage | grep -q "this 5h"'
 
+# The tools the app asks over the network on a switch (ToolQuota): their rows come
+# through the same snapshot, a row without a meter says why, and a long name
+# widens its column instead of running into the meter.
+TROOT="$TESTROOT/usage-tools"; mkdir -p "$TROOT"
+cat > "$TROOT/usage.json" <<EOF
+{"v":1,"ts":$NOWMS,"providers":[{"provider":"Claude","text":"","stale":false,"asOf":$NOWMS,"windows":[{"name":"5h","usedPercent":20,"resetsAt":$((NOWMS+7200000)),"expired":false}]},{"provider":"Gemini","text":"","stale":false,"asOf":$NOWMS,"windows":[{"name":"Pro","usedPercent":40,"resetsAt":$((NOWMS+7200000)),"expired":false},{"name":"Flash Lite","usedPercent":5,"resetsAt":null,"expired":false}]},{"provider":"Cursor","text":"","stale":false,"asOf":$NOWMS,"note":"On-demand \$4 of \$20 this month","windows":[{"name":"month","usedPercent":62,"resetsAt":$((NOWMS+86400000*9)),"expired":false}]},{"provider":"Antigravity","text":"sign in to Antigravity again","note":"sign in to Antigravity again","stale":false,"asOf":null,"windows":[]}]}
+EOF
+TOUT="$(AGENTBAR_HOME="$TROOT" NO_COLOR=1 "$CLI" usage)"
+check "usage: Gemini's tiers show"                     'echo "$TOUT" | grep -q "^Gemini      Pro  .*60% left"'
+check "usage: a long window name keeps its column"     'echo "$TOUT" | grep -q "^            Flash Lite █.*95% left"'
+check "usage: Cursor's month and its on-demand note"   'echo "$TOUT" | grep -q "^Cursor      month .*38% left" && echo "$TOUT" | grep -qF "On-demand \$4 of \$20 this month"'
+check "usage: a tool with no number says why, once"    '[ "$(echo "$TOUT" | grep -c "sign in to Antigravity again")" -eq 1 ]'
+check "usage: Claude lines up with the wider column"   'echo "$TOUT" | grep -q "^Claude      5h  *█"'
+
 # --- session and report: one session at length, and while you were away -------------
 fresh_home
 REPO="$TESTROOT/away-repo.$$"; mkdir -p "$REPO"; (cd "$REPO" && git init -q && printf 'a\n' > a.txt)
@@ -1203,6 +1217,53 @@ check "report: the text says who waits"                'NO_COLOR=1 "$CLI" away -
 check "report: a span it cannot read is refused"       '[ "$RC" -eq 2 ]'
 check "away writes no session row"           '[ "$(ls "$HOME/.agentbar/state.d" | wc -l | tr -d " ")" -eq 1 ]'
 check "away --since night is a span"                 '"$CLI" away --since night --json | jsget "o.until > o.since"'
+
+# --- ports: the dev servers a session started, matched by ancestry or directory.
+# A real listener, started from this shell: this shell is its parent, so a row with
+# pid $$ is the agent above it.
+LSOF_PARSED="$(node -e 'const m=require(process.argv[1]);console.log(JSON.stringify(m.parseLsofListeners("p10\nf5\nn*:5173\nf6\nn[::1]:5173\np11\nn127.0.0.1:3000\n")))' "$PWD/$CLI")"
+check "ports: lsof records parse, one per process and port" '[ "$LSOF_PARSED" = "[{\"pid\":10,\"port\":5173},{\"pid\":11,\"port\":3000}]" ]'
+PORT_MATCH="$(node -e 'const m=require(process.argv[1]);console.log(JSON.stringify(m.matchPorts([{pid:30,port:5173,cwd:null},{pid:31,port:8080,cwd:"/w/shop/web"},{pid:10,port:4096,cwd:null},{pid:30,port:60000,cwd:null}],[{id:"a",pid:10,cwd:"/w/api",ts:1},{id:"b",pid:20,cwd:"/w/shop",ts:1}],{30:25,25:10,10:1,31:1},"/home/x")))' "$PWD/$CLI")"
+check "ports: ancestry, then directory; the agent's own and ephemeral ports skipped" '[ "$PORT_MATCH" = "{\"a\":[5173],\"b\":[8080]}" ]'
+if command -v lsof >/dev/null 2>&1; then
+  fresh_home
+  PDIR="$TESTROOT/devsrv"; mkdir -p "$PDIR"; PDIR="$(cd "$PDIR" && pwd -P)"
+  ( cd "$PDIR" && exec node -e '
+    const net=require("net");
+    const tryPort=(n)=>{const s=net.createServer();s.once("error",()=>tryPort(n+1));
+      s.listen(n,"127.0.0.1",()=>{require("fs").writeFileSync(process.argv[1],String(n));});};
+    tryPort(20000+Math.floor(Math.random()*20000));
+    setTimeout(()=>process.exit(0),30000);' "$TESTROOT/port" ) &
+  SRV=$!
+  for _ in $(seq 1 50); do [ -s "$TESTROOT/port" ] && break; sleep 0.1; done
+  PORT="$(cat "$TESTROOT/port" 2>/dev/null)"
+  seed_session anc tool $$ "/nowhere"
+  check "ports: a server under the agent is its"       '"$CLI" ports --json | node -e "const r=JSON.parse(require(\"fs\").readFileSync(0));process.exit(r.find(x=>x.id===\"anc\").ports.includes($PORT)?0:1)"'
+  check "ports: text says where to open it"            'NO_COLOR=1 "$CLI" ports | grep -q "http://localhost:$PORT"'
+  fresh_home
+  sleep 30 & SLEEPER=$!
+  seed_session bydir tool $SLEEPER "$PDIR"
+  check "ports: a detached server is matched by its directory" '"$CLI" ports --json | grep -q "$PORT"'
+  fresh_home
+  seed_session itself tool $SRV "/nowhere"
+  check "ports: the agent's own socket is not a dev server" '! "$CLI" ports --json | grep -q "$PORT"'
+  kill $SRV $SLEEPER 2>/dev/null; wait $SRV $SLEEPER 2>/dev/null
+else
+  echo "skip ports: no lsof"
+fi
+fresh_home
+check "ports: no sessions says so"                    'NO_COLOR=1 "$CLI" ports | grep -q "No active sessions"'
+
+# --- focus: the jump, through the app's link; --dry-run says which link.
+fresh_home
+seed_session f1 tool $$
+printf '{"agent":"codex","state":"tool","project":"webshop","cwd":"","pid":%s,"started":true,"prompt":"fix the auth bug","ts":%s}' $$ "$(date +%s)" > "$HOME/.agentbar/state.d/f2.json"
+check "focus: words find the session"                 '[ "$("$CLI" focus web --dry-run)" = "agentbar://focus?session=f2" ]'
+check "focus: the prompt is searched too"             '[ "$("$CLI" focus auth --dry-run)" = "agentbar://focus?session=f2" ]'
+check "focus: an exact id wins"                       '[ "$("$CLI" focus f1 --dry-run)" = "agentbar://focus?session=f1" ]'
+check "focus: nothing named is the one that needs you" '[ "$("$CLI" focus --dry-run)" = "agentbar://focus" ]'
+check "focus: no match fails"                         '! "$CLI" focus zebra --dry-run 2>/dev/null'
+check "help lists ports and focus"                    '"$CLI" help | grep -q "agentbar ports" && "$CLI" help | grep -q "agentbar focus"'
 
 echo "---"
 echo "$pass passed, $fail failed"

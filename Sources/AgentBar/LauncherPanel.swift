@@ -1,6 +1,7 @@
 import Cocoa
 
-/// The launcher: a repo, an agent, a line of what you want, and return.
+/// The launcher: a repo, an agent, a line of what you want, and return — or, from
+/// the same line, a jump to any session already running (`SessionSwitch`).
 ///
 /// A third surface, and the only one the user summons rather than the app showing.
 /// It takes no space until a keystroke asks for it, it closes the moment it loses
@@ -21,9 +22,19 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// Fed by the app delegate, so the panel reads one poll like every other
     /// surface instead of going to disk itself.
     static var sessions: () -> [Session] = { [] }
+    /// The pending requests, so a jump hands a waiting prompt back to its terminal
+    /// the way a row click does (`AgentActions.focus`).
+    static var requests: () -> [ApprovalRequest] = { [] }
 
     private var panel: NSPanel?
-    private var field: NSTextField!
+    // Read by `LauncherPanel+Sessions`.
+    var field: NSTextField!
+    /// The running sessions that match what is typed, under the field.
+    var sessionList: NSStackView!
+    var listed: [Session] = []
+    /// The listed session the arrow keys picked; nil while the field is the
+    /// target, which is the only way Return starts a task.
+    var selectedSession: Int?
     private var projectRow: NSStackView!
     private var agentRow: NSStackView!
     private var hint: NSTextField!
@@ -34,7 +45,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// True while what is in the panel came from an `agentbar://new-task` link
     /// rather than from the person. The hint says so for as long as the panel is
     /// open: choosing another project does not make the prompt theirs.
-    private var fromLink = false
+    private(set) var fromLink = false
     /// False while a link-filled panel has not been confirmed. The field is focused
     /// either way; what changes is what the first Return does. A page that opened
     /// the link can also tell you to "press Enter to continue", so for a link the
@@ -44,7 +55,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// The agent a handoff came from (`Handoff`): the prompt was written by
     /// AgentBar from that session, so the hint says so — but it came from a click
     /// the person made, so one Return starts it, as for anything they chose.
-    private var handedFrom: String?
+    private(set) var handedFrom: String?
     /// The branch of a lane the launcher was opened in (`Lanes`): the hint names it,
     /// so the person sees where the new session will run before pressing Return.
     private var lane: String?
@@ -72,7 +83,8 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         projects = Launcher.recentProjects(sessions: Self.sessions(),
                                            history: HistoryStore.cached())
         agents = Launcher.launchableAgents()
-        guard !agents.isEmpty else {
+        // No agent to start is no launcher — unless there are sessions to jump to.
+        guard !agents.isEmpty || (prefill == nil && !Self.sessions().isEmpty) else {
             // Nothing on this machine could be started. Saying so beats a panel
             // whose buttons all do nothing — and beats a beep, which says only no.
             Self.note("No agent to start",
@@ -110,6 +122,8 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         if panel == nil { build() }
         rebuildRows()
         if !keepTyped { field.stringValue = prefill?.prompt ?? "" }
+        selectedSession = nil
+        refreshSessions()
         syncHint()
         centreOnActiveScreen()
         NSApp.activate(ignoringOtherApps: true)
@@ -165,7 +179,15 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .tertiaryLabelColor
 
-        let stack = NSStackView(views: [field, projectRow, agentRow, hint])
+        sessionList = NSStackView()
+        sessionList.orientation = .vertical
+        sessionList.alignment = .leading
+        sessionList.spacing = 1
+        sessionList.isHidden = true
+
+        let stack = NSStackView(views: [field, sessionList, projectRow, agentRow, hint])
+        // The jump list belongs to the field; the pills below it start something new.
+        stack.setCustomSpacing(14, after: sessionList)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -179,6 +201,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
+            sessionList.widthAnchor.constraint(equalTo: field.widthAnchor),
         ])
         p.contentView = content
         panel = p
@@ -209,6 +232,10 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
             agentRow.addArrangedSubview(pill(agent.name, tag: i, action: #selector(chooseAgent(_:))))
         }
         syncSelection()
+        fitToContent()
+    }
+
+    func fitToContent() {
         panel?.setContentSize(NSSize(width: 460,
                                      height: panel?.contentView?.fittingSize.height ?? 150))
     }
@@ -240,13 +267,16 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// Says what return will do, including when it will not do all of it. An agent
     /// that cannot be handed a prompt says so here rather than swallowing what you
     /// typed.
-    private func syncHint() {
+    func syncHint() {
+        if let i = selectedSession, listed.indices.contains(i) {
+            hint.stringValue = Self.jumpHint(listed[i]) + " · ↑ back to the task · esc closes"
+            return
+        }
         guard let agent = agents.indices.contains(chosenAgent) ? agents[chosenAgent] : nil,
               let project = projects.indices.contains(chosenProject) ? projects[chosenProject] : nil
         else {
-            hint.stringValue = projects.isEmpty
-                ? "Nothing to start in yet · esc closes"
-                : "⏎ start · esc closes"
+            hint.stringValue = (projects.isEmpty ? "Nothing to start in yet" : "⏎ start")
+                + (listed.isEmpty ? "" : " · ↓ jump to a session") + " · esc closes"
             return
         }
         var text = "⏎ opens \(agent.name) in \(project.project)"
@@ -264,7 +294,11 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
             text = "Carrying on from \(from) — read it first · " + text
         }
         // The keys, once there is more than one thing to choose between.
-        let keys = [projects.count > 1 ? "↑↓ project" : nil, agents.count > 1 ? "⇥ agent" : nil]
+        // With sessions listed under the field, ↓ walks into them and the projects
+        // move to ⌥↑↓; with none listed the arrows are the projects' as they were.
+        let keys = [listed.isEmpty ? nil : "↓ jump to a session",
+                    projects.count > 1 ? (listed.isEmpty ? "↑↓ project" : "⌥↑↓ project") : nil,
+                    agents.count > 1 ? "⇥ agent" : nil]
             .compactMap { $0 }
         hint.stringValue = text + (keys.isEmpty ? "" : " · " + keys.joined(separator: " · ")) + " · esc closes"
     }
@@ -290,6 +324,10 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
             // already on its way when the panel appeared, and does nothing.
             if Date().timeIntervalSince(shownAt) > 1 { armed = true }
             syncHint()
+            return
+        }
+        if let i = selectedSession, listed.indices.contains(i) {
+            jump(to: listed[i])
             return
         }
         start()
@@ -356,7 +394,18 @@ extension LauncherPanel: NSTextFieldDelegate {
     /// field keeps the focus, so typing carries on where it was.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         func step(_ i: Int, _ by: Int, _ count: Int) -> Int { count == 0 ? i : (i + by + count) % count }
+        // ⌥↑ and ⌥↓ arrive as paragraph moves, whatever their selector: read the key.
+        if let e = NSApp.currentEvent, e.type == .keyDown, e.modifierFlags.contains(.option),
+           e.keyCode == 126 || e.keyCode == 125 {
+            chosenProject = step(chosenProject, e.keyCode == 126 ? -1 : 1, projects.count)
+            syncSelection()
+            return true
+        }
         switch selector {
+        case #selector(NSResponder.moveUp(_:)) where !listed.isEmpty,
+             #selector(NSResponder.moveDown(_:)) where !listed.isEmpty:
+            moveSessionSelection(by: selector == #selector(NSResponder.moveUp(_:)) ? -1 : 1)
+            return true
         case #selector(NSResponder.moveUp(_:)):       chosenProject = step(chosenProject, -1, projects.count)
         case #selector(NSResponder.moveDown(_:)):     chosenProject = step(chosenProject, 1, projects.count)
         case #selector(NSResponder.insertTab(_:)):     chosenAgent = step(chosenAgent, 1, agents.count)
@@ -370,6 +419,11 @@ extension LauncherPanel: NSTextFieldDelegate {
     /// Typing into a link-filled prompt makes it yours: it no longer needs the
     /// extra confirmation a prompt you did not write does.
     func controlTextDidChange(_ obj: Notification) {
+        // What is typed filters the sessions, and drops a pick made before it: a
+        // Return after typing is the task's, never a jump chosen earlier.
+        selectedSession = nil
+        refreshSessions()
+        syncHint()
         guard fromLink, !armed else { return }
         armed = true
         syncHint()

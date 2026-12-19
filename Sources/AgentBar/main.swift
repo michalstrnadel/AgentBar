@@ -64,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The real sessions, before any demo is merged: a made-up request must
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)
+            // Which dev servers the sessions started; scans only while there are any.
+            AgentPortsCache.shared.observe(sessions)
             self.controller.apply(DemoApproval.shared.merged(sessions))
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
             self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(sessions), requests: requests) }
@@ -82,6 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The launcher reads the same poll every other surface does, rather than
         // going to disk for a session list of its own.
         LauncherPanel.sessions = { [weak self] in self?.sessions ?? [] }
+        LauncherPanel.requests = { [weak self] in self?.requestStore.requests ?? [] }
+        AgentPortsCache.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        AgentPortsCache.shared.start()
         TodayStripView.onChange = { [weak self] in
             self?.islands.forEach { $0.settingsChanged() }
         }

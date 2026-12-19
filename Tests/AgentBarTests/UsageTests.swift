@@ -345,7 +345,10 @@ import Testing
         #expect(UsageCenter.provider(forAgent: "cowork") == "Claude")
         #expect(UsageCenter.provider(forAgent: "codex") == "Codex")
         #expect(UsageCenter.provider(forAgent: "copilot") == "Copilot")
-        #expect(UsageCenter.provider(forAgent: "gemini") == nil)
+        #expect(UsageCenter.provider(forAgent: "gemini") == "Gemini")
+        #expect(UsageCenter.provider(forAgent: "cursor") == "Cursor")
+        #expect(UsageCenter.provider(forAgent: "antigravity") == "Antigravity")
+        #expect(UsageCenter.provider(forAgent: "qwen") == nil)
     }
 
     @Test func aLookalikeIdSpendsFromNobody() {

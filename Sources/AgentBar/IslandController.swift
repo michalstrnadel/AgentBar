@@ -210,6 +210,12 @@ final class IslandController: NSObject {
             guard let self, self.mode == .expanded, self.flash == nil else { return }
             self.layout(animated: false)
         }
+        // A dev server came or went: the row's `localhost:5173` follows it.
+        NotificationCenter.default.addObserver(forName: AgentPortsCache.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self, self.mode == .expanded, self.flash == nil else { return }
+            self.layout(animated: false)
+        }
         NotificationCenter.default.addObserver(forName: Handoff.didContinue, object: nil, queue: .main) {
             [weak self] note in
             guard let source = note.userInfo?[Handoff.sessionKey] as? String,
