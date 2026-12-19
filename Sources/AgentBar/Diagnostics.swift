@@ -115,6 +115,10 @@ enum Diagnostics {
         /// What says a file is ours where there are no events to check it by: the
         /// OpenCode plugin, and the Claude Code mod's own entry.
         let marker: String
+        /// What protects it beyond being seen — Settings ▸ Protection and `agentbar
+        /// doctor --protection` (`Protection`). What each bridge does is fixed by its
+        /// script; whether it is on is read from disk there.
+        var guards = Guards()
 
         /// Whether this Mac has the agent at all — the question every row for it
         /// starts from, here and on the Agents card in Settings.
@@ -123,25 +127,57 @@ enum Diagnostics {
         }
     }
 
+    /// What an agent's bridge can do about a stop, a rewind and a tripwire — what the
+    /// scripts in `Scripts/hooks/` do, written down once (`docs/protocol.md`, "paused"
+    /// and "Tripwires"). The Linux CLI's `INTEGRATIONS` carries the same fields.
+    struct Guards: Equatable {
+        /// The event at which a tool call is refused while AgentBar is stopped; nil
+        /// when the bridge cannot refuse one.
+        var stopAt: String?
+        /// Rewind points at a turn's start and before a risky shell command.
+        var snapshots = false
+        /// Repo policy and the loop wire, checked before each tool call.
+        var tripwires = false
+        /// What a decoy seen in a tool's output does.
+        var canary: Canary = .none
+
+        enum Canary: String, Equatable {
+            /// Not looked for.
+            case none
+            /// Everyone stops; the output already reached the agent.
+            case stops
+            /// Everyone stops, and the agent is told the output is withheld.
+            case blocks
+            /// Everyone stops, and the value is replaced before the model reads it.
+            case masks
+        }
+    }
+
+    private static let claudeGuards = Guards(stopAt: "PreToolUse", snapshots: true, tripwires: true, canary: .blocks)
+    private static let sharedGuards = Guards(stopAt: "PreToolUse", snapshots: true, tripwires: true, canary: .stops)
+
     static let integrations: [Integration] = [
         .init(id: "claude", name: "Claude Code", presence: [".claude"],
-              configs: [".claude/settings.json"], marker: "/.agentbar/hooks/claude/"),
+              configs: [".claude/settings.json"], marker: "/.agentbar/hooks/claude/", guards: claudeGuards),
         .init(id: "codex", name: "Codex CLI", presence: [".codex"],
-              configs: [".codex/config.toml"], marker: "/.agentbar/hooks/codex/"),
+              configs: [".codex/config.toml"], marker: "/.agentbar/hooks/codex/", guards: sharedGuards),
         .init(id: "copilot", name: "Copilot CLI", presence: [".copilot"],
-              configs: [".copilot/hooks/agentbar.json"], marker: "/.agentbar/hooks/claude/"),
+              configs: [".copilot/hooks/agentbar.json"], marker: "/.agentbar/hooks/claude/", guards: sharedGuards),
         .init(id: "cursor", name: "Cursor CLI", presence: [".cursor"],
-              configs: [".cursor/hooks.json"], marker: "/.agentbar/hooks/cursor/"),
+              configs: [".cursor/hooks.json"], marker: "/.agentbar/hooks/cursor/",
+              guards: Guards(stopAt: "preToolUse", snapshots: true, tripwires: true, canary: .stops)),
         .init(id: "gemini", name: "Gemini CLI", presence: [".gemini"],
-              configs: [".gemini/settings.json"], marker: "/.agentbar/hooks/gemini/"),
+              configs: [".gemini/settings.json"], marker: "/.agentbar/hooks/gemini/",
+              guards: Guards(stopAt: "BeforeTool", snapshots: true, tripwires: true, canary: .blocks)),
         .init(id: "qwen", name: "Qwen Code", presence: [".qwen"],
-              configs: [".qwen/settings.json"], marker: "/.agentbar/hooks/claude/"),
+              configs: [".qwen/settings.json"], marker: "/.agentbar/hooks/claude/", guards: sharedGuards),
         .init(id: "antigravity", name: "Antigravity",
               presence: [".gemini/antigravity", ".gemini/antigravity-cli"],
               configs: [".gemini/antigravity/hooks.json", ".gemini/antigravity-cli/hooks.json"],
-              marker: "agentbar"),
+              marker: "agentbar", guards: Guards(stopAt: "PreToolUse")),
         .init(id: "opencode", name: "OpenCode", presence: [".config/opencode"],
-              configs: [".config/opencode/plugins/agentbar.js"], marker: "agentbar"),
+              configs: [".config/opencode/plugins/agentbar.js"], marker: "agentbar",
+              guards: Guards(stopAt: "tool.execute.before", snapshots: true, tripwires: true, canary: .masks)),
         // An integration, not an agent: AgentBar's own Claude Code mod, loaded through
         // `env.CLAUDE_CODE_PLUGIN_DIRS` in every Claude config dir. Off until switched
         // on (`WiringPrefs.defaultOff`); its rows are `claudeModChecks`, not the

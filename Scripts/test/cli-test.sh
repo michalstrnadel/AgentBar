@@ -515,6 +515,22 @@ check "forget leaves only its checkpoint"   '[ "$(wc -l < "$LEDGER" | tr -d " ")
 OUT="$("$CLI" ledger verify)"
 check "verify reports the emptying"        'echo "$OUT" | grep -q "emptied by agentbar forget"'
 
+# The v2 kinds (rewind, stop, resume, trip, tamper): counted by what they record and
+# named in the verdict; one that does not say what it claims is a gap, never a break.
+V2="$TESTROOT/v2-ledger.jsonl"
+"$NODE" -e 'const f=require(process.argv[1]);const c=f.cases.find((x)=>x.name===process.argv[2]);process.stdout.write(c.lines.map((l)=>l+"\n").join(""))' \
+  "$PWD/Tests/Fixtures/ledger-chain/cases.json" "v2 event rows the CLI wrote" > "$V2"
+OUT="$("$CLI" ledger verify "$V2")"; RC=$?
+check "v2 rows verify as linked, unsealed (2)" '[ "$RC" = "2" ]'
+check "v2 rows are named by kind"          'echo "$OUT" | grep -q "6 rows (1 decision, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change)"'
+OUT="$("$CLI" ledger verify "$V2" --json)"
+check "verify --json counts the kinds"     'echo "$OUT" | grep -q "\"tamper\": 1" && echo "$OUT" | grep -q "\"events\": 5"'
+"$NODE" -e 'const f=require(process.argv[1]);const c=f.cases.find((x)=>x.name===process.argv[2]);process.stdout.write(c.lines.map((l)=>l+"\n").join(""))' \
+  "$PWD/Tests/Fixtures/ledger-chain/cases.json" "v2 event rows that do not say what they are" > "$V2"
+OUT="$("$CLI" ledger verify "$V2")"; RC=$?
+check "an event this version does not know is a gap" '[ "$RC" = "2" ] && echo "$OUT" | grep -q "records a \`teleport\` event this version does not know"'
+check "a tamper row without its file is a gap"       'echo "$OUT" | grep -q "records a tamper without its file or change"'
+
 # --- the journal lock (#28): the app prunes by read, write a copy, rename. A CLI
 # append landing between the read and the rename went into the file being replaced
 # and was lost. Both halves now flock `<journal>.lock`. The pruner below is the app's

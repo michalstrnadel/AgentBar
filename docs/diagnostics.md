@@ -158,6 +158,33 @@ scripts).
 | `app.accessibility` | Accessibility is granted — needed only for keystroke approval |
 | `app.islandPin` | emitted only when the island is pinned to a display that is not connected |
 
+## Protection
+
+`agentbar doctor --protection` (CLI) and **Settings ▸ Protection** (app) answer the
+question after Diagnostics': once an agent shows up, what happens when you press
+stop, when it loops, when a decoy secret turns up in its output — and where it lets
+a call through anyway. Same rules: the ids are the contract, a `warn` or `fail`
+carries a fix, nothing is written. What each bridge can do is the `guards` field of
+the integrations table (`Diagnostics.Guards`, the CLI's `INTEGRATIONS`), not a table
+of its own.
+
+| id | asserts |
+|---|---|
+| `protect.stop` | `ok` ready; `warn` while `paused` exists, naming who stopped it |
+| `protect.snapshots` | rewind points are being taken: `warn` with `rewind-off`, `fail` with no git |
+| `protect.tripwires` | always `ok`; the detail names the loop and burn thresholds and says repo policies apply wherever one exists |
+| `protect.canaries` | `ok` naming where decoys are armed (never a value); `skipped` when none are |
+| `protect.<agent>` | per agent here: `ok` with what covers it (the event a stop refuses at, rewind, tripwires, what a decoy does) and what does not; `warn` when some of its hooks are missing; `fail` unwired; `skipped` not here or turned off |
+| `protect.claude.failopen` | `fail` with `disableAllHooks`, or with `allowManagedHooksOnly` in the managed settings and AgentBar's hooks not in them; `ok` when they are; otherwise **`warn`**: an agent may edit `~/.claude/settings.json` and take the hooks out |
+| `protect.codex.failopen` | Codex has accepted the hooks (`ok`), or skips them and lets every call through (`warn`) |
+| `protect.copilot.failopen` | always `warn`: a pre-tool hook past its timeout lets the call through |
+| `protect.<agent>.tamper` | AgentBar's entries in the agent's config match what the installer last wrote (`hooks.baseline.json`, docs/protocol.md). `warn` naming `removed from` / `edited in` the file; absent until an installer has written a baseline. Shown on an unwired agent too: that is how it got unwired |
+| `protect.grok` | only when `~/.grok` exists: AgentBar does not wire Grok Build, and a hook wired by hand fails open unless it sets `failClosed` (`ok` when one does) |
+
+The app's agent list says "Not installed on this Mac." and the CLI's "Not installed
+here."; the page folds those into one line. Tests: `ProtectionTests.swift` and the
+`doctor --protection` block of `Scripts/test/doctor-test.sh`.
+
 ## Two things the two sides deliberately disagree about
 
 Worth knowing before "fixing" either one.
@@ -190,6 +217,7 @@ raw text really does hide the marker.
 ```bash
 agentbar doctor            # human-readable, colored on a TTY
 agentbar doctor --json     # what goes into a bug report
+agentbar doctor --protection [--json]   # what protects each agent, where it fails open
 ```
 
 In the app: **Settings ▸ Diagnostics**, with **Copy report** for the same text.
