@@ -81,6 +81,11 @@ enum LedgerVerify {
         var lastCheckedLine = 0
         var marks: [Mark] = []
         var checkpoints: [Checkpoint] = []
+        /// Rows by what they record: `decision` for a verdict on a request, else the
+        /// event's kind (`rewind`, `stop`, `resume`, `trip`, `tamper`).
+        var kinds: [String: Int] = [:]
+        /// Rows that record something that happened to the work rather than a verdict.
+        var events: Int { kinds.filter { $0.key != "decision" }.values.reduce(0, +) }
 
         /// The head as people quote it.
         var shortHead: String { String(head.prefix(12)) }
@@ -103,7 +108,8 @@ enum LedgerVerify {
                 return b.line > 0 ? "Broken at line \(b.line): \(b.why)." : "Broken: \(b.why)."
             case .intact, .partial:
                 let sealedRows = marks.filter { $0.row && $0.sealed }.count
-                var parts = ["\(rows) row\(rows == 1 ? "" : "s"), \(sealedRows) sealed"]
+                let breakdown = events > 0 ? " (" + LedgerVerify.breakdown(kinds) + ")" : ""
+                var parts = ["\(rows) row\(rows == 1 ? "" : "s")\(breakdown), \(sealedRows) sealed"]
                 let covered = unsealed - unsealedTail
                 if covered > 0 {
                     parts.append("\(covered) written without the key, each covered by a later seal")
@@ -176,7 +182,12 @@ enum LedgerVerify {
         for (i, p) in parsed.enumerated() {
             defer { previous = p }
             r.lines += 1
-            if !p.isCheckpoint { r.rows += 1 }
+            if !p.isCheckpoint {
+                r.rows += 1
+                let kind = Self.kind(of: p.object)
+                r.kinds[kind, default: 0] += 1
+                if let gap = Self.eventGap(kind, p.object, line: p.number) { r.gaps.append(gap) }
+            }
             guard let prev = p.prev else {
                 if chainStarted {
                     r.unlinked += 1
@@ -295,6 +306,61 @@ enum LedgerVerify {
         else if !r.gaps.isEmpty { r.status = .partial }
         else { r.status = .intact }
         return r
+    }
+
+    // MARK: - What a row records
+
+    /// The event kinds this version knows how to read back (`docs/protocol.md`,
+    /// "events.d"), in the order a summary names them.
+    static let eventKinds = ["rewind", "stop", "resume", "trip", "tamper"]
+
+    /// The fields without which an event row does not say what happened.
+    static let requiredFields: [String: [String]] = [
+        "rewind": ["to"], "trip": ["wire", "action"], "tamper": ["file", "change"],
+    ]
+
+    /// `decision` for a verdict on a request; otherwise the row's `event`.
+    static func kind(of object: [String: Any]?) -> String {
+        guard let e = object?["event"] as? String, !e.isEmpty else { return "decision" }
+        return e
+    }
+
+    /// Why an event row does not say what it claims to, or nil when it does. Not a
+    /// break: nothing here shows an edit — an older or newer writer, or a hand, is
+    /// enough — so it is something the record does not prove, and is said as such.
+    static func eventGap(_ kind: String, _ object: [String: Any]?, line: Int) -> String? {
+        guard kind != "decision" else { return nil }
+        guard eventKinds.contains(kind) else {
+            return "line \(line) records a `\(kind)` event this version does not know"
+        }
+        let detail = (object?["detail"] as? String).flatMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        }
+        guard let detail, detail["kind"] as? String == kind else {
+            return "line \(line) says it records a \(kind) but its own fields do not"
+        }
+        let missing = (requiredFields[kind] ?? []).filter { detail[$0] == nil }
+        guard missing.isEmpty else {
+            return "line \(line) records a \(kind) without its \(missing.joined(separator: " or "))"
+        }
+        return nil
+    }
+
+    /// "9 decisions, 2 rewinds, 1 stop" — known kinds first, in protocol order.
+    static func breakdown(_ kinds: [String: Int]) -> String {
+        let order = ["decision"] + eventKinds
+        let rest = kinds.keys.filter { !order.contains($0) }.sorted()
+        return (order + rest).compactMap { k -> String? in
+            guard let n = kinds[k], n > 0 else { return nil }
+            return "\(n) \(noun(k, n))"
+        }.joined(separator: ", ")
+    }
+
+    static func noun(_ kind: String, _ n: Int) -> String {
+        switch kind {
+        case "tamper": return n == 1 ? "hook change" : "hook changes"
+        default: return n == 1 ? kind : kind + "s"
+        }
     }
 
     // MARK: - For a period

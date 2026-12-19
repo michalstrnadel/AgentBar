@@ -1,0 +1,59 @@
+{
+  "about": "What each bridge does about a stop, a rewind and a tripwire \u2014 Diagnostics.Guards on Diagnostics.integrations and `guards` on the CLI's INTEGRATIONS, read by Settings \u25b8 Protection and `agentbar doctor --protection`. Both halves must equal `guards` exactly. Read by SharedFixtureTests.swift and Scripts/test/shared-fixtures.test.js.",
+  "guards": {
+    "claude": {
+      "stopAt": "PreToolUse",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "blocks"
+    },
+    "codex": {
+      "stopAt": "PreToolUse",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "stops"
+    },
+    "copilot": {
+      "stopAt": "PreToolUse",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "stops"
+    },
+    "cursor": {
+      "stopAt": "preToolUse",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "stops"
+    },
+    "gemini": {
+      "stopAt": "BeforeTool",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "blocks"
+    },
+    "qwen": {
+      "stopAt": "PreToolUse",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "stops"
+    },
+    "antigravity": {
+      "stopAt": "PreToolUse",
+      "snapshots": false,
+      "tripwires": false,
+      "canary": "none"
+    },
+    "opencode": {
+      "stopAt": "tool.execute.before",
+      "snapshots": true,
+      "tripwires": true,
+      "canary": "masks"
+    },
+    "claude-mod": {
+      "stopAt": null,
+      "snapshots": false,
+      "tripwires": false,
+      "canary": "none"
+    }
+  }
+}

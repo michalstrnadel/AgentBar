@@ -293,6 +293,14 @@ enum HookInstaller {
     /// takes effect on the next launch too. Unwiring something already unwired
     /// writes nothing.
     private static func run(_ pass: Pass) {
+        // AgentBar's hooks as the last pass left them, checked before this one puts
+        // anything back — a pass that restores removed hooks must still say they
+        // were removed — and recorded again after it (`HookTamper`).
+        if pass.preview { return runSteps(pass) }
+        HookTamper.duringPass(home: pass.ctx.home, base: AgentBarHome.root(home: pass.ctx.home)) { runSteps(pass) }
+    }
+
+    private static func runSteps(_ pass: Pass) {
         let on = { (id: String) in !pass.ctx.isOff(id) }
         for dir in claudeConfigDirs(pass.ctx) {
             step("claude (\(dir.path))", agent: "claude", pass) {

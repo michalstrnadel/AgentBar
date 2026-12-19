@@ -290,6 +290,44 @@ fresh_home
 printf '{"pid":999999,"ts":%s}' "$(date +%s)" > "$HOME/.agentbar/watcher.json"
 check "a fresh heartbeat is a frontend" '[ "$(status_of frontend.present)" = ok ]'
 
+# --- doctor --protection (docs/diagnostics.md, "Protection") -----------------------
+protect_of() { # $1 id, $2 Claude's managed settings (default: none)
+  AGENTBAR_CLAUDE_MANAGED="${2:-$TESTROOT/no-managed.json}" "$CLI" doctor --protection --json | "$NODE" -e '
+let s = "";
+process.stdin.on("data", (d) => s += d).on("end", () => {
+  const c = JSON.parse(s).find((x) => x.id === process.argv[1]);
+  process.stdout.write(c ? c.status : "absent");
+});' "$1"
+}
+fresh_home
+check "an agent not here is skipped"       '[ "$(protect_of protect.claude)" = skipped ]'
+check "the stop is ready"                  '[ "$(protect_of protect.stop)" = ok ]'
+mkdir -p "$HOME/.claude" "$HOME/.copilot" "$HOME/.gemini/antigravity"
+"$CLI" install-hooks >/dev/null 2>&1
+check "install-hooks keeps a baseline"     '[ -f "$HOME/.agentbar/hooks.baseline.json" ] && grep -q "~/.claude/settings.json" "$HOME/.agentbar/hooks.baseline.json"'
+check "a wired agent is covered"           '[ "$(protect_of protect.claude)" = ok ]'
+check "claude without managed hooks fails open" '[ "$(protect_of protect.claude.failopen)" = warn ]'
+check "copilot's timeout fails open"       '[ "$(protect_of protect.copilot.failopen)" = warn ]'
+check "antigravity: rewind is not covered" 'AGENTBAR_CLAUDE_MANAGED=/x "$CLI" doctor --protection | grep -A1 "protect.antigravity " | grep -q "Not covered: rewind, tripwires, decoys"'
+check "hooks unchanged since install"      '[ "$(protect_of protect.claude.tamper)" = ok ]'
+echo '{"allowManagedHooksOnly":true}' > "$TESTROOT/managed.json"
+check "managed hooks only, ours not in it" '[ "$(protect_of protect.claude.failopen "$TESTROOT/managed.json")" = fail ]'
+touch "$HOME/.agentbar/paused" "$HOME/.agentbar/rewind-off"
+check "a stop in force is said"            '[ "$(protect_of protect.stop)" = warn ]'
+check "rewind off is said"                 '[ "$(protect_of protect.snapshots)" = warn ]'
+rm -f "$HOME/.agentbar/paused" "$HOME/.agentbar/rewind-off"
+"$NODE" -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f,"utf8"));delete j.hooks.PreToolUse;require("fs").writeFileSync(f,JSON.stringify(j))' "$HOME/.claude/settings.json"
+check "a hook taken out is a change"       '[ "$(protect_of protect.claude.tamper)" = warn ]'
+check "and the stop is no longer covered"  'AGENTBAR_CLAUDE_MANAGED=/x "$CLI" doctor --protection | grep -A1 "protect.claude " | grep -q "Not covered: the stop"'
+check "doctor --protection writes nothing" '[ ! -d "$HOME/.agentbar/events.d" ]'
+"$CLI" install-hooks >/dev/null 2>&1
+check "the next install reports it once"   '[ "$(ls "$HOME/.agentbar/events.d" | grep -c tamper)" = 1 ] && grep -q "\"change\":\"edited\"" "$HOME/.agentbar/events.d/"*tamper*'
+check "…and puts it back"                  '[ "$(protect_of protect.claude.tamper)" = ok ]'
+"$CLI" install-hooks >/dev/null 2>&1
+check "nothing new to report"              '[ "$(ls "$HOME/.agentbar/events.d" | grep -c tamper)" = 1 ]'
+mkdir -p "$HOME/.grok"
+check "grok without failClosed fails open" '[ "$(protect_of protect.grok)" = warn ]'
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

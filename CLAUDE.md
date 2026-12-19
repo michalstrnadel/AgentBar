@@ -171,8 +171,10 @@ open "build/AgentBar.app"
    `HookInstaller.swift` AND the Linux CLI's `install-hooks`, and the agent id in
    the `docs/protocol.md` list, the README agent table, and the agent list above.
    If it gets hooks it also needs a row in the `Diagnostics.integrations` table AND
-   the Linux `doctor`'s — otherwise diagnostics reports a clean bill of health for
-   an integration it never looked at — and its events in `HookWiring.swift`, the
+   the Linux `doctor`'s, with its `guards` (what a stop, rewind, tripwires and decoys
+   cover for it; `Tests/Fixtures/protection-guards` holds both sides to the same
+   answer) — otherwise diagnostics reports a clean bill of health for
+   an integration it never looked at, and the Protection page a guard it never checked — and its events in `HookWiring.swift`, the
    CLI's `HOOK_WIRING` and `Tests/Fixtures/hook-wiring/cases.json`, the one table
    each installer writes from and each doctor checks against. Nothing else should need touching.
    An agent without an entry renders generically (a monogram plus its `agent_name`),

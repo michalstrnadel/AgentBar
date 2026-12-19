@@ -26,7 +26,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case general
         case keepAwake = "keep-awake"
         case awakeTriggers = "awake-triggers"
-        case agents, notifications, shortcuts, usage, approvals, rules, phone
+        case agents, notifications, shortcuts, usage, approvals, rules, protection, phone
         // Spelled the way `agentbar://settings/claude-code` reads: links are lowercase.
         case claudeCode = "claude-code"
         case diagnostics
@@ -43,6 +43,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .usage:       return "Usage"
             case .approvals:   return "Approvals"
             case .rules:       return "Rules"
+            case .protection:  return "Protection"
             case .phone:       return "Phone"
             case .claudeCode:  return "Claude Code"
             case .diagnostics: return "Diagnostics"
@@ -68,6 +69,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             // The one page where something acts on your behalf, so it does not
             // share a colour with the page that only remembers.
             case .rules:         return .systemIndigo
+            // The one page about what gives way when an agent goes wrong.
+            case .protection:    return .systemMint
             // The one page that sends anything off the Mac.
             case .phone:         return .systemPurple
             // Claude's own colour: the one page about one vendor says whose it is.
@@ -88,6 +91,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .usage:       return "speedometer"
             case .approvals:   return "checkmark.shield"
             case .rules:       return "list.bullet.rectangle"
+            case .protection:  return "lock.shield"
             case .phone:       return "iphone"
             case .claudeCode:  return "sparkle"
             case .diagnostics: return "stethoscope"
@@ -127,6 +131,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var budgetField: NSTextField!
     private var modBandBox: NSSwitch!
     private var diagnostics: DiagnosticsView!
+    private var protection: ProtectionView!
+    private var ledgerVerify: LedgerVerifyView!
     private var configChangesButton: NSButton!
     /// The Agents card, rebuilt by `syncAgents` — its subtitles say each agent's
     /// state, and a row's subtitle is fixed once the row is made.
@@ -522,6 +528,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         diagnostics = DiagnosticsView()
         diagnostics.onResize = { [weak self] in self?.refit() }
+        protection = ProtectionView()
+        protection.onResize = { [weak self] in self?.refit() }
+        ledgerVerify = LedgerVerifyView()
+        ledgerVerify.onResize = { [weak self] in self?.refit() }
         configChangesButton = SettingsChrome.smallButton("Show changes…", target: self,
                                                          action: #selector(showConfigChanges))
         configChangesButton.toolTip = "What AgentBar wrote into each agent's settings, as a "
@@ -760,6 +770,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        + "asked and who answered — as a spreadsheet you can "
                                        + "hand to somebody who was not there.",
                                        control: exportButton),
+                    SettingsChrome.customRow(ledgerVerify, height: SettingsChrome.rowHeight + 20),
                 ]),
                 SettingsChrome.header("Kept in ~/.agentbar/decisions.jsonl, on this Mac and "
                                       + "sent nowhere; `agentbar forget` empties it. It is "
@@ -827,6 +838,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ])
         case .whatsNew:
             add([whatsNewHost])
+        case .protection:
+            add([
+                SettingsChrome.card([SettingsChrome.customRow(protection)]),
+                SettingsChrome.header("What happens when you press stop, when an agent loops, or when a "
+                                      + "decoy secret turns up in its output — and where an agent lets a "
+                                      + "call through anyway. Read from each agent's settings; nothing here "
+                                      + "changes them. `agentbar doctor --protection` says the same."),
+            ])
         case .diagnostics:
             add([
                 SettingsChrome.card([SettingsChrome.customRow(diagnostics)]),
@@ -887,7 +906,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         guard let window else { return }
         // Not the release notes: they are a document, and the one page meant to
         // scroll. Sized by them, every other page would sit above a field of nothing.
-        let tallest = pageViews.filter { $0.key != .whatsNew }.values.map { view -> CGFloat in
+        // Protection neither: it is a row per agent on this Mac, as long as the
+        // machine is, and reads as a report that scrolls.
+        let tallest = pageViews.filter { $0.key != .whatsNew && $0.key != .protection }.values.map { view -> CGFloat in
             view.layoutSubtreeIfNeeded()
             return view.fittingSize.height
         }.max() ?? 0
@@ -1002,6 +1023,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // Re-run on every show: the answer changes with what the user did outside
         // this window — installed an agent, upgraded node, granted Accessibility.
         diagnostics.refresh()
+        protection.refresh()
         syncAgents()
         syncWhatsNew(markingSeen: page == .whatsNew && window?.isVisible == true)
         syncRecorderState()
@@ -1674,6 +1696,9 @@ extension SettingsWindow {
     func renderPageForVerification(_ page: Page, to url: URL) -> Bool {
         if window == nil { build() }
         reload()
+        // The one page that reads in the background: drawn with its answer, not
+        // with "Checking…".
+        if page == .protection { protection.apply(Protection.run()) }
         select(page)
         // The frame view, not the content view: the title bar is where the bug
         // that needed looking at lived, and a render that crops it off cannot

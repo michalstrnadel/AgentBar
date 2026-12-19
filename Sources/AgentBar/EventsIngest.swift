@@ -91,6 +91,13 @@ final class EventsIngest {
             let files = (f["files"] as? NSNumber)?.intValue ?? 0
             let ext = (f["external"] as? NSNumber)?.intValue ?? 0
             return "Rewound to \(to) · \(files) file\(files == 1 ? "" : "s")" + (ext > 0 ? " · \(ext) not undone" : "")
+        case "tamper":
+            let file = f["file"] as? String ?? "a config"
+            return (f["change"] as? String == "removed" ? "AgentBar's hooks removed from " : "AgentBar's hooks changed in ")
+                + file
+        case "trip":
+            let wire = f["wire"] as? String ?? "tripwire"
+            return "Tripwire \(wire)" + ((f["action"] as? String).map { " · \($0)" } ?? "")
         default:
             return kind.capitalized
         }

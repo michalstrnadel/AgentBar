@@ -1,5 +1,5 @@
 {
-  "about": "decisions.jsonl chains and the verdict each must get, with the key (the app) and without it (the CLI, or the app with no Keychain). Lines are written one per line, each followed by a newline. `line` is the first bad line. Read by SharedFixtureTests.swift and Scripts/test/shared-fixtures.test.js.",
+  "about": "decisions.jsonl chains and the verdict each must get, with the key (the app) and without it (the CLI, or the app with no Keychain). Lines are written one per line, each followed by a newline. `line` is the first bad line. `kinds`, where given, counts rows by what they record (`decision`, or the event); `eventGaps` is how many gaps name an event row that does not say what it claims (`line N records …` / `line N says …`). Read by SharedFixtureTests.swift and Scripts/test/shared-fixtures.test.js.",
   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "cases": [
     {
@@ -232,6 +232,52 @@
       "withKey": {
         "status": "partial"
       }
+    },
+    {
+      "name": "v2 event rows the CLI wrote",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"project\":\"repo\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: ls\",\"decision\":\"allow\",\"waited\":2,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"rewind\",\"shape\":\"rewind\",\"display\":\"rewind\",\"decision\":\"rewind\",\"waited\":0,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646401.json\",\"event\":\"rewind\",\"detail\":\"{\\\"kind\\\":\\\"rewind\\\",\\\"via\\\":\\\"cli\\\",\\\"repo\\\":\\\"r\\\",\\\"to\\\":\\\"abc123\\\",\\\"files\\\":2}\",\"prev\":\"53be6f4416ef74dc43222b2a53780b6bb03cc2aee1d8274390acd1159eb4f8f5\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"stop\",\"shape\":\"stop\",\"display\":\"stop\",\"decision\":\"stop\",\"waited\":0,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646402.json\",\"event\":\"stop\",\"detail\":\"{\\\"kind\\\":\\\"stop\\\",\\\"via\\\":\\\"cli\\\",\\\"soft\\\":1,\\\"hard\\\":0}\",\"prev\":\"f50b1268261b64c1a369db1328c40db5e056a0cb044b7977c9a9f8dcb77ccffa\"}",
+        "{\"v\":1,\"ts\":1789646403,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"resume\",\"shape\":\"resume\",\"display\":\"resume\",\"decision\":\"resume\",\"waited\":0,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646403.json\",\"event\":\"resume\",\"detail\":\"{\\\"kind\\\":\\\"resume\\\",\\\"via\\\":\\\"cli\\\",\\\"thawed\\\":0}\",\"prev\":\"0cecb1f1f08ed489c4f2fd2db5bd184b2073b5ee9c5f0bf2ef27712e801404a7\"}",
+        "{\"v\":1,\"ts\":1789646404,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"trip\",\"shape\":\"trip\",\"display\":\"trip\",\"decision\":\"trip\",\"waited\":0,\"via\":\"\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646404.json\",\"event\":\"trip\",\"detail\":\"{\\\"kind\\\":\\\"trip\\\",\\\"wire\\\":\\\"loop\\\",\\\"action\\\":\\\"paused\\\"}\",\"prev\":\"62ca95cee63b9ef3077308e242c731619d49839feff2ba712cac634952efa57d\"}",
+        "{\"v\":1,\"ts\":1789646405,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"tamper\",\"shape\":\"tamper\",\"display\":\"tamper\",\"decision\":\"tamper\",\"waited\":0,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646405.json\",\"event\":\"tamper\",\"detail\":\"{\\\"kind\\\":\\\"tamper\\\",\\\"via\\\":\\\"cli\\\",\\\"file\\\":\\\"~/.claude/settings.json\\\",\\\"agent\\\":\\\"claude\\\",\\\"change\\\":\\\"removed\\\"}\",\"prev\":\"d12d7aae5ec2f11ecffa4a98e73041a34d35880f85bf7a721437cf0ffb4b8f3a\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      },
+      "kinds": {
+        "decision": 1,
+        "rewind": 1,
+        "stop": 1,
+        "resume": 1,
+        "trip": 1,
+        "tamper": 1
+      },
+      "eventGaps": 0
+    },
+    {
+      "name": "v2 event rows that do not say what they are",
+      "lines": [
+        "{\"v\":1,\"ts\":1789646400,\"agent\":\"claude\",\"sessionId\":\"s1\",\"project\":\"repo\",\"cwd\":\"/repo\",\"tool\":\"Bash\",\"shape\":\"bash:ls\",\"display\":\"Bash: ls\",\"decision\":\"allow\",\"waited\":2,\"via\":\"cli\",\"rule\":\"\",\"would\":\"\",\"prev\":\"\"}",
+        "{\"v\":1,\"ts\":1789646401,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"teleport\",\"shape\":\"teleport\",\"display\":\"teleport\",\"decision\":\"teleport\",\"waited\":0,\"via\":\"\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646401.json\",\"event\":\"teleport\",\"detail\":\"{\\\"kind\\\":\\\"teleport\\\"}\",\"prev\":\"53be6f4416ef74dc43222b2a53780b6bb03cc2aee1d8274390acd1159eb4f8f5\"}",
+        "{\"v\":1,\"ts\":1789646402,\"agent\":\"\",\"sessionId\":\"\",\"project\":\"\",\"cwd\":\"\",\"tool\":\"tamper\",\"shape\":\"tamper\",\"display\":\"tamper\",\"decision\":\"tamper\",\"waited\":0,\"via\":\"\",\"rule\":\"\",\"would\":\"\",\"toolUseId\":\"event:1789646402.json\",\"event\":\"tamper\",\"detail\":\"{\\\"kind\\\":\\\"tamper\\\",\\\"agent\\\":\\\"claude\\\"}\",\"prev\":\"41f232811d9feee701a89d705f6ee7f75afe11d466aee59ddc534e74948cc351\"}"
+      ],
+      "noKey": {
+        "status": "partial"
+      },
+      "withKey": {
+        "status": "partial"
+      },
+      "kinds": {
+        "decision": 1,
+        "teleport": 1,
+        "tamper": 1
+      },
+      "eventGaps": 2
     }
   ]
 }

@@ -36,6 +36,7 @@ locks. All timestamps (`ts`) are Unix seconds.
   canaries.json   decoy values `agentbar canary arm` planted, 0600 (writer: the CLI)
   tripwire/    per-session loop counters (writer: hooks)
   usage.json   the usage block as the app sees it: windows, pace, who spent them (writer: the app)
+  hooks.baseline.json  fingerprints of AgentBar's own hook entries per agent config, as the installer last wrote them (writer: the installers)
 ```
 
 ### Where state lives
@@ -1099,13 +1100,15 @@ snapshots/
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`, `trip`; `tamper` later), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`, `tamper`), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
 frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
 `wire` (`policy:protect`, `policy:refuse`, `loop`, `burn`, `canary`), `session`,
 `agent`, `what` (a path, a command cut to 200 characters, or where a decoy lives —
-never a decoy's value), `rule`, `action` (`refused`, `paused`). A frontend that cannot seal (the CLI on Linux) leaves the
+never a decoy's value), `rule`, `action` (`refused`, `paused`); for `tamper`: `file`
+(`~/<config>`), `agent`, `change` (`removed`: nothing of AgentBar's is left in it;
+`edited`: its entries differ from what the installer wrote). A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1115,6 +1118,27 @@ one-line summary and `toolUseId` is `event:<file name>`, which is what keeps one
 file one row. Every reader that counts decisions MUST skip rows with `event`: a
 rewind is not a verdict on a request. (`kind` stays the chain's own field, for
 checkpoints.)
+
+A ledger reader names each row by what it records — `decision`, or the event — and
+holds an event row to its kind: one this version does not know, one whose `detail`
+says another kind, or a `rewind` without `to`, a `trip` without `wire` or `action`,
+a `tamper` without `file` or `change`, is a gap in what the record proves (partial),
+never a break. `agentbar ledger verify --json` carries the counts as `kinds`.
+
+## hooks.baseline.json — AgentBar's hooks, as last written
+
+`{v: 1, files: {"~/<config>": {agent, hash, ts, reported?}}}`. `hash` is the
+fingerprint of AgentBar's own entries in that config: for every entry whose command
+names `/.agentbar/hooks/`, the line `<event>\t<script after the marker> <args…>` —
+never the interpreter in front of it, never an entry of the person's — sorted,
+joined by `\n`, SHA-256 in hex; `""` when there are none. Codex adds the line
+`notify` when its notify bridge is AgentBar's; a file AgentBar owns outright (the
+OpenCode plugin) is `file\t<sha-256 of the file>`. Both installers write it after
+every pass and compare before one, so a pass that puts removed hooks back still
+reports that they were removed; the app also compares once a minute. A difference
+is written once as a `tamper` fact (`reported` holds the fingerprint it was written
+for). A config whose agent is gone is an uninstall, not a change.
+`Tests/Fixtures/hook-fingerprint` holds both halves to the same hash.
 
 ## paused — the stop
 

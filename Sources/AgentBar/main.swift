@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Rewind: facts from hooks and the CLI sealed into the ledger, and the daily
         // prune of old points. Neither shows anything.
         EventsIngest.shared.start()
+        HookTamper.startWatching()
         RewindHousekeeping.start()
         PauseSwitch.shared.start()
         UsageCenter.shared.onChange = { [weak self] in

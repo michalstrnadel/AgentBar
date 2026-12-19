@@ -12,6 +12,18 @@ All notable changes to AgentBar are documented here. This project follows
   points, collisions, tripwire trips and whether you pressed stop. It cannot
   approve, answer, stop, rewind or change anything.
   `claude mcp add agentbar -- agentbar mcp`.
+- **Protection page.** Settings ▸ Protection and `agentbar doctor --protection` show,
+  for each agent on this Mac, what a stop, rewind, tripwires and decoy secrets
+  cover, and where a call still gets through: Claude Code settings an agent can
+  edit, Codex hooks nobody accepted, Copilot's hook timeout, Grok Build without
+  `failClosed`. Each comes with a one-line fix.
+- **Hooks changed underneath.** Both installers remember AgentBar's own hook entries
+  in each agent's config. If something removes or edits them, the Protection page
+  says so, and the change goes into the sealed record once, as a `tamper` row.
+- **Verify the record.** `agentbar ledger verify` and a new **Verify** button on
+  Settings ▸ Approvals read rewind, stop, resume, trip and tamper rows by kind and
+  count them. A row that doesn't say what it claims to is reported as unproven, not
+  as tampering.
 - **Jump to any session from the launcher.** The sessions already running are listed
   under the launcher's field, and typing filters them by project, agent, branch or
   prompt. Pick one with ↓ and press Return to bring its terminal forward, or click

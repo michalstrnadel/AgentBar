@@ -26,6 +26,7 @@
 //                                   to one (engine: Scripts/hooks/snapshot.js)
 //   agentbar mcp                    read-only Model Context Protocol server on stdio
 //   agentbar doctor [--json]        diagnose a silent integration: hooks wired?
+//   agentbar doctor --protection    per agent: what a stop, rewind and tripwires cover, where it fails open
 //                                   node path still there? dirs writable? when did
 //                                   each agent last report?
 //   agentbar report --agent ID --state S [--label L] [--name N] ...
@@ -672,7 +673,8 @@ function readVerdict(file) {
 function verifyLedger(buf, verdict) {
   const r = { status: "empty", lines: 0, rows: 0, preChain: 0, sealed: 0, sealedRows: 0, sealsChecked: 0,
     uncheckedSeals: 0, unsealed: 0, unsealedTail: 0, unlinked: 0, firstUnlinked: 0, firstBreak: null,
-    gaps: [], facts: [], head: "", headLine: 0, lastSealedLine: 0, checkpoints: [], appChecked: null };
+    gaps: [], facts: [], head: "", headLine: 0, lastSealedLine: 0, checkpoints: [], appChecked: null,
+    kinds: {}, events: 0 };
   const lines = buf ? ledgerLines(buf) : [];
   if (!lines.length) return r;
   const parsed = lines.map((l) => {
@@ -695,7 +697,14 @@ function verifyLedger(buf, verdict) {
   parsed.forEach((p, i) => {
     r.lines++;
     const isCp = !!p.o && p.o.kind === "checkpoint";
-    if (!isCp) r.rows++;
+    if (!isCp) {
+      r.rows++;
+      const kind = ledgerRowKind(p.o);
+      r.kinds[kind] = (r.kinds[kind] || 0) + 1;
+      if (kind !== "decision") r.events++;
+      const gap = ledgerEventGap(kind, p.o, p.number);
+      if (gap) r.gaps.push(gap);
+    }
     const prev = p.o && typeof p.o.prev === "string" ? p.o.prev : null;
     if (prev === null) {
       if (started) { r.unlinked++; if (!r.firstUnlinked) r.firstUnlinked = p.number; } else r.preChain++;
@@ -771,13 +780,36 @@ function verifyLedger(buf, verdict) {
   return r;
 }
 
+// LedgerVerify.eventKinds / requiredFields / kind(of:) / eventGap / breakdown.
+const LEDGER_EVENT_KINDS = ["rewind", "stop", "resume", "trip", "tamper"];
+const LEDGER_REQUIRED = { rewind: ["to"], trip: ["wire", "action"], tamper: ["file", "change"] };
+const ledgerRowKind = (o) => (o && typeof o.event === "string" && o.event ? o.event : "decision");
+function ledgerEventGap(kind, o, line) {
+  if (kind === "decision") return null;
+  if (!LEDGER_EVENT_KINDS.includes(kind)) return `line ${line} records a \`${kind}\` event this version does not know`;
+  let detail = null;
+  try { detail = typeof o.detail === "string" ? JSON.parse(o.detail) : null; } catch {}
+  if (!detail || typeof detail !== "object" || Array.isArray(detail) || detail.kind !== kind) {
+    return `line ${line} says it records a ${kind} but its own fields do not`;
+  }
+  const missing = (LEDGER_REQUIRED[kind] || []).filter((f) => detail[f] === undefined || detail[f] === null);
+  return missing.length ? `line ${line} records a ${kind} without its ${missing.join(" or ")}` : null;
+}
+const ledgerNoun = (kind, n) => (kind === "tamper" ? (n === 1 ? "hook change" : "hook changes") : n === 1 ? kind : kind + "s");
+function ledgerBreakdown(kinds) {
+  const order = ["decision", ...LEDGER_EVENT_KINDS];
+  const rest = Object.keys(kinds).filter((k) => !order.includes(k)).sort();
+  return order.concat(rest).filter((k) => kinds[k] > 0).map((k) => `${kinds[k]} ${ledgerNoun(k, kinds[k])}`).join(", ");
+}
+
 function ledgerSummary(r) {
   if (r.status === "empty") return "No decisions recorded yet.";
   if (r.status === "broken") {
     const b = r.firstBreak;
     return b.line > 0 ? `Broken at line ${b.line}: ${b.why}.` : `Broken: ${b.why}.`;
   }
-  const parts = [`${r.rows} row${r.rows === 1 ? "" : "s"}, ${r.sealedRows} sealed`];
+  const breakdown = r.events > 0 ? ` (${ledgerBreakdown(r.kinds)})` : "";
+  const parts = [`${r.rows} row${r.rows === 1 ? "" : "s"}${breakdown}, ${r.sealedRows} sealed`];
   const covered = r.unsealed - r.unsealedTail;
   if (covered > 0) parts.push(`${covered} written without the key, each covered by a later seal`);
   if (r.preChain > 0 && r.status === "intact") parts.push(`${r.preChain} from before the chain began, unchanged since it did`);
@@ -2284,28 +2316,39 @@ function wiringVerdict(agent, text) {
 // an absence, not an error; a hook wired to an interpreter that has moved never
 // runs, so it never complains. This re-derives the installation from disk and says
 // what is wrong in the words of the fix. Reads only, apart from one write probe.
+//
+// `guards` is Diagnostics.Guards: what each bridge does about a stop, a rewind and a
+// tripwire (`doctor --protection`). stopAt: the event a call is refused at while
+// stopped; canary: none | stops | blocks | masks.
+const GUARDS_SHARED = { stopAt: "PreToolUse", snapshots: true, tripwires: true, canary: "stops" };
 const INTEGRATIONS = [
   { id: "claude", name: "Claude Code", presence: [".claude"],
-    configs: [".claude/settings.json"], marker: "/.agentbar/hooks/claude/" },
+    configs: [".claude/settings.json"], marker: "/.agentbar/hooks/claude/",
+    guards: { stopAt: "PreToolUse", snapshots: true, tripwires: true, canary: "blocks" } },
   { id: "codex", name: "Codex CLI", presence: [".codex"],
-    configs: [".codex/config.toml"], marker: "/.agentbar/hooks/codex/" },
+    configs: [".codex/config.toml"], marker: "/.agentbar/hooks/codex/", guards: GUARDS_SHARED },
   { id: "copilot", name: "Copilot CLI", presence: [".copilot"],
-    configs: [".copilot/hooks/agentbar.json"], marker: "/.agentbar/hooks/claude/" },
+    configs: [".copilot/hooks/agentbar.json"], marker: "/.agentbar/hooks/claude/", guards: GUARDS_SHARED },
   { id: "cursor", name: "Cursor CLI", presence: [".cursor"],
-    configs: [".cursor/hooks.json"], marker: "/.agentbar/hooks/cursor/" },
+    configs: [".cursor/hooks.json"], marker: "/.agentbar/hooks/cursor/",
+    guards: { stopAt: "preToolUse", snapshots: true, tripwires: true, canary: "stops" } },
   { id: "gemini", name: "Gemini CLI", presence: [".gemini"],
-    configs: [".gemini/settings.json"], marker: "/.agentbar/hooks/gemini/" },
+    configs: [".gemini/settings.json"], marker: "/.agentbar/hooks/gemini/",
+    guards: { stopAt: "BeforeTool", snapshots: true, tripwires: true, canary: "blocks" } },
   { id: "qwen", name: "Qwen Code", presence: [".qwen"],
-    configs: [".qwen/settings.json"], marker: "/.agentbar/hooks/claude/" },
+    configs: [".qwen/settings.json"], marker: "/.agentbar/hooks/claude/", guards: GUARDS_SHARED },
   { id: "antigravity", name: "Antigravity", presence: [".gemini/antigravity", ".gemini/antigravity-cli"],
-    configs: [".gemini/antigravity/hooks.json", ".gemini/antigravity-cli/hooks.json"], marker: "agentbar" },
+    configs: [".gemini/antigravity/hooks.json", ".gemini/antigravity-cli/hooks.json"], marker: "agentbar",
+    guards: { stopAt: "PreToolUse", snapshots: false, tripwires: false, canary: "none" } },
   { id: "opencode", name: "OpenCode", presence: [".config/opencode"],
-    configs: [".config/opencode/plugins/agentbar.js"], marker: "agentbar" },
+    configs: [".config/opencode/plugins/agentbar.js"], marker: "agentbar",
+    guards: { stopAt: "tool.execute.before", snapshots: true, tripwires: true, canary: "masks" } },
   // An integration, not an agent: AgentBar's own Claude Code mod, loaded through
   // env.CLAUDE_CODE_PLUGIN_DIRS in every Claude config dir. Off until switched on
   // (DEFAULT_OFF); doctor gives it rows of its own (claudeModChecks).
   { id: "claude-mod", name: "Claude Code mod", presence: [".claude"],
-    configs: [".claude/settings.json"], marker: "/.agentbar/mods/claude" },
+    configs: [".claude/settings.json"], marker: "/.agentbar/mods/claude",
+    guards: { stopAt: null, snapshots: false, tripwires: false, canary: "none" } },
 ];
 const HOOK_DIRS = ["claude", "codex", "cursor", "gemini", "antigravity", "opencode"];
 // Two weeks, not a few days: people go on holiday, and an agent you simply did not
@@ -2415,6 +2458,276 @@ function claudeModChecks(i, { add, there, read, shown, hist, H, turnedOff, expli
   add(`agent.${i.id}.reported`, `${i.name} has reported`, "warn",
       `Claude Code ran this week, and the mod wrote nothing to ${shownBase}/mods.d.`,
       "Start a NEW Claude Code session — a mod loads at session start. If it stays silent, `claude plugin validate ~/.agentbar/mods/claude` says why.");
+}
+
+// MARK: - Hooks changed underneath (HookTamper in Sources/AgentBar/Protection.swift)
+
+// AgentBar's entries in a config — event, script, arguments; never the interpreter
+// in front, never anything of the person's — hashed. "" when there are none, null
+// when the file is not the agent's config at all (Diagnostics reports that).
+function hookFingerprint(agent, text) {
+  if (text === null || text === undefined) return "";
+  let lines;
+  if (HOOK_WIRING[agent]) {
+    let entries; const extra = [];
+    if (agent === "codex") {
+      entries = codexEntries(text);
+      if (codexNotifyIsOurs(text)) extra.push("notify");
+    } else {
+      let root;
+      try { root = JSON.parse(text); } catch { return null; }
+      if (!root || typeof root !== "object" || Array.isArray(root)) return null;
+      entries = wiringJsonEntries(root, agent);
+    }
+    lines = entries.map((e) => {
+      const i = e.words.findIndex((w) => w.includes(HOOKS_PATH_MARKER));
+      if (i < 0) return null;
+      const w = e.words[i];
+      return e.event + "\t" + [w.slice(w.indexOf(HOOKS_PATH_MARKER) + HOOKS_PATH_MARKER.length)].concat(e.words.slice(i + 1)).join(" ");
+    }).filter((l) => l !== null).concat(extra);
+  } else {
+    lines = text.replace(/\\\//g, "/").includes("agentbar") ? ["file\t" + sha256hex(Buffer.from(text, "utf8"))] : [];
+  }
+  if (!lines.length) return "";
+  // Sorted by UTF-16 code unit, as Swift's String sort is by scalar: the same for
+  // what these lines can hold (ASCII event names and paths).
+  return sha256hex(Buffer.from(lines.sort().join("\n"), "utf8"));
+}
+
+const baselineFile = () => path.join(base, "hooks.baseline.json");
+const protectAgents = () => INTEGRATIONS.filter((i) => i.id !== "claude-mod");
+
+// { "~/<rel>": { agent, hash } } for every config of every agent that is here.
+function currentFingerprints() {
+  const H = os.homedir(), out = {};
+  for (const i of protectAgents()) {
+    if (!i.presence.some((d) => fs.existsSync(path.join(H, d)))) continue;
+    for (const rel of i.configs) {
+      let text = null;
+      try { text = fs.readFileSync(path.join(H, rel), "utf8"); } catch {}
+      const h = hookFingerprint(i.id, text);
+      if (h !== null) out["~/" + rel] = { agent: i.id, hash: h };
+    }
+  }
+  return out;
+}
+
+function loadBaseline() {
+  const o = readJSON(baselineFile());
+  return o && o.files && typeof o.files === "object" ? o.files : {};
+}
+
+function saveBaseline(files) {
+  try { fs.mkdirSync(base, { recursive: true }); writeAtomic(baselineFile(), { v: 1, files }); } catch {}
+}
+
+// HookTamper.changes: what differs from the baseline and was not reported yet. A
+// config whose agent is gone is an uninstall, not a change.
+function hookChanges(baseline, current) {
+  return Object.keys(baseline).sort().flatMap((k) => {
+    const e = baseline[k], now = current[k];
+    if (!e || typeof e.hash !== "string" || !now || now.hash === e.hash || now.hash === e.reported) return [];
+    return [{ file: k, agent: e.agent || "", change: now.hash === "" ? "removed" : "edited" }];
+  });
+}
+
+// Before install-hooks writes anything: a change found is one `tamper` fact in
+// events.d (sealed by the app where there is one; left for it everywhere else).
+function tamperSweep() {
+  const baseline = loadBaseline();
+  if (!Object.keys(baseline).length) return [];
+  const cur = currentFingerprints();
+  const found = hookChanges(baseline, cur);
+  found.forEach((c, n) => {
+    const ms = nowMs();
+    try {
+      fs.mkdirSync(path.join(base, "events.d"), { recursive: true });
+      writeAtomic(path.join(base, "events.d", `${ms}-${process.pid}-tamper-${n}.json`),
+                  { ts: ms, kind: "tamper", via: "cli", file: c.file, agent: c.agent, change: c.change });
+    } catch {}
+    baseline[c.file].reported = cur[c.file].hash;
+    console.error(`note   ${c.agent}  AgentBar's hooks were ${c.change === "removed" ? "removed from" : "edited in"} ${c.file} since they were installed`);
+  });
+  if (found.length) saveBaseline(baseline);
+  return found;
+}
+
+// After install-hooks: what it wrote is the baseline.
+function tamperRecord() {
+  const files = {};
+  for (const [k, v] of Object.entries(currentFingerprints())) files[k] = { agent: v.agent, hash: v.hash, ts: now() };
+  saveBaseline(files);
+}
+
+// MARK: - doctor --protection (Protection.run; ids in docs/diagnostics.md, "Protection")
+
+const CLAUDE_MANAGED = process.platform === "darwin"
+  ? "/Library/Application Support/ClaudeCode/managed-settings.json" : "/etc/claude-code/managed-settings.json";
+
+function protectionChecks({ managed = process.env.AGENTBAR_CLAUDE_MANAGED || CLAUDE_MANAGED } = {}) {
+  const H = os.homedir(), out = [];
+  const add = (id, title, status, detail, fix) => out.push({ id, title, status, detail: detail || null, fix: fix || null });
+  const read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } };
+  const there = (p) => fs.existsSync(p);
+
+  // Every agent at once.
+  if (there(path.join(base, "paused"))) {
+    const via = (readJSON(path.join(base, "paused")) || {}).via;
+    add("protect.stop", "The stop", "warn", `Stopped${via ? ` (${via})` : ""} — every agent below refuses its next tool call.`,
+        "Resume from the island's footer or the menu, or `agentbar resume`.");
+  } else {
+    add("protect.stop", "The stop", "ok", "Ready. Pressed, each agent below refuses at the event its row names.");
+  }
+  let git = false;
+  try { require("child_process").execFileSync("git", ["--version"], { stdio: "ignore", timeout: 5000 }); git = true; } catch {}
+  if (there(path.join(base, "rewind-off"))) {
+    add("protect.snapshots", "Rewind points", "warn", "Switched off — no points and no tape are being kept.",
+        "`agentbar rewind on`, or the Rewind switch in the menu.");
+  } else if (!git) {
+    add("protect.snapshots", "Rewind points", "fail", "No git on PATH, and every point is a commit in a shadow repository.",
+        "Install git.");
+  } else {
+    add("protect.snapshots", "Rewind points", "ok",
+        "On — a point when a turn starts and before a shell command that changes files in place. The project's own .git is never written.");
+  }
+  const wires = readJSON(path.join(base, "tripwires.json")) || {};
+  const loop = Number(wires.loop) > 0 ? Math.floor(Number(wires.loop)) : 0;
+  const burn = Number(wires.burn) > 0 ? Number(wires.burn) : 0;
+  add("protect.tripwires", "Tripwires", "ok",
+      "A repo's .agentbar/policy.yml refuses what it names, wherever one exists; "
+      + `${loop ? `the same command ${loop}× in a row stops everyone` : "loop wire off"}; `
+      + `${burn ? `over $${burn} an hour stops everyone` : "burn wire off"}.`);
+  const decoys = ((readJSON(path.join(base, "canaries.json")) || {}).values || [])
+    .map((v) => v && v.where).filter((w) => typeof w === "string");
+  const places = decoys.filter((w, i) => decoys.indexOf(w) === i);
+  if (places.length) {
+    add("protect.canaries", "Decoy secrets", "ok", `Armed: ${places.join(", ")}. Not caught: a command that sends a file without printing it.`);
+  } else {
+    add("protect.canaries", "Decoy secrets", "skipped", "Not armed. `agentbar canary arm` plants decoys; one seen in a tool's output stops everyone.");
+  }
+
+  // Each agent.
+  const off = effectiveDisabled();
+  const baseline = loadBaseline();
+  const rank = { fail: 0, warn: 1, ok: 2 };
+  for (const i of protectAgents()) {
+    const id = `protect.${i.id}`;
+    if (!i.presence.some((d) => there(path.join(H, d)))) { add(id, i.name, "skipped", "Not installed here."); continue; }
+    if (off.has(i.id)) { add(id, i.name, "skipped", "Turned off by you — nothing of AgentBar's runs in it, so nothing here protects it."); continue; }
+    let best = null;
+    for (const rel of i.configs) {
+      const text = read(path.join(H, rel));
+      if (text === null) continue;
+      const flat = text.replace(/\\\//g, "/");
+      const v = HOOK_WIRING[i.id] ? (wiringVerdict(i.id, text) || { status: "fail", missing: [], misplaced: [] })
+        : { status: flat.includes(i.marker) ? "ok" : "fail", missing: [], misplaced: [] };
+      if (!best || rank[v.status] > rank[best.v.status]) best = { v, rel, text };
+    }
+    if (!best || best.v.status === "fail") {
+      add(id, i.name, "fail", "AgentBar's hooks are not wired, so a stop, a tripwire or a decoy never reaches it.",
+          `Re-install hooks (\`agentbar install-hooks\`), then start a new ${i.name} session.`);
+      tamperRow(i);
+      continue;
+    }
+    const g = i.guards;
+    const on = [], not = [];
+    const stopWired = !!g.stopAt && (!HOOK_WIRING[i.id] || !best.v.missing.includes(g.stopAt));
+    if (stopWired) on.push(`refuses at ${g.stopAt} while stopped`); else not.push("the stop");
+    if (g.snapshots) on.push("rewind points"); else not.push("rewind");
+    if (g.tripwires) on.push("repo policy and the loop wire"); else not.push("tripwires");
+    if (g.canary === "stops") on.push("a decoy stops everyone");
+    else if (g.canary === "blocks") on.push("a decoy stops everyone and its output is withheld");
+    else if (g.canary === "masks") on.push("a decoy stops everyone and is masked before the model reads it");
+    else not.push("decoys");
+    const joined = on.join(" · ");
+    const partial = best.v.status === "warn";
+    add(id, i.name, partial ? "warn" : "ok",
+        joined.charAt(0).toUpperCase() + joined.slice(1) + "." + (not.length ? ` Not covered: ${not.join(", ")}.` : "")
+          + (partial ? " Some of its hooks are missing, so some of this may not fire." : ""),
+        partial ? `Re-install hooks (\`agentbar install-hooks\`), then start a new ${i.name} session.` : null);
+
+    // Where it fails open.
+    const fo = `${id}.failopen`;
+    if (i.id === "claude") {
+      let root = null; try { root = JSON.parse(best.text); } catch {}
+      const managedText = read(managed);
+      let m = null; try { m = managedText ? JSON.parse(managedText) : null; } catch {}
+      if (root && root.disableAllHooks === true) {
+        add(fo, "Claude Code runs its hooks", "fail", "disableAllHooks is on in ~/.claude/settings.json: no hook runs, AgentBar's included.",
+            "Take disableAllHooks out of ~/.claude/settings.json, then start a new session.");
+      } else if (m && m.allowManagedHooksOnly === true) {
+        if (managedText.replace(/\\\//g, "/").includes(HOOKS_PATH_MARKER)) {
+          add(fo, "Claude Code's hooks are locked", "ok", "allowManagedHooksOnly is on and AgentBar's hooks are in the managed settings: an agent cannot edit them away.");
+        } else {
+          add(fo, "Claude Code's hooks are locked", "fail", `allowManagedHooksOnly is on in ${managed}, so the hooks in ~/.claude/settings.json — AgentBar's — never run.`,
+              "Put AgentBar's hooks into the managed settings too, or ask whoever manages this machine to turn allowManagedHooksOnly off.");
+        }
+      } else {
+        add(fo, "Claude Code's hooks are locked", "warn", "An agent may edit ~/.claude/settings.json and take AgentBar's hooks out. AgentBar notices when they change, after the fact.",
+            `To lock them, an administrator copies AgentBar's hooks into ${managed} with "allowManagedHooksOnly": true.`);
+      }
+    } else if (i.id === "codex") {
+      const cfg = path.join(H, ".codex/config.toml");
+      const toml = read(cfg) || "";
+      if (toml.includes("# >>> agentbar >>>")) {
+        if (toml.includes(`hooks.state."${cfg}:session_start:`)) {
+          add(fo, "Codex runs AgentBar's hooks", "ok", "Accepted in Codex, so they run in every session, auto mode included.");
+        } else {
+          add(fo, "Codex runs AgentBar's hooks", "warn", "Not accepted yet. Codex skips a hook nobody accepted, so a stop or a tripwire lets every call through.",
+              "Start a Codex session and accept the hooks it asks about (/hooks).");
+        }
+      }
+    } else if (i.id === "copilot") {
+      const pre = (HOOK_WIRING.copilot || []).find((e) => e.event === "PreToolUse");
+      const secs = (pre && pre.timeout) || 5;
+      add(fo, "Copilot waits for the hook", "warn", `Copilot lets a tool call through when a pre-tool hook runs past its timeout (${secs} s here), so a stop on a busy machine can miss a call.`,
+          "Nothing to switch: it fails open by design. If it happens, raise timeoutSec on PreToolUse in ~/.copilot/hooks/agentbar.json.");
+    }
+
+    tamperRow(i);
+  }
+
+  // Changed underneath (Protection.tamper).
+  function tamperRow(i) {
+    const id = `protect.${i.id}`;
+    const known = i.configs.filter((rel) => baseline["~/" + rel] && typeof baseline["~/" + rel].hash === "string");
+    if (known.length) {
+      const changed = [];
+      for (const rel of known) {
+        const h = hookFingerprint(i.id, read(path.join(H, rel)));
+        if (h === null || h === baseline["~/" + rel].hash) continue;
+        changed.push(`${h === "" ? "removed from" : "edited in"} ~/${rel}`);
+      }
+      const when = ledgerDay(Math.max(...known.map((rel) => Number(baseline["~/" + rel].ts) || 0)));
+      const t = `${i.name}'s hooks are as AgentBar left them`;
+      if (!changed.length) add(`${id}.tamper`, t, "ok", `Unchanged since AgentBar wrote them on ${when}.`);
+      else add(`${id}.tamper`, t, "warn", `AgentBar's hooks were ${changed.join("; ")} since it wrote them on ${when}, by something other than AgentBar.`,
+               "If that was not you, an agent may have edited its own settings: look at the file, then re-install hooks (`agentbar install-hooks`).");
+    }
+  }
+
+  // Grok Build: not wired by AgentBar; a hook wired by hand fails open unless failClosed.
+  if (there(path.join(H, ".grok"))) {
+    const closed = [".grok/settings.json", ".grok/hooks.json", ".grok/config.json"]
+      .some((rel) => /"failClosed"\s*:\s*true/.test(read(path.join(H, rel)) || ""));
+    if (closed) add("protect.grok", "Grok Build", "ok", "Not wired by AgentBar; a hook in its config sets failClosed, so a hook that fails refuses.");
+    else add("protect.grok", "Grok Build", "warn", "Not wired by AgentBar. A hook wired into it by hand fails open unless it sets failClosed.",
+             "Set \"failClosed\": true on any hook you wire into Grok Build.");
+  }
+  return out;
+}
+
+function printChecks(out, json) {
+  if (json) return console.log(JSON.stringify(out, null, 2));
+  const paint = { ok: green, warn: yellow, fail: red, skipped: dim };
+  for (const c of out) {
+    console.log(`${paint[c.status](c.status.padEnd(7))} ${bold(c.id.padEnd(28))} ${c.title}`);
+    if (c.detail) console.log(`        ${dim(c.detail)}`);
+    if (c.fix) console.log(`        ${yellow("fix:")} ${c.fix}`);
+  }
+  const bad = out.filter((c) => c.status === "fail").length;
+  const warn = out.filter((c) => c.status === "warn").length;
+  console.log(`\n${out.length} checks - ${bad} failed - ${warn} worth a look`);
 }
 
 function doctor(json) {
@@ -5184,7 +5497,8 @@ if (require.main !== module) {
                      loadWireEnabled, effectiveDisabled, modWired, modUnwired,
                      displayName, sessions, plausibleTime, HOOK_WIRING, wiringVerdict, wiringCommand,
                      laneFolder, laneSlug, lanePlace, laneFiles,
-                     parseLsofListeners, matchPorts };
+                     parseLsofListeners, matchPorts,
+                     hookFingerprint, hookChanges, protectionChecks, INTEGRATIONS };
 } else switch (cmd) {
   case "status": case undefined: printStatus(json); break;
   case "requests": printRequests(json); break;
@@ -5199,10 +5513,10 @@ if (require.main !== module) {
   case "rules": printRules(json); break;
   case "forget": forget(); break;
   case "ledger": ledgerCmd(argv, json); break;
-  case "doctor": doctor(json); break;
-  case "install-hooks": refuseUnderCustomBase(cmd); installHooks({ args: argv }); break;
-  case "wire": refuseUnderCustomBase(cmd); setWired(argv, true); break;
-  case "unwire": refuseUnderCustomBase(cmd); setWired(argv, false); break;
+  case "doctor": argv.includes("--protection") ? printChecks(protectionChecks(), json) : doctor(json); break;
+  case "install-hooks": refuseUnderCustomBase(cmd); tamperSweep(); installHooks({ args: argv }); tamperRecord(); break;
+  case "wire": refuseUnderCustomBase(cmd); tamperSweep(); setWired(argv, true); tamperRecord(); break;
+  case "unwire": refuseUnderCustomBase(cmd); tamperSweep(); setWired(argv, false); tamperRecord(); break;
   case "report": reportSession(argv); break;
   case "away": awayCmd(argv, json); break;
   case "session": sessionCmd(argv, json); break;
@@ -5269,6 +5583,7 @@ if (require.main !== module) {
   agentbar ledger verify [file]   is the decision ledger as it was written? names the first bad line;
                                   exits 0 intact, 1 broken, 2 partly unproven [--json]
   agentbar doctor [--json]        why an agent isn't showing up: hooks, node path, permissions
+  agentbar doctor --protection    what protects each agent, where it fails open, hooks changed underneath
   agentbar report --agent ID --state STATE [--label L] [--name N] [--project P] [--cwd C]
                  [--session S] [--pid N] [--prompt T] [--recap T]
                                   show any agent: one row per call; STATE is
