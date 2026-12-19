@@ -66,10 +66,17 @@ gh workflow enable ci.yml -R "$REPO"
 git push origin main
 SHA="$(git rev-parse HEAD)"
 RID=""
-for _ in $(seq 60); do
-  RID="$(gh run list -R "$REPO" --workflow ci.yml --commit "$SHA" --event push --limit 1 \
+# A PR merged on GitHub while CI was off pushed main with no run, and the push
+# above then has nothing to send: after half a minute, ask for a run by hand.
+EVENT=push
+for i in $(seq 60); do
+  RID="$(gh run list -R "$REPO" --workflow ci.yml --commit "$SHA" --event "$EVENT" --limit 1 \
            --json databaseId -q '.[0].databaseId')"
   [ -n "$RID" ] && break
+  if [ "$i" = 6 ]; then
+    EVENT=workflow_dispatch
+    gh workflow run ci.yml -R "$REPO" --ref main
+  fi
   sleep 5
 done
 [ -n "$RID" ] || fail "no CI run started for $SHA"
