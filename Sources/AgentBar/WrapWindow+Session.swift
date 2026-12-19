@@ -99,7 +99,15 @@ final class SessionPage: WrapDrawnPage {
         h += 36 + 60 + 20
         h += model.events.isEmpty ? 0 : 36 + CGFloat(model.events.count) * 22 + 20
         let cmds = model.commands.prefix(Self.maxCommands)
-        h += 36 + max(cmds.reduce(0) { $0 + 22 + CGFloat($1.external.count) * 16 + ($1.risky && !$1.protected ? 16 : 0) }, 40) + 20
+        // Spelled out with types: as one closure expression it took the CI
+        // runner's type checker past its time limit.
+        var cmdsHeight: CGFloat = 0
+        for c in cmds {
+            let external: CGFloat = CGFloat(c.external.count) * 16
+            let unprotected: CGFloat = (c.risky && !c.protected) ? 16 : 0
+            cmdsHeight += 22 + external + unprotected
+        }
+        h += 36 + max(cmdsHeight, 40) + 20
         h += model.approvals.isEmpty ? 0 : 36 + CGFloat(min(model.approvals.count, Self.maxApprovals)) * 22 + 20
         _ = w
         return max(h + 40, 480)
