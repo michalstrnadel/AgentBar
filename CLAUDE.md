@@ -149,8 +149,13 @@ open "build/AgentBar.app"
    start there. Rules own a Settings page (`RulesView`, `RuleSheet`), and that sheet
    spends most of its room on the rule's edges rather than on its fields.
 4. Hooks must never block the host agent: async, atomic writes, exit fast.
-   Sole exception: `permission.js` blocks while the session is already waiting on
-   the human, and must always time out silently to the normal terminal prompt.
+   Two exceptions, both bounded. `permission.js` blocks while the session is already
+   waiting on the human, and must always time out silently to the normal terminal
+   prompt. And since v2 the rewind snapshot taken before a **risky shell command**
+   (`Scripts/hooks/snapshot.js`, its table only) runs synchronously, because a
+   snapshot that races `rm -rf` saves nothing: it gets at most 300 ms, and over
+   budget it is abandoned, the command noted "unprotected" on the tape, and the hook
+   exits as if it had never tried. A turn's snapshot always runs detached.
 5. Adding an agent: entry in `Agents.swift`, sprite in `Sources/AgentBar/Sprites/`,
    optional hook dir in `Scripts/hooks/<agent>/` plus its installer step in
    `HookInstaller.swift` AND the Linux CLI's `install-hooks`, and the agent id in
