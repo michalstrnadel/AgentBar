@@ -42,6 +42,8 @@ jobs:
         run: ./Scripts/test/tripwire-test.sh
       - name: Run MCP server test suite
         run: ./Scripts/test/mcp-test.sh
+      - name: Run lanes test suite
+        run: ./Scripts/test/lanes-test.sh
       - name: Run cloud poller test suite
         run: node --test Scripts/cloud/test/*.test.js
 

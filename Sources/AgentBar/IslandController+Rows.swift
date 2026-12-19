@@ -290,7 +290,7 @@ extension IslandController {
     /// terminal forward and nothing else: no defer, no answer (`bringForward`).
     func collisionNote(for s: Session, width: CGFloat) -> NSView? {
         guard let mark = s.collision else { return nil }
-        let note = IslandCollisionNote(mark: mark) { [weak self] in
+        let note = IslandCollisionNote(mark: mark, session: s) { [weak self] in
             guard let other = self?.sessions.first(where: { $0.id == mark.target }) else {
                 NSSound.beep()
                 return

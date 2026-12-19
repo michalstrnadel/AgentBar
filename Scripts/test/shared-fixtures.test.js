@@ -179,3 +179,16 @@ test("ledger chain: the CLI's verdict without a key is the app's", () => {
     if (c.noKey.line !== undefined) assert.equal(r.firstBreak && r.firstBreak.line, c.noKey.line, `${c.name}: line`);
   }
 });
+
+test("lane plan: the CLI's worktree place, branch and files are the app's", () => {
+  const f = fixture("lane-plan");
+  for (const s of f.slugs) assert.equal(cli.laneSlug(s.agent, s.session), s.slug, `slug ${JSON.stringify(s)}`);
+  for (const d of f.folders) assert.equal(cli.laneFolder(d.top), d.folder, `folder ${d.top}`);
+  assert.ok(f.cases.length >= 7);
+  for (const c of f.cases) {
+    const taken = new Set(c.existing);
+    const p = cli.lanePlace(c.top, c.agent, c.session, new Set(c.branches), (x) => taken.has(x));
+    assert.deepEqual(p, c.expect.place, `${c.name}: place`);
+    assert.deepEqual(cli.laneFiles(c.edits, c.top), c.expect.files, `${c.name}: files`);
+  }
+});

@@ -12,6 +12,14 @@ All notable changes to AgentBar are documented here. This project follows
   points, collisions, tripwire trips and whether you pressed stop. It cannot
   approve, answer, stop, rewind or change anything.
   `claude mcp add agentbar -- agentbar mcp`.
+- **Move to Its Own Worktree…** on a collision: when two agents collide,
+  right-click the collision (or the row) and AgentBar makes a worktree beside the
+  repo on a new `lane/…` branch from the last commit, then opens the launcher there
+  with the same agent and a prompt saying why. Nothing in your checkout changes,
+  uncommitted work stays where it is, and the session keeps running.
+- **`agentbar lane <session> [--yes]`**: the same move from the command line, a dry
+  run until `--yes`, and it prints the diff, merge and `worktree remove` commands
+  for later.
 - **A Raycast extension** (`integrations/raycast`): **Agents** lists your sessions,
   the waiting ones first, and Enter jumps to the session; **Usage** shows limits and
   spend; **New Task** fills in the launcher, and nothing starts until you press

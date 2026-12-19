@@ -332,6 +332,35 @@ struct SharedFixtureTests {
         }
     }
 
+    // MARK: - Lanes
+
+    @Test func lanePlanMatchesTheCLI() throws {
+        let f = try Self.load("lane-plan")
+        for s in f["slugs"] as? [[String: String]] ?? [] {
+            #expect(Lanes.slug(agent: s["agent"] ?? "", session: s["session"] ?? "") == s["slug"], "slug \(s)")
+        }
+        for d in f["folders"] as? [[String: String]] ?? [] {
+            #expect(Lanes.folder(top: d["top"] ?? "") == d["folder"], "folder \(d)")
+        }
+        let cases = Self.cases(f)
+        #expect(cases.count >= 7)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let taken = Set(c["existing"] as? [String] ?? [])
+            let place = Lanes.place(top: c["top"] as? String ?? "", agent: c["agent"] as? String ?? "",
+                                    session: c["session"] as? String ?? "",
+                                    branches: Set(c["branches"] as? [String] ?? []), exists: { taken.contains($0) })
+            let expect = c["expect"] as? [String: Any] ?? [:]
+            if let e = expect["place"] as? [String: String] {
+                #expect(place == Lanes.Place(path: e["path"] ?? "", branch: e["branch"] ?? ""), "\(name): place")
+            } else {
+                #expect(place == nil, "\(name): place")
+            }
+            #expect(Lanes.files(edits: c["edits"] as? [String] ?? [], top: c["top"] as? String ?? "")
+                    == expect["files"] as? [String], "\(name): files")
+        }
+    }
+
     /// `$LIVE`, `$DEAD`, `$NOW` and `$NOW-N`, exactly as the CLI half fills them.
     static func filled(_ row: String, now: Int, live: Int) -> String {
         var out = row.replacingOccurrences(of: "$LIVE", with: "\(live)")

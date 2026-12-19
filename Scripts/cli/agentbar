@@ -4318,6 +4318,116 @@ function rewindCmd(args, json) {
   printRestore(snap.restore(base_), json);
 }
 
+// MARK: - Lanes (mirrors Sources/AgentBar/Lanes.swift; pinned by Tests/Fixtures/lane-plan)
+
+// One colliding session moved into a git worktree of its own: `git worktree add -b
+// lane/<agent>-<id> <repo>-lanes/<agent>-<id> HEAD` and nothing else. Uncommitted
+// work stays where it is (it is shared with the other agent); the files the session
+// edited are listed so the agent started there can bring over what is its own.
+const LANE_PREFIX = "lane/";
+function stdPath(p) { const n = path.normalize(p); return n.length > 1 ? n.replace(/\/+$/, "") : n; }
+function laneFolder(top) {
+  const t = stdPath(top);
+  const parent = path.dirname(t);
+  if (path.basename(parent).endsWith("-lanes")) return parent;
+  return path.join(parent, path.basename(t) + "-lanes");
+}
+function laneSlug(agent, session) {
+  const clean = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const a = clean(agent).slice(0, 20).replace(/^-+|-+$/g, "");
+  const id = clean(session).replace(/-/g, "").slice(0, 6);
+  return (a || "agent") + "-" + (id || "session");
+}
+function lanePlace(top, agent, session, branches, exists) {
+  const dir = laneFolder(top);
+  const base = laneSlug(agent, session);
+  for (let n = 1; n <= 99; n++) {
+    const name = n === 1 ? base : `${base}-${n}`;
+    const p = { path: path.join(dir, name), branch: LANE_PREFIX + name };
+    if (!branches.has(p.branch) && !exists(p.path)) return p;
+  }
+  return null;
+}
+function laneFiles(edits, top) {
+  const root = stdPath(top);
+  const seen = new Set(), out = [];
+  for (const p of edits.slice().reverse()) {
+    const std = stdPath(p);
+    if (!std.startsWith(root + "/")) continue;
+    const rel = std.slice(root.length + 1);
+    if (rel && !seen.has(rel)) { seen.add(rel); out.push(rel); }
+  }
+  return out;
+}
+// realpath of the path, or of its nearest existing ancestor with the rest put back
+// (Collisions.canonical).
+function canonicalPath(p) {
+  const std = stdPath(p);
+  if (!std.startsWith("/")) return std;
+  try { return fs.realpathSync(std); } catch {}
+  const parent = path.dirname(std);
+  if (parent === std) return std;
+  return path.join(canonicalPath(parent), path.basename(std));
+}
+
+function lanePlan(s) {
+  if (!gitTool) return { ok: false, error: "git is not installed" };
+  if (s.entrypoint === "cloud" || !s.cwd || !fs.existsSync(s.cwd)) return { ok: false, error: "the session has no folder on this machine" };
+  const cwd = canonicalPath(s.cwd);
+  const rawTop = (git(["rev-parse", "--show-toplevel"], cwd) || "").trim();
+  if (!rawTop) return { ok: false, error: `${s.cwd} is not inside a git repository` };
+  const top = canonicalPath(rawTop);
+  const head = (git(["rev-parse", "--verify", "--short", "HEAD^{commit}"], top) || "").trim();
+  if (!head) return { ok: false, error: "the repository has no commit yet, so there is nothing to start a worktree from" };
+  const branches = new Set((git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], top) || "").split("\n").filter(Boolean));
+  const place = lanePlace(top, s.agent || "", s.id, branches, (p) => fs.existsSync(p));
+  if (!place) return { ok: false, error: "every lane name for this session is already taken" };
+  const files = laneFiles(rowEdits(s).map((e) => canonicalPath(e.path)), top);
+  return { ok: true, session: s.id, agent: s.agent || "", top, head, path: place.path, branch: place.branch, files };
+}
+
+// `agentbar lane <session-id>` — dry run unless --yes.
+function laneCmd(args, json) {
+  const id = args.find((a) => !a.startsWith("--"));
+  const fail = (msg, code = 1) => {
+    if (json) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
+    else console.error(`${BRAND.cli} lane: ${msg}`);
+    process.exitCode = code;
+  };
+  if (!id) return fail(`which session? ${BRAND.cli} lane <session-id> [--yes] (ids: ${BRAND.cli} status --json)`, 2);
+  const all = sessions();
+  const hits = all.filter((s) => s.id === id).length ? all.filter((s) => s.id === id) : all.filter((s) => s.id.startsWith(id));
+  if (!hits.length) return fail(`no live session ${id}`);
+  if (hits.length > 1) return fail(`${id} matches ${hits.length} sessions: ${hits.map((s) => s.id).join(", ")}`, 2);
+  const plan = lanePlan(hits[0]);
+  if (!plan.ok) return fail(plan.error);
+  const yes = args.includes("--yes");
+  if (yes) {
+    const r = require("child_process").spawnSync(gitTool,
+      ["-C", plan.top, "worktree", "add", "-b", plan.branch, plan.path, "HEAD"],
+      { encoding: "utf8", timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    if (r.status !== 0) {
+      const lines = `${r.stderr || ""}\n${r.stdout || ""}`.split("\n").filter(Boolean);
+      return fail(lines.find((l) => /^(fatal|error):/.test(l)) || lines.pop() || "git refused to create the worktree");
+    }
+  }
+  const out = Object.assign({ created: yes }, plan);
+  if (json) { delete out.ok; console.log(JSON.stringify(out, null, 2)); return; }
+  console.log(`${bold(yes ? "Created" : "Would create (dry run)")} a worktree for ${plan.agent || "?"} ${plan.session}`);
+  console.log(`  ${plan.path}`);
+  console.log(`  on new branch ${plan.branch}, from ${plan.head} (the last commit of ${plan.top})`);
+  console.log(dim(`  Nothing in ${plan.top} changes: uncommitted work stays there, and so does the session.`));
+  if (plan.files.length) {
+    console.log(`  Its uncommitted edits to bring over by hand (only its own — the other agent edits there too):`);
+    for (const f of plan.files.slice(0, 20)) console.log(`    ${f}   ${dim(`git -C ${plan.top} diff -- ${f}`)}`);
+  }
+  if (!yes) { console.log(dim(`  Run again with --yes to create it.`)); return; }
+  console.log(`  Start the agent there: cd ${JSON.stringify(plan.path)}`);
+  console.log(dim(`  Later — see what it did: git -C ${JSON.stringify(plan.top)} diff ${plan.head}...${plan.branch}`));
+  console.log(dim(`          take it:         git -C ${JSON.stringify(plan.top)} merge ${plan.branch}`));
+  console.log(dim(`          drop the lane:   git -C ${JSON.stringify(plan.top)} worktree remove ${JSON.stringify(plan.path)}`));
+}
+
 // MARK: - Stop
 
 function stopEngine() {
@@ -4663,7 +4773,8 @@ const json = argv.includes("--json");
 if (require.main !== module) {
   module.exports = { verifyLedger, ledgerSummary, chainedLines, readRules, decisionShape, decisionShapeOfCall, decisionVerb, parseWireDisabled, loadWireDisabled,
                      loadWireEnabled, effectiveDisabled, modWired, modUnwired,
-                     displayName, sessions, plausibleTime, HOOK_WIRING, wiringVerdict, wiringCommand };
+                     displayName, sessions, plausibleTime, HOOK_WIRING, wiringVerdict, wiringCommand,
+                     laneFolder, laneSlug, lanePlace, laneFiles };
 } else switch (cmd) {
   case "status": case undefined: printStatus(json); break;
   case "requests": printRequests(json); break;
@@ -4691,6 +4802,7 @@ if (require.main !== module) {
   case "policy": policyCmd(argv.filter((a) => a !== "--json"), json); break;
   case "resume": resumeCmd(json); break;
   case "mcp": mcpServe(); break;
+  case "lane": laneCmd(argv.filter((a) => a !== "--json"), json); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
@@ -4719,6 +4831,9 @@ if (require.main !== module) {
   agentbar resume                 let them go on; frozen commands continue where they were
   agentbar tripwire [loop N|off] [burn USD|off]   stop everyone on a loop or a spend rate (off by default)
   agentbar canary arm|disarm|status               decoy secrets; one in a tool's output stops everyone
+  agentbar lane <session> [--yes] move a colliding session to a git worktree of its own: a new
+                                  branch from the last commit beside the repo; dry run without --yes.
+                                  Nothing in the checkout changes, and the session keeps running
   agentbar policy check [dir]     what this repo's .agentbar/policy.yml refuses or asks (it can never allow)
   agentbar mcp                    a read-only MCP server on stdio: sessions, usage, decisions, rewind
                                   points, collisions, trips, whether stopped. It answers nothing

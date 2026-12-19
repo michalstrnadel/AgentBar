@@ -1,0 +1,75 @@
+{
+  "about": "Where `Move to Its Own Worktree…` (Lanes.swift) and `agentbar lane` put a session's worktree, what its branch is called, and which of its edited files are listed. Read by Tests/AgentBarTests/SharedFixtureTests.swift and Scripts/test/shared-fixtures.test.js. `existing` are paths taken on disk; `expect.place` null means no free name.",
+  "slugs": [
+    { "agent": "claude", "session": "3F2A91C4-77b0-4e0e-9a51-0d1c2e3f4a5b", "slug": "claude-3f2a91" },
+    { "agent": "codex", "session": "019a-77ff-12", "slug": "codex-019a77" },
+    { "agent": "", "session": "", "slug": "agent-session" },
+    { "agent": "My Bridge!", "session": "x", "slug": "my-bridge-x" },
+    { "agent": "claude", "session": "../../etc", "slug": "claude-etc" },
+    { "agent": "ÉDIT", "session": "~~~", "slug": "dit-session" },
+    { "agent": "a-very-long-agent-name-from-a-bridge", "session": "abc", "slug": "a-very-long-agent-na-abc" }
+  ],
+  "folders": [
+    { "top": "/work/webshop", "folder": "/work/webshop-lanes" },
+    { "top": "/work/webshop/", "folder": "/work/webshop-lanes" },
+    { "top": "/work/webshop-lanes/claude-3f2a91", "folder": "/work/webshop-lanes" },
+    { "top": "/work/x/../webshop", "folder": "/work/webshop-lanes" }
+  ],
+  "cases": [
+    {
+      "name": "first lane of a session",
+      "top": "/work/webshop", "agent": "claude", "session": "3f2a91c4-77b0",
+      "branches": ["main"], "existing": [],
+      "edits": ["/work/webshop/src/auth.ts", "/work/webshop/README.md", "/work/webshop/src/auth.ts"],
+      "expect": { "place": { "path": "/work/webshop-lanes/claude-3f2a91", "branch": "lane/claude-3f2a91" },
+                  "files": ["src/auth.ts", "README.md"] }
+    },
+    {
+      "name": "a branch of that name is taken: the next number",
+      "top": "/work/webshop", "agent": "claude", "session": "3f2a91c4",
+      "branches": ["main", "lane/claude-3f2a91"], "existing": [],
+      "edits": [],
+      "expect": { "place": { "path": "/work/webshop-lanes/claude-3f2a91-2", "branch": "lane/claude-3f2a91-2" },
+                  "files": [] }
+    },
+    {
+      "name": "a folder of that name is taken: the next number",
+      "top": "/work/webshop", "agent": "codex", "session": "abcdef99",
+      "branches": [], "existing": ["/work/webshop-lanes/codex-abcdef", "/work/webshop-lanes/codex-abcdef-2"],
+      "edits": [],
+      "expect": { "place": { "path": "/work/webshop-lanes/codex-abcdef-3", "branch": "lane/codex-abcdef-3" },
+                  "files": [] }
+    },
+    {
+      "name": "edits outside the repository are not listed, nor a sibling that only shares the prefix",
+      "top": "/work/webshop", "agent": "gemini", "session": "s1",
+      "branches": [], "existing": [],
+      "edits": ["/work/webshop-old/a.ts", "/tmp/scratch.txt", "/work/webshop/b.ts", "/work/webshop"],
+      "expect": { "place": { "path": "/work/webshop-lanes/gemini-s1", "branch": "lane/gemini-s1" },
+                  "files": ["b.ts"] }
+    },
+    {
+      "name": "spellings of one file count once, newest first",
+      "top": "/work/webshop", "agent": "claude", "session": "s2",
+      "branches": [], "existing": [],
+      "edits": ["/work/webshop/a.ts", "/work/webshop/src/../b.ts", "/work/webshop/./a.ts"],
+      "expect": { "place": { "path": "/work/webshop-lanes/claude-s2", "branch": "lane/claude-s2" },
+                  "files": ["a.ts", "b.ts"] }
+    },
+    {
+      "name": "a lane of a lane goes beside it",
+      "top": "/work/webshop-lanes/claude-3f2a91", "agent": "codex", "session": "77",
+      "branches": [], "existing": [],
+      "edits": ["/work/webshop-lanes/claude-3f2a91/x.ts"],
+      "expect": { "place": { "path": "/work/webshop-lanes/codex-77", "branch": "lane/codex-77" },
+                  "files": ["x.ts"] }
+    },
+    {
+      "name": "every name taken: none",
+      "top": "/w/r", "agent": "a", "session": "b",
+      "branches": ["lane/a-b", "lane/a-b-2", "lane/a-b-3", "lane/a-b-4", "lane/a-b-5", "lane/a-b-6", "lane/a-b-7", "lane/a-b-8", "lane/a-b-9", "lane/a-b-10", "lane/a-b-11", "lane/a-b-12", "lane/a-b-13", "lane/a-b-14", "lane/a-b-15", "lane/a-b-16", "lane/a-b-17", "lane/a-b-18", "lane/a-b-19", "lane/a-b-20", "lane/a-b-21", "lane/a-b-22", "lane/a-b-23", "lane/a-b-24", "lane/a-b-25", "lane/a-b-26", "lane/a-b-27", "lane/a-b-28", "lane/a-b-29", "lane/a-b-30", "lane/a-b-31", "lane/a-b-32", "lane/a-b-33", "lane/a-b-34", "lane/a-b-35", "lane/a-b-36", "lane/a-b-37", "lane/a-b-38", "lane/a-b-39", "lane/a-b-40", "lane/a-b-41", "lane/a-b-42", "lane/a-b-43", "lane/a-b-44", "lane/a-b-45", "lane/a-b-46", "lane/a-b-47", "lane/a-b-48", "lane/a-b-49", "lane/a-b-50", "lane/a-b-51", "lane/a-b-52", "lane/a-b-53", "lane/a-b-54", "lane/a-b-55", "lane/a-b-56", "lane/a-b-57", "lane/a-b-58", "lane/a-b-59", "lane/a-b-60", "lane/a-b-61", "lane/a-b-62", "lane/a-b-63", "lane/a-b-64", "lane/a-b-65", "lane/a-b-66", "lane/a-b-67", "lane/a-b-68", "lane/a-b-69", "lane/a-b-70", "lane/a-b-71", "lane/a-b-72", "lane/a-b-73", "lane/a-b-74", "lane/a-b-75", "lane/a-b-76", "lane/a-b-77", "lane/a-b-78", "lane/a-b-79", "lane/a-b-80", "lane/a-b-81", "lane/a-b-82", "lane/a-b-83", "lane/a-b-84", "lane/a-b-85", "lane/a-b-86", "lane/a-b-87", "lane/a-b-88", "lane/a-b-89", "lane/a-b-90", "lane/a-b-91", "lane/a-b-92", "lane/a-b-93", "lane/a-b-94", "lane/a-b-95", "lane/a-b-96", "lane/a-b-97", "lane/a-b-98", "lane/a-b-99"],
+      "existing": [], "edits": [],
+      "expect": { "place": null, "files": [] }
+    }
+  ]
+}
