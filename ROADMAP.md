@@ -110,7 +110,9 @@ stars.
 ## What AgentBar won't do
 
 - Its own model, or AI that decides for you.
-- An IDE, or worktree orchestration.
+- An IDE, or worktree orchestration. When two agents collide, one click on the
+  collision moves the session you picked to a worktree of its own and opens the
+  launcher there; AgentBar never moves, starts or merges anything on its own.
 - Reselling tokens, or routing your sessions through a cloud.
 - Resuming agents on its own.
 - Telemetry without opt-in.

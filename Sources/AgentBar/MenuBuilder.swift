@@ -38,7 +38,10 @@ enum MenuBuilder {
                 // Collision Radar line when another session is on the same file.
                 func addRow() {
                     menu.addItem(item)
-                    if let note = collisionItem(for: s, controller: controller) { menu.addItem(note) }
+                    if let note = collisionItem(for: s, controller: controller) {
+                        menu.addItem(note)
+                        if let lane = laneItem(for: s) { menu.addItem(lane) }
+                    }
                 }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
                 // Cloud rows get no approval affordances: there is no local hook a

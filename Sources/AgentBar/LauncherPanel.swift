@@ -45,6 +45,9 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// AgentBar from that session, so the hint says so — but it came from a click
     /// the person made, so one Return starts it, as for anything they chose.
     private var handedFrom: String?
+    /// The branch of a lane the launcher was opened in (`Lanes`): the hint names it,
+    /// so the person sees where the new session will run before pressing Return.
+    private var lane: String?
     private var shownAt = Date.distantPast
 
     // MARK: - Showing
@@ -65,7 +68,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// on screen and selected rather than implied. An agent id this machine cannot
     /// start is dropped and the usual first agent stays chosen — a link naming
     /// something that is not installed is not a reason to show nothing.
-    func show(prefill: URLCommands.Prefill?, handedFrom: String? = nil) {
+    func show(prefill: URLCommands.Prefill?, handedFrom: String? = nil, lane: String? = nil) {
         projects = Launcher.recentProjects(sessions: Self.sessions(),
                                            history: HistoryStore.cached())
         agents = Launcher.launchableAgents()
@@ -101,6 +104,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
             fromLink = prefill != nil && handedFrom == nil
             armed = !fromLink
             self.handedFrom = keepTyped ? nil : handedFrom
+            self.lane = keepTyped ? nil : lane
         }
         shownAt = Date()
         if panel == nil { build() }
@@ -254,6 +258,8 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         if fromLink {
             text = armed ? "From a link · " + text
                          : "From a link — read it, then ⏎ twice · " + text
+        } else if let lane {
+            text = "In its own worktree on \(lane) — read it first · " + text
         } else if let from = handedFrom {
             text = "Carrying on from \(from) — read it first · " + text
         }

@@ -25,4 +25,27 @@ extension MenuBuilder {
         item.setAccessibilityLabel(m.spoken)
         return item
     }
+
+    /// The line under the note: move this row's own session to a worktree (`Lanes`).
+    /// Only while it collides and can be moved; same quiet type as the note, the
+    /// branch glyph in the mark column.
+    static func laneItem(for s: Session) -> NSMenuItem? {
+        guard let item = LaneMenu.shared.item(for: s) else { return nil }
+        item.attributedTitle = NSAttributedString(string: LaneMenu.title, attributes: [
+            .font: NSFont.menuFont(ofSize: 11),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        if let glyph = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular)) {
+            let width = menuMark(for: s.agent).size.width
+            let img = NSImage(size: NSSize(width: width, height: glyph.size.height), flipped: false) { r in
+                glyph.draw(in: NSRect(x: r.maxX - glyph.size.width, y: 0,
+                                      width: glyph.size.width, height: glyph.size.height))
+                return true
+            }
+            img.isTemplate = true
+            item.image = img
+        }
+        return item
+    }
 }
