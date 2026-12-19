@@ -19,6 +19,7 @@ extension WrapWindow {
     /// the row is about, and the replay is the turn that had started by then.
     func showReplay(_ subject: ReplayTurn.Subject) {
         leaveRewind()   // the card it borrows must be Your Day's, not the Rewind page
+        leaveUsage()
         let pane = enterReplay()
         pane.loading(subject)
         // AgentBar's own record of the waits only reaches back an hour and only

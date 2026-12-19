@@ -159,6 +159,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var notifyFailuresBox: NSSwitch!
     private var notifyQuietBox: NSSwitch!
     private var notifyCollisionsBox: NSSwitch!
+    private var notifyLimitsBox: NSSwitch!
+    private var providerStatusBox: NSSwitch!
+    private var notifyAwakeBox: NSSwitch!
     private var autoUpdateBox: NSSwitch!
 
     var sidebarItems: [SidebarItem] = []
@@ -441,6 +444,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                                action: #selector(toggleNotifications(_:)))
         notifyCollisionsBox = SettingsChrome.toggle(target: self,
                                                     action: #selector(toggleNotifications(_:)))
+        notifyLimitsBox = SettingsChrome.toggle(target: self,
+                                                action: #selector(toggleNotifications(_:)))
+        providerStatusBox = SettingsChrome.toggle(target: self, action: #selector(toggleProviderStatus(_:)))
+        notifyAwakeBox = SettingsChrome.toggle(target: self, action: #selector(toggleNotifications(_:)))
         notifyCaption = SettingsChrome.caption(Self.notifyCaptionText)
         // Telling someone where a switch lives is not the same as taking them there.
         // Shown only when macOS has actually refused, so it is never a button that
@@ -647,6 +654,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        control: notifyQuietBox),
                     SettingsChrome.row("When two sessions start editing one file, and you're away",
                                        control: notifyCollisionsBox),
+                    SettingsChrome.row("When a usage limit runs out or comes back, and you're away",
+                                       control: notifyLimitsBox),
+                    SettingsChrome.row("When Keep Awake is about to end while an agent works",
+                                       "Five minutes before, with Add 1 Hour and Let It Sleep.",
+                                       control: notifyAwakeBox),
                 ]),
                 SettingsChrome.card([
                     SettingsChrome.noteRow(notifyCaption),
@@ -689,15 +701,21 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 SettingsChrome.card([
                     SettingsChrome.row("Ask Anthropic for Claude's usage",
                                        "Claude keeps its percentages on its own servers. Sign "
-                                       + "in once and AgentBar asks every five minutes — the "
-                                       + "only network call it makes besides checking for "
-                                       + "updates.",
+                                       + "in once and AgentBar asks every five minutes. Off, "
+                                       + "it makes no call for usage at all.",
                                        control: claudeQuotaBox),
                     SettingsChrome.noteRow(quotaStatus),
                     SettingsChrome.customRow(buttonRow([quotaConnect, quotaCheck, quotaToken])),
                 ]),
                 SettingsChrome.header("Codex and Copilot need none of this — both are read "
                                       + "off this Mac."),
+                SettingsChrome.card([
+                    SettingsChrome.row("Show when a provider is having an outage",
+                                       "Asks the public status pages of Anthropic, OpenAI, GitHub "
+                                       + "and Cursor every five minutes. Shown in the usage report "
+                                       + "and the menu only while something is wrong.",
+                                       control: providerStatusBox),
+                ]),
                 SettingsChrome.card([
                     // Titled alone, like the quiet flag: the field is wider than the
                     // switch the caption column leaves room for.
@@ -969,6 +987,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
         notifyQuietBox.state = Notifier.Prefs.quiet ? .on : .off
         notifyCollisionsBox.state = Notifier.Prefs.collisions ? .on : .off
+        notifyLimitsBox.state = Notifier.Prefs.limits ? .on : .off
+        providerStatusBox.state = ProviderStatus.enabled ? .on : .off
+        notifyAwakeBox.state = Notifier.Prefs.awakeEnding ? .on : .off
         notifyTestButton.isEnabled = Notifier.Prefs.anyEnabled
         syncNotificationCaption()
         // Re-run on every show: the answer changes with what the user did outside
@@ -1387,6 +1408,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Turning either switch on asks macOS for permission the first time. A refusal
     /// un-ticks the box rather than leaving a setting that quietly does nothing, and
     /// the caption says where to change your mind.
+    @objc private func toggleProviderStatus(_ sender: NSSwitch) {
+        ProviderStatus.enabled = sender.state == .on
+        ProviderStatus.shared.sync()
+    }
+
     @objc private func toggleNotifications(_ sender: NSSwitch) {
         let turningOn = sender.state == .on
         // One selector, four boxes: the sender says which preference it owns, so
@@ -1397,6 +1423,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case self.notifyApprovalsBox: Notifier.Prefs.approvals = on
             case self.notifyFailuresBox: Notifier.Prefs.failures = on
             case self.notifyCollisionsBox: Notifier.Prefs.collisions = on
+            case self.notifyLimitsBox: Notifier.Prefs.limits = on
+            case self.notifyAwakeBox: Notifier.Prefs.awakeEnding = on
             default: Notifier.Prefs.quiet = on
             }
         }

@@ -29,6 +29,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// thing a banner can carry besides a verb, and the reason it is worth having —
     /// a refusal that says why steers the agent rather than stopping it.
     private static let denyNoteAction = "agentbar.denyNote"
+    /// Keep Mac Awake about to end while an agent works: more time, or let it end.
+    private static let awakeCategory = "agentbar.awake"
+    private static let awakeHourAction = "agentbar.awake.hour"
+    private static let awakeSleepAction = "agentbar.awake.sleep"
 
     /// Set by the app delegate so a tapped banner can find its request and session.
     var requests: (() -> [ApprovalRequest])?
@@ -80,7 +84,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             get { UserDefaults.standard.bool(forKey: "notifyCollisions") }
             set { UserDefaults.standard.set(newValue, forKey: "notifyCollisions") }
         }
-        static var anyEnabled: Bool { approvals || failures || quiet || collisions }
+        /// A usage limit ran out, or came back, while you were away. Wants no answer,
+        /// so it is away-only, like collisions: at the keyboard the meter said it.
+        static var limits: Bool {
+            get { UserDefaults.standard.bool(forKey: "notifyLimits") }
+            set { UserDefaults.standard.set(newValue, forKey: "notifyLimits") }
+        }
+        /// A timed Keep Mac Awake is five minutes from its end while an agent still
+        /// works. It wants an answer — more time, or let it end — which is what
+        /// earns a banner (CLAUDE.md rule 2); an ending with nothing working says
+        /// nothing.
+        static var awakeEnding: Bool {
+            get { UserDefaults.standard.bool(forKey: "notifyAwakeEnding") }
+            set { UserDefaults.standard.set(newValue, forKey: "notifyAwakeEnding") }
+        }
+        static var anyEnabled: Bool { approvals || failures || quiet || collisions || limits || awakeEnding }
 
         /// `notifyDone` is gone. Someone who ticked it wanted to hear about endings,
         /// so they get both of the switches that replaced it — once, and never again
@@ -154,6 +172,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                    intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: Self.plainCategory, actions: [],
                                    intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.awakeCategory, actions: [
+                UNNotificationAction(identifier: Self.awakeHourAction, title: "Add 1 Hour", options: []),
+                UNNotificationAction(identifier: Self.awakeSleepAction, title: "Let It Sleep", options: []),
+            ], intentIdentifiers: [], options: []),
         ])
     }
 
@@ -204,7 +226,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - What deserves a notification (pure, so it can be tested)
 
     struct Event: Equatable {
-        enum Kind: String, Equatable { case approval, question, failed, quiet, collision }
+        enum Kind: String, Equatable { case approval, question, failed, quiet, collision, limit }
         let id: String
         let kind: Kind
         let title: String
@@ -369,6 +391,50 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return (next, (since: next.startedAt, until: now))
     }
 
+    // MARK: - Limits
+
+    /// Last used percentage per "provider|window", for edge detection.
+    private var limitsSeen: [String: Double] = [:]
+    private var limitsPrimed = false
+
+    /// A window that reached 100%, or one that was nearly spent and started over.
+    /// Edges only, and only while away: a limit is not news to someone watching the
+    /// meter fill, and a reset nobody waited for is not worth a banner either.
+    static func limitEvents(previous: [String: Double], readings: [UsageCenter.Reading], away: Bool,
+                            enabled: Bool, now: Date = Date()) -> (post: [Event], seen: [String: Double]) {
+        var seen: [String: Double] = [:]
+        var out: [Event] = []
+        for r in readings where !r.isStale(now: now) {
+            for w in r.windows {
+                let key = r.provider + "|" + w.name
+                let used = w.expired(now: now) ? 0 : w.usedPercent
+                seen[key] = used
+                guard enabled, away, let before = previous[key] else { continue }
+                let title = UsagePage.windowTitle(w.name).lowercased()
+                if before < 100, used >= 100 {
+                    let back = w.resetsAt.map { " It resets \(UsagePage.relative($0, now: now))." } ?? ""
+                    out.append(Event(id: "limit:\(key):\(Int(now.timeIntervalSince1970))", kind: .limit,
+                                     title: "\(r.provider) \(title) limit reached",
+                                     body: "Agents on it will stop until it resets.\(back)", sessionId: ""))
+                } else if before >= 90, used < before - 40 {
+                    out.append(Event(id: "reset:\(key):\(Int(now.timeIntervalSince1970))", kind: .limit,
+                                     title: "\(r.provider) \(title) limit is back",
+                                     body: "It started over — \(Int((100 - used).rounded()))% left.", sessionId: ""))
+                }
+            }
+        }
+        return (out, seen)
+    }
+
+    func usageChanged(_ readings: [UsageCenter.Reading]) {
+        let away = screenLocked || InputIdle.seconds() >= Self.quietSettle
+        let (events, seen) = Self.limitEvents(previous: limitsPrimed ? limitsSeen : [:], readings: readings,
+                                              away: away, enabled: Prefs.limits)
+        limitsSeen = seen
+        limitsPrimed = true
+        for e in events { post(e) }
+    }
+
     // MARK: - Wiring
 
     func observe(_ sessions: [Session]) {
@@ -460,6 +526,31 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                   content: content, trigger: nil))
     }
 
+    /// The words of the Keep Mac Awake reminder. `carriesOn` is "Don't cut off
+    /// working agents": with it on, the Mac will not sleep under them anyway, and
+    /// the banner says so rather than threatening it.
+    static func awakeEndingText(end: Date, working: Int, carriesOn: Bool) -> (title: String, body: String) {
+        let agents = working == 1 ? "An agent is" : "\(working) agents are"
+        let title = "Keep Awake ends at \(KeepAwakePolicy.clock(end))"
+        let body = carriesOn
+            ? "\(agents) still working. The Mac stays up until they finish, then sleeps."
+            : "\(agents) still working, and the Mac may sleep under them."
+        return (title, body)
+    }
+
+    /// Posts the reminder. `KeepAwake` decides when; this only words and sends it.
+    func postAwakeEnding(end: Date, working: Int, carriesOn: Bool) {
+        let text = Self.awakeEndingText(end: end, working: working, carriesOn: carriesOn)
+        let content = UNMutableNotificationContent()
+        content.title = text.title
+        content.body = text.body
+        content.categoryIdentifier = Self.awakeCategory
+        content.userInfo = ["kind": "awake", "end": end.timeIntervalSince1970]
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "awake:\(Int(end.timeIntervalSince1970))", content: content,
+                                  trigger: nil))
+    }
+
     /// Everything on screen goes away — used when the user turns approvals off, so a
     /// banner posted a moment ago cannot outlive the setting that allowed it.
     func withdrawAll() {
@@ -512,6 +603,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler handler: @escaping () -> Void) {
         defer { handler() }
         let info = response.notification.request.content.userInfo
+        // The Keep Awake reminder: its buttons act on the deadline it was about,
+        // and only while that deadline is still the live one.
+        if info["kind"] as? String == "awake" {
+            guard let end = (info["end"] as? Double).map(Date.init(timeIntervalSince1970:)) else { return }
+            switch response.actionIdentifier {
+            case Self.awakeHourAction:
+                if KeepAwake.shared.deadline == end { KeepAwake.shared.extend(by: KeepAwake.extendHourStep) }
+            case Self.awakeSleepAction:
+                KeepAwake.shared.letItSleep(at: end)
+            default:
+                break
+            }
+            return
+        }
         let requestId = info["requestId"] as? String ?? ""
         let sessionId = info["sessionId"] as? String ?? ""
         let identity = info["requestIdentity"] as? String ?? ""

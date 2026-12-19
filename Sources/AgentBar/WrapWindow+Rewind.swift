@@ -10,6 +10,7 @@ import AppKit
 extension WrapWindow {
     func showRewind(session s: Session) {
         leaveReplay()
+        leaveUsage()
         let window = hostWindow
         let pane: RewindPane
         if let current = RewindPane.current { pane = current } else {

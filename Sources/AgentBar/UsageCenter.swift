@@ -137,6 +137,7 @@ final class UsageCenter {
             UsagePace.shared.record(fresh)
             UsageAttribution.shared.record(fresh)
             UsageSnapshotFile.write(fresh)
+            UsageHistory.shared.record(fresh)
             DispatchQueue.main.async {
                 let changed = fresh.map(Self.signature) != self.readings.map(Self.signature)
                 self.readings = fresh

@@ -40,6 +40,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     func show(_ range: DayWrap.Range = .today) {
         leaveReplay()   // WrapWindow+Replay.swift
         leaveRewind()   // WrapWindow+Rewind.swift
+        leaveUsage()    // WrapWindow+Usage.swift
         if window == nil { build() }
         self.range = range
         showingYear = false
@@ -54,6 +55,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     func showYear() {
         leaveReplay()   // WrapWindow+Replay.swift
         leaveRewind()   // WrapWindow+Rewind.swift
+        leaveUsage()    // WrapWindow+Usage.swift
         if window == nil { build() }
         showingYear = true
         rangeControl.selectedSegment = Self.ranges.count

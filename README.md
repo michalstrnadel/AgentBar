@@ -1137,7 +1137,9 @@ the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 Tiny hook scripts (Node.js) write one JSON file per session to `~/.agentbar/state.d/`.
 The app watches that folder and renders. No sockets, no daemons; the only network
 traffic is the update check against GitHub Releases — plus, only if you switch
-**Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`.
+**Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`, and
+the public status pages of Anthropic, OpenAI, GitHub and Cursor (each its own switch).
+Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook
 writes `requests.d/`, the app answers into `answers.d/`. The contract is
 [docs/protocol.md](docs/protocol.md); everything outside the Swift app (hooks,
