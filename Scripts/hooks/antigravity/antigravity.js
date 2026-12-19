@@ -62,6 +62,131 @@ const paired = (k, v) => (typeof v === "string"
   : v);
 const writeAtomic = (f, o) => { const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o, paired)); fs.renameSync(t, f); };
 
+const TAIL_BYTES = 131072;
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const endedTaskIDs = (entry, active) => {
+  const content = typeof entry.content === "string" ? entry.content : "";
+  if (!content || active.size === 0) return [];
+  const ended = [];
+  if (entry.type === "SYSTEM_MESSAGE" || entry.source === "SYSTEM") {
+    for (const tid of active) {
+      const re = new RegExp(`Task id\\s+"${escapeRegex(tid)}"\\s+(finished|was canceled|was cancelled|was killed|terminated|failed|exited)\\s+with result:`, "i");
+      if (re.test(content)) ended.push(tid);
+    }
+    return ended;
+  }
+  const stripped = content.replace(/^(Created|Completed) At:.*$/gim, "");
+  const taskMatch = /^Task:\s*(\S+)\s*$/im.exec(stripped);
+  const statusMatch = /^Status:\s*([A-Z]+)\b/im.exec(stripped);
+  if (taskMatch && statusMatch) {
+    const tid = taskMatch[1];
+    const st = statusMatch[1].toUpperCase();
+    if (st === "RUNNING") return [];
+    if (active.has(tid) && /^(DONE|KILLED|FAILED|CANCELLED|CANCELED|EXITED|TERMINATED)$/.test(st)) {
+      return [tid];
+    }
+  }
+  for (const tid of active) {
+    const e = escapeRegex(tid);
+    const re = new RegExp(
+      `Killed background task\\s+${e}(?:[.\\s]|$)` +
+      `|Task\\s+"${e}"\\s+(cancelled|canceled|killed)\\b` +
+      `|Wait cancelled \\(task\\s+${e}\\s+has already finished` +
+      `|cannot kill task\\s+"${e}"`,
+      "i"
+    );
+    if (re.test(stripped)) ended.push(tid);
+  }
+  return ended;
+};
+
+const TIMER_GRACE_MS = 60000;
+const taskDescription = (content) => {
+  const m = /^Task Description:[ \t]*(.*)$/m.exec(content);
+  return m ? m[1].trim() : "";
+};
+// `Timer: 3m, Prompt: …` -> 180000 ms; null for anything that is not a timer.
+const timerDurationMs = (desc) => {
+  const m = /^Timer:\s*((?:\d+(?:\.\d+)?[hms]\s*)+)/.exec(desc);
+  if (!m) return null;
+  const unit = { h: 3600000, m: 60000, s: 1000 };
+  let total = 0;
+  for (const [, n, u] of m[1].matchAll(/(\d+(?:\.\d+)?)([hms])/g)) total += parseFloat(n) * unit[u];
+  return total;
+};
+const isDaemon = (desc, commands) => !!desc && commands.some((cmd) => {
+  const first = String(cmd).split("\n")[0].trim();
+  return cmd.startsWith(desc) || (!!first && desc.startsWith(first));
+});
+// A fired timer wakes the agent with a message from sender=<tid> carrying the prompt.
+const firedTimer = (entry, tid) => (entry.type === "SYSTEM_MESSAGE" || entry.source === "SYSTEM")
+  && new RegExp(`sender=${escapeRegex(tid)}(\\s|$)`).test(entry.content);
+
+// Daemons are left out: the agent is not woken by them, so the turn is over.
+// Timers leave once fired, or past due + grace (a TimerCondition cancel leaves no trace).
+const activeBackgroundTasks = (entries, now = Date.now()) => {
+  const active = new Set(), timers = new Set(), deadlines = new Map();
+  let daemonCommands = [];
+  for (const o of entries) {
+    if (Array.isArray(o.tool_calls)) {
+      daemonCommands = o.tool_calls
+        .filter((c) => c && c.args && c.args.IsDaemon === true && typeof c.args.CommandLine === "string")
+        .map((c) => c.args.CommandLine);
+    }
+    const content = typeof o.content === "string" ? o.content : "";
+    if (!content) continue;
+    if (o.status === "RUNNING") {
+      const m = /with task id:\s*([^\s"',]+)/i.exec(content);
+      if (m && m[1]) {
+        const desc = taskDescription(content);
+        if (isDaemon(desc, daemonCommands)) continue;
+        active.add(m[1]);
+        const dur = timerDurationMs(desc);
+        if (dur !== null) {
+          timers.add(m[1]);
+          const start = Date.parse(o.created_at || "");
+          if (!Number.isNaN(start)) deadlines.set(m[1], start + dur + TIMER_GRACE_MS);
+        }
+        continue;
+      }
+    }
+    for (const tid of endedTaskIDs(o, active)) active.delete(tid);
+    for (const tid of timers) if (active.has(tid) && firedTimer(o, tid)) active.delete(tid);
+  }
+  for (const [tid, due] of deadlines) if (due <= now) active.delete(tid);
+  return active;
+};
+
+const hasActiveBackgroundTask = (transcriptPath, id) => {
+  const candidates = [];
+  if (transcriptPath && typeof transcriptPath === "string") candidates.push(transcriptPath);
+  if (id && id !== "unknown") {
+    for (const dir of ["antigravity", "antigravity-cli"]) {
+      candidates.push(path.join(os.homedir(), ".gemini", dir, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"));
+    }
+  }
+  const file = candidates.find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+  if (!file) return false;
+  try {
+    const stat = fs.statSync(file);
+    const len = Math.min(stat.size, TAIL_BYTES);
+    const offset = stat.size - len;
+    const buf = Buffer.alloc(len);
+    const fd = fs.openSync(file, "r");
+    try { fs.readSync(fd, buf, 0, len, offset); } finally { fs.closeSync(fd); }
+    const lines = buf.toString("utf8").split("\n");
+    if (offset > 0) lines.shift();
+    const entries = [];
+    for (const raw of lines) {
+      const s = raw.trim();
+      if (!s) continue;
+      try { entries.push(JSON.parse(s)); } catch {}
+    }
+    return activeBackgroundTasks(entries).size > 0;
+  } catch { return false; }
+};
+
 let _isApp;
 const isApp = () => {
   if (_isApp === undefined) {
@@ -107,11 +232,13 @@ function run() {
     } catch {}
     if (stopped) process.exit(0);
   }
-  const state = STATE[event];
+  let state = STATE[event];
   if (!state) return process.exit(0);
 
+  const transcriptPath = j.transcriptPath || j.transcript_path || "";
   const id = j.conversationId || j.conversation_id || j.session_id || j.sessionId
-    || path.basename(String(j.transcriptPath || j.transcript_path || ""), ".json");
+    || path.basename(String(transcriptPath), ".json");
+  if (state === "done" && hasActiveBackgroundTask(transcriptPath, id)) state = "thinking";
   const workspaces = j.workspacePaths || j.workspace_paths || [];
   const cwd = j.cwd || (Array.isArray(workspaces) && workspaces[0]) || "";
   const tool = j.tool_name || j.toolName
