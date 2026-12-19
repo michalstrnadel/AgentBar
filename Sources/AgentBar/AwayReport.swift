@@ -8,7 +8,7 @@ import Foundation
 /// page behind it, in Your Day's window, and it is only ever opened by a click (the
 /// menu's **While You Were Away…**, Your Day's Share menu): a report that opened
 /// itself every morning would be a recap on a schedule (CLAUDE.md rule 2).
-/// `agentbar report --since …` prints the same thing.
+/// `agentbar away [--since …]` prints the same thing.
 struct AwayReport: Equatable {
     enum Span: Equatable {
         /// The last time the person left the Mac for longer than `AwaySpans.minimum`.

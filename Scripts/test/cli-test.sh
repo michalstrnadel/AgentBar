@@ -1195,14 +1195,14 @@ check "session: --json by a short id carries the files" '"$CLI" session s-repo -
 "$CLI" session nope >/dev/null 2>&1; RC=$?
 check "session: an unknown id fails"                   '[ "$RC" -eq 1 ]'
 check "session: a finished one comes from the history" 'NO_COLOR=1 "$CLI" session h-done | grep -q "spent: \$0.50"'
-ROUT="$("$CLI" report --since 2h --json)"
+ROUT="$("$CLI" away --since 2h --json)"
 check "report: waiting first, then done, old left out" 'echo "$ROUT" | jsget "o.rows.map(r=>r.sessionId).join()===\"s-report,h-done\" && o.rows[0].outcome===\"waiting\""'
 check "report: rules, trips, files and spend"          'echo "$ROUT" | jsget "o.byRules===1 && o.byYou===1 && o.rows[0].trips.length===1 && o.filesChanged===3 && o.costUsd===0.5"'
 check "report: the text says who waits"                'NO_COLOR=1 "$CLI" away --since 2h | grep -q "waiting on you *proj"'
-"$CLI" report --since bogus >/dev/null 2>&1; RC=$?
+"$CLI" away --since bogus >/dev/null 2>&1; RC=$?
 check "report: a span it cannot read is refused"       '[ "$RC" -eq 2 ]'
-check "report --since writes no session row"           '[ "$(ls "$HOME/.agentbar/state.d" | wc -l | tr -d " ")" -eq 1 ]'
-check "report --since night is a span"                 '"$CLI" report --since night --json | jsget "o.until > o.since"'
+check "away writes no session row"           '[ "$(ls "$HOME/.agentbar/state.d" | wc -l | tr -d " ")" -eq 1 ]'
+check "away --since night is a span"                 '"$CLI" away --since night --json | jsget "o.until > o.since"'
 
 echo "---"
 echo "$pass passed, $fail failed"

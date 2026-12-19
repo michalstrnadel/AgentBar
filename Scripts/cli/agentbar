@@ -20,7 +20,7 @@
 //   agentbar history [--days N]     what finished today, with what it cost and what
 //                                   moved in the repo — state.d forgets, this doesn't
 //   agentbar session <id>           one session at length: changes, points, tape, trips
-//   agentbar report --since night|8h  while you were away (also: agentbar away)
+//   agentbar away [--since night|8h]  while you were away
 //   agentbar rewind [--list | <id> [--dry-run] | off | on | --purge | --prune]
 //                                   points of the project in the cwd and going back
 //                                   to one (engine: Scripts/hooks/snapshot.js)
@@ -4918,13 +4918,13 @@ function reportSpan(v, nowSec) {
   return null;
 }
 
-// `agentbar report --since …` — while you were away: every session that ended, or
+// `agentbar away [--since …]` — while you were away: every session that ended, or
 // waits on you, in the span, with what it changed, what your rules answered, what
 // tripped and what it spent. The app's While You Were Away page says the same.
 function awayCmd(args, json) {
   const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
   const span = reportSpan(opt("--since"), now());
-  if (!span) { console.error(`${BRAND.cli} report: --since wants night, 8h, 30m, 2d, a date or epoch seconds`); process.exit(2); }
+  if (!span) { console.error(`${BRAND.cli} away: --since wants night, 8h, 30m, 2d, a date or epoch seconds`); process.exit(2); }
   const [since, until] = span;
   const rows = new Map();
   for (const h of readHistory()) {
@@ -5036,9 +5036,7 @@ if (require.main !== module) {
   case "install-hooks": refuseUnderCustomBase(cmd); installHooks({ args: argv }); break;
   case "wire": refuseUnderCustomBase(cmd); setWired(argv, true); break;
   case "unwire": refuseUnderCustomBase(cmd); setWired(argv, false); break;
-  // `report --since …` is the away report; every other `report` is the bridge's
-  // row writer, whose flags never include --since.
-  case "report": if (argv.includes("--since") || argv.includes("--away")) awayCmd(argv, json); else reportSession(argv); break;
+  case "report": reportSession(argv); break;
   case "away": awayCmd(argv, json); break;
   case "session": sessionCmd(argv, json); break;
   case "statusline": statusline(argv); break;
@@ -5070,10 +5068,10 @@ if (require.main !== module) {
   agentbar history [--days N]     what finished today (or over N days) [--json]
   agentbar session <id> [--json]  one session at length: files it changed (this turn and since it
                                   began), its rewind points, the commands it ran, trips, approvals, cost
-  agentbar report --since night|8h|DATE [--json]
+  agentbar away [--since night|8h|DATE] [--json]
                                   while you were away: what each session did over the span — done,
                                   failed, waiting, files changed, what your rules answered, trips, spend
-                                  (agentbar away is the same; default span: last night, 20:00–09:00)
+                                  (default span: last night, 20:00–09:00)
   agentbar rewind [--list]        rewind points of the project you are in, newest first [--json]
   agentbar rewind <id> [--dry-run] [--only-session ID] [--force] [--yes]
                                   put the project back as it was at that point; the present is

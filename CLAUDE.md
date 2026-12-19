@@ -49,7 +49,11 @@ open "build/AgentBar.app"
    schedule: a recap nobody asked for is a window unfolding on its own. A
    **Replay** (`ReplayTurn`, `WrapWindow+Replay`) plays inside that same window and
    only from a click — a row's **Replay Last Turn…** or Your Day's Share menu —
-   never from a link or a turn ending. `UpdatePrompt`
+   never from a link or a turn ending. **Session Details…** (`WrapWindow+Session`,
+   from a row's right-click) and **While You Were Away…** (`WrapWindow+Away`, from
+   a menu row) are pages of that same window, opened by those clicks only: no turn
+   ending, absence or link opens either, and nothing on them changes anything but
+   the Rewind page they lead to, which keeps its held button. `UpdatePrompt`
    answers a click on **Check for Updates…** (the click closes the menu that would
    have shown the answer) and nothing else: the daily check and the automatic
    install never open it. Settings is a
@@ -73,9 +77,14 @@ open "build/AgentBar.app"
    `LauncherPanel` is the third surface and the only one summoned by a keystroke.
    It earns that by the same test the banners do: it takes no space until asked,
    it appears only on a deliberate keypress, a menu click (**Continue in…**, the
-   `Handoff` of a session to another agent, is one), or an `agentbar://new-task`
+   `Handoff` of a session to another agent, is one; **Move to Its Own Worktree…**
+   on a collision, `Lanes`, is another, and the one `git worktree add` it runs
+   touches nothing in the checkout it leaves), or an `agentbar://new-task`
    link (Shortcuts, Raycast — see `URLCommands`; a link only fills it in, Return is
-   still yours), and it closes the instant it loses focus. No link may approve,
+   still yours), and it closes the instant it loses focus. Its list of running
+   sessions is a way to *go to* one, never to answer it: Return jumps only to a row
+   picked with the arrows (typing clears the pick), and the jump is
+   `AgentActions.focus`, the same path as a row click. No link may approve,
    deny, answer, defer, write a rule or change a setting: any web page can open one.
    A surface that can appear without being asked for, or that stays once you look
    away, does not belong here.
