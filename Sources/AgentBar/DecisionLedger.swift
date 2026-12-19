@@ -108,6 +108,14 @@ final class DecisionLedger {
         /// The subagent that asked (`code-reviewer`), when one did. Empty for the
         /// session's own thread and for every row written before 1.58.0.
         var agentType = ""
+        /// Not a decision about a request but something that happened to the work —
+        /// `rewind` since v2 (`stop`, `resume`, `trip`, `tamper` to come) — handed
+        /// over by a hook or the CLI through `events.d` (`EventsIngest`). Empty for
+        /// every decision row. Rows with one are left out of `read()`, so no counter
+        /// of verdicts ever sees them; `events()` is where they are read.
+        var event = ""
+        /// The event's own fields, as compact JSON. Empty on decision rows.
+        var detail = ""
 
         /// Whether a person made this decision. `rule` and `claude` rows are the
         /// two kinds nobody was asked about, and every count that is a claim about
@@ -134,6 +142,8 @@ final class DecisionLedger {
             if !reason.isEmpty { o["reason"] = reason }
             if !toolUseId.isEmpty { o["toolUseId"] = toolUseId }
             if !agentType.isEmpty { o["agentType"] = agentType }
+            if !event.isEmpty { o["event"] = event }
+            if !detail.isEmpty { o["detail"] = detail }
             return o
         }
 
@@ -173,6 +183,8 @@ final class DecisionLedger {
             reason = o["reason"] as? String ?? ""
             toolUseId = o["toolUseId"] as? String ?? ""
             agentType = o["agentType"] as? String ?? ""
+            event = o["event"] as? String ?? ""
+            detail = o["detail"] as? String ?? ""
         }
     }
 
@@ -753,8 +765,20 @@ final class DecisionLedger {
     /// counting them is the entire point.
     static func read(url: URL = DecisionLedger.fileURL) -> [Record] {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return all(url: url).filter { $0.event.isEmpty }
+    }
+
+    /// Every row that parses, decisions and events alike, oldest first.
+    static func all(url: URL = DecisionLedger.fileURL) -> [Record] {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return text.split(separator: "\n", omittingEmptySubsequences: true)
             .compactMap { Record(jsonLine: String($0)) }
+    }
+
+    /// The event rows (`event` set), oldest first — what happened to the work rather
+    /// than what was decided about a request.
+    static func events(url: URL = DecisionLedger.fileURL) -> [Record] {
+        all(url: url).filter { !$0.event.isEmpty }
     }
 
     /// `read()` memoised on `(mtime, size)`, for the same reason `HistoryStore` has

@@ -28,6 +28,9 @@ locks. All timestamps (`ts`) are Unix seconds.
   wire-enabled   integrations that start off and were switched on, one id per line (writer: frontends)
   mods.d/      one JSON per Claude Code session the AgentBar mod sees (writer: the mod; reader: frontends)
   mods/        installed copy of the AgentBar Claude Code mod, and its config.json (writer: frontends)
+  snapshots/   rewind points and tapes, one shadow git repo per project (writer: hooks/snapshot.js; mode 0700)
+  rewind-off   present = take no snapshots and keep no tape (writer: frontends)
+  events.d/    one JSON per fact a hook or the CLI saw, for the app to seal into decisions.jsonl
 ```
 
 ### Where state lives
@@ -1028,6 +1031,73 @@ claude-mod
   2.1.287 does not read the setting, so the installers skip it there.
 - Both frontends copy the bundled mod to `~/.agentbar/mods/<name>` on every run,
   replacing a copy that differs and leaving `mods/config.json` alone.
+
+## snapshots/ — rewind
+
+Every hook that sees a turn begin or a shell command about to run hands it to one
+engine, `hooks/snapshot.js`; the CLI (`agentbar rewind`) and the macOS app call the
+same file, so nobody else writes here.
+
+```
+snapshots/
+  .key                 32 random bytes, 0600: the tape's redaction key
+  <repo-id>.git/       a bare git repository; GIT_WORK_TREE is the project
+  <repo-id>.tape       JSONL, one line per shell command run in the project
+  <repo-id>.json       {"top", "lastPoint", "lastTs", "lastReason"} — what the app shows
+```
+
+- `<repo-id>` is the first 16 hex digits of the SHA-256 of the project's real
+  top-level path (`git rev-parse --show-toplevel`, symlinks resolved). Only git work
+  trees get one, and never the home directory or `/`.
+- A **point** is a commit on `refs/heads/timeline`. Line 1 of its message is for
+  people (`turn · claude · 3f2a1b9c`); the body is JSON `{session, agent, reason,
+  ts, cmd?}`, `reason` one of `turn`, `pre-shell`, `before-rewind`. `ts` is in
+  **milliseconds** here (two points can land in one second). A work tree that has
+  not changed makes no new point.
+- **When:** at a turn's start, in a detached process; and before a shell command
+  the engine's table calls risky (`rm`, `mv`, `sed -i`, `git reset|checkout|clean…`,
+  package installs, a `>` that replaces a file — the table may only grow),
+  synchronously for at most 300 ms (CLAUDE.md rule 4). Over budget, the point is
+  abandoned and the command's tape line says so.
+- **Never written:** the project's own `.git`. Every `GIT_*` variable is removed
+  from the environment of every git call; the project's repository is only asked
+  for its top-level path. `.gitignore` applies, so ignored files (often `.env`) are
+  neither kept nor restored.
+- **Tape line:** `{ts, session, agent, cmd}` plus, for a risky command,
+  `risky: true`, `protected` and either `point` or `why` (`timeout`, `busy`). `cmd`
+  is redacted before it is written: credentials become `[secret:<hmac8>]`, keyed by
+  `.key`, so one secret is always the same marker and never the secret.
+- **Restore** snapshots the present first (`before-rewind`), so it can be undone;
+  writes only inside the work tree; refuses a path whose existing parent resolves
+  outside it (a symlinked directory); refuses while a session whose `cwd` is in the
+  project is `thinking`/`working`/`compacting`, unless `paused` exists or the caller
+  forces it. It reports the sessions with points in the range, and every tape line in
+  the range whose command reached outside the project (a push, the network, a
+  database, a cloud CLI) as **not undone**.
+- **Retention:** points older than 14 days, and the oldest half once a project's
+  store passes 2 GB, are dropped by `snapshot.js prune` (the app runs it once a day).
+  Pruning re-roots the kept chain, so point ids change; old ids in the ledger stay as
+  history. The macOS app excludes `snapshots/` from Time Machine.
+- `rewind-off` stops new points and tape lines; existing points stay until
+  `agentbar rewind --purge`.
+
+## events.d — facts for the ledger
+
+A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
+happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
+file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
+(`rewind`; `stop`, `resume`, `trip`, `tamper` later), `via`, and the kind's own
+fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
+`external` (a count). A frontend that cannot seal (the CLI on Linux) leaves the
+files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
+
+In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
+`detail` holds the fact as compact JSON, `shape`, `tool` and `decision` repeat the
+kind (so an older reader that requires them still parses the line), `display` is a
+one-line summary and `toolUseId` is `event:<file name>`, which is what keeps one
+file one row. Every reader that counts decisions MUST skip rows with `event`: a
+rewind is not a verdict on a request. (`kind` stays the chain's own field, for
+checkpoints.)
 
 ## Adding a frontend or an agent
 

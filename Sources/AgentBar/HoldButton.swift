@@ -23,18 +23,25 @@ final class HoldButton: NSView {
     private(set) var committed = false
     private(set) var progress: Double = 0
 
-    init(title: String, hint: String?, hold: TimeInterval, onCommit: @escaping () -> Void) {
+    /// Ink on paper (Your Day's window, the Rewind page) instead of white on the
+    /// island's black: the same clock, the colours turned over.
+    private let onPaper: Bool
+
+    init(title: String, hint: String?, hold: TimeInterval, onPaper: Bool = false,
+         onCommit: @escaping () -> Void) {
         self.hold = hold
         self.onCommit = onCommit
         self.title = title
         self.hint = hint
+        self.onPaper = onPaper
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = 7
         layer?.masksToBounds = true
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
-        fill.backgroundColor = NSColor.black.withAlphaComponent(0.16).cgColor
+        layer?.backgroundColor = onPaper ? WrapStyle.ink.cgColor : NSColor.white.withAlphaComponent(0.92).cgColor
+        fill.backgroundColor = onPaper ? NSColor.white.withAlphaComponent(0.22).cgColor
+                                       : NSColor.black.withAlphaComponent(0.16).cgColor
         fill.anchorPoint = .zero
         layer?.addSublayer(fill)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -69,12 +76,12 @@ final class HoldButton: NSView {
         let words = hold > 0 ? (holding ? "Keep holding…" : "Hold to \(title)") : title
         let text = NSMutableAttributedString(string: words, attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.black,
+            .foregroundColor: onPaper ? WrapStyle.paper : NSColor.black,
         ])
         if let hint {
             text.append(NSAttributedString(string: " \(hint)", attributes: [
                 .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: NSColor.black.withAlphaComponent(0.45),
+                .foregroundColor: (onPaper ? WrapStyle.paper : NSColor.black).withAlphaComponent(0.55),
             ]))
         }
         label.attributedStringValue = text

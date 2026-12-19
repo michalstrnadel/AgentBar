@@ -3,6 +3,40 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Rewind.** AgentBar now keeps points of every git project an agent works in: one
+  when a turn starts, and one just before a shell command that changes files in place
+  (`rm`, `mv`, `sed -i`, `git reset`, a package install, a `>` that overwrites). Going
+  back undoes what the agent did, **including what it did through the shell**, for
+  Claude Code, Codex, Copilot CLI, Qwen Code, Gemini CLI, Cursor and OpenCode alike.
+  Right-click a session ▸ **Rewind…**, or click the `↺ 2 min` beside its cost: the
+  points sit on one line, choosing one says exactly what going back would put back and
+  remove, and a held button does it. Your work as it was is saved first, so a rewind
+  can itself be undone. It also tells you what it cannot take back: a `git push`, a
+  request to a server, a database command, and other sessions whose work sits in the
+  same stretch. From the terminal: `agentbar rewind`, `agentbar rewind <id>`.
+- **What this turn changed.** The first row of the island shows `+320 −80` beside the
+  rewind line: what the session's current turn has changed so far.
+
+### How it works, briefly
+
+- Points live in `~/.agentbar/snapshots/`, one private git repository per project,
+  never inside your project's own `.git`, which AgentBar does not write. Files your
+  `.gitignore` ignores (`.env`, `node_modules`) are not kept. The folder is private
+  to you, left out of Time Machine, and points older than 14 days go; so does the
+  oldest half of a project that passes 2 GB.
+- The point before a risky command may hold that command for up to 300 ms; past that
+  it is skipped and the record says so. Measured: 61 ms on a 550-file repository,
+  95 ms at 10,000 files, 149 ms at 50,000.
+- Every shell command an agent runs is listed per project, with passwords, tokens
+  and keys replaced by a marker before anything is written.
+- `agentbar rewind off` stops it; `agentbar rewind --purge` deletes the points.
+- A rewind is written to the decision record as its own kind of row, sealed like the
+  rest, and counted as no decision.
+
 ## 1.69.0 - 2026-12-16
 
 ### Added
