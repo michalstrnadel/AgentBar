@@ -35,6 +35,8 @@ extension IslandController {
                 self?.click(session)
             }
             personality.attach(row.mascot, session: s.id)
+            // Out walking with a note (`HandoffWalk`): the mark is the walker until it is back.
+            if s.id == handoffWalker { row.mascot.alphaValue = 0 }
             row.onDrop = { [weak row] session, pasteboard in
                 let paths = DropToAgent.paths(from: pasteboard)
                 DropToAgent.hand(paths, to: session) { row?.report($0) }
