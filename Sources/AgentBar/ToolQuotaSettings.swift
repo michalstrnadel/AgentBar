@@ -46,7 +46,12 @@ final class ToolQuotaSettings: NSObject {
         cardRows.append(SettingsChrome.noteRow(status))
         checkButton = SettingsChrome.smallButton("Check now", target: self, action: #selector(checkNow))
         checkButton.toolTip = "Asks straight away instead of waiting for the next five-minute turn."
-        cardRows.append(SettingsChrome.customRow(checkButton))
+        // In a strip, like the Claude card's buttons: customRow stretches what it
+        // holds to the row's width, and a lone button drawn that wide reads as a bar.
+        let strip = NSStackView(views: [checkButton, NSView()])
+        strip.orientation = .horizontal
+        strip.alignment = .centerY
+        cardRows.append(SettingsChrome.customRow(strip))
         return [
             SettingsChrome.header("These three keep their limits on their own servers. Each "
                                   + "switch borrows the login the tool saved for itself — never a "
