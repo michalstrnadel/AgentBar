@@ -41,6 +41,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         leaveReplay()   // WrapWindow+Replay.swift
         leaveRewind()   // WrapWindow+Rewind.swift
         leaveUsage()    // WrapWindow+Usage.swift
+        leavePage()     // WrapPage.swift
         if window == nil { build() }
         self.range = range
         showingYear = false
@@ -56,6 +57,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         leaveReplay()   // WrapWindow+Replay.swift
         leaveRewind()   // WrapWindow+Rewind.swift
         leaveUsage()    // WrapWindow+Usage.swift
+        leavePage()     // WrapPage.swift
         if window == nil { build() }
         showingYear = true
         rangeControl.selectedSegment = Self.ranges.count

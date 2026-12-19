@@ -37,7 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sessions.filter { $0.state.waitsOnHuman }.count ?? 1
         }
         AgentActions.currentSessions = { [weak self] in self?.sessions ?? [] }
-        WrapWindow.shared.moreItems = { ReplayMenu.shared.items(for: $0) }
+        WrapWindow.shared.moreItems = { ReplayMenu.shared.items(for: $0) + [MenuBuilder.awayReportRow()] }
+        // When the person last left the Mac, for the report's "Since you left".
+        AwaySpans.shared.start()
 
         URLCommands.sessions = { [weak self] in self?.sessions ?? [] }
         store.onChange = { [weak self] sessions in

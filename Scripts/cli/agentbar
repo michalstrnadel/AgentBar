@@ -19,6 +19,8 @@
 //                                   --install [--force|--compose] / --uninstall wire it
 //   agentbar history [--days N]     what finished today, with what it cost and what
 //                                   moved in the repo — state.d forgets, this doesn't
+//   agentbar session <id>           one session at length: changes, points, tape, trips
+//   agentbar report --since night|8h  while you were away (also: agentbar away)
 //   agentbar rewind [--list | <id> [--dry-run] | off | on | --purge | --prune]
 //                                   points of the project in the cwd and going back
 //                                   to one (engine: Scripts/hooks/snapshot.js)
@@ -4763,6 +4765,247 @@ function mcpServe() {
   // would cut the last answer off. With stdin closed, nothing keeps the loop alive.
 }
 
+// MARK: - Session and report (mirror SessionDetail.swift and AwayReport.swift)
+
+// Every ledger row, decisions and events alike, plus the facts in events.d the app
+// has not sealed yet (it may not be running): a report read from the CLI must not
+// miss a trip because nothing ingested it.
+function ledgerRows() {
+  const out = [];
+  let text = ""; try { text = fs.readFileSync(decisionsFile, "utf8"); } catch {}
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || !o.shape || !o.decision) continue;
+    let d = {};
+    if (o.event && typeof o.detail === "string") { try { d = JSON.parse(o.detail) || {}; } catch {} }
+    out.push(Object.assign({}, o, { ts: Number(o.ts) || 0, detailObj: d }));
+  }
+  const dir = path.join(base, "events.d");
+  let names = []; try { names = fs.readdirSync(dir).filter((n) => n.endsWith(".json")); } catch {}
+  for (const n of names) {
+    const f = readJSON(path.join(dir, n));
+    if (!f || !["rewind", "stop", "resume", "trip", "tamper"].includes(f.kind)) continue;
+    out.push({ ts: (Number(f.ts) || 0) / 1000, event: f.kind, via: f.via || "", cwd: f.top || "", detailObj: f,
+               display: f.kind === "rewind" ? `Rewound to ${String(f.to || "").slice(0, 8)} · ${f.files || 0} file(s)` : f.kind });
+  }
+  return out.sort((a, b) => a.ts - b.ts);
+}
+
+function tripSentence(d) {
+  const what = d.what || "";
+  switch (d.wire || "") {
+    case "loop": return `Loop: the same command ran ${Number(d.count) || 0} times in a row` + (what ? ` — ${what}` : "");
+    case "canary": return "Canary: a decoy secret showed up in a tool's output" + (what ? ` (${what})` : "");
+    case "burn": return "Burn: spend passed the hourly limit";
+    case "policy:protect": return `Policy: a write to ${what} was refused`;
+    case "policy:refuse": return `Policy: a command was refused — ${what}`;
+    default: return d.wire ? `Tripped: ${d.wire}` : "Tripped";
+  }
+}
+
+const isPersonalRow = (r) => r.via !== "rule" && r.via !== "claude";
+const clock = (sec) => new Date(sec * 1000).toTimeString().slice(0, 5);
+const statLine = (c) => `+${c.total.added} −${c.total.removed} · ${c.total.files} file${c.total.files === 1 ? "" : "s"}`;
+
+// `agentbar session <id>` — one session at length: what it changed, its points,
+// the commands it ran, the stops and trips that hit it, the approvals, the cost.
+function sessionCmd(args, json) {
+  const want = args.find((a) => !a.startsWith("--"));
+  if (!want) { console.error(`usage: ${BRAND.cli} session <id> [--json]   (an id or its first characters, from ${BRAND.cli} status or history)`); process.exit(2); }
+  const live = sessions(), hist = readHistory();
+  const match = (id) => id === want || (want.length >= 4 && String(id).startsWith(want));
+  const s = live.find((x) => match(x.sessionId || x.id)) ;
+  const h = [...hist].reverse().find((x) => match(x.sessionId));
+  if (!s && !h) { console.error(`${BRAND.cli} session: no session ${JSON.stringify(want)} live or in the history`); process.exitCode = 1; return; }
+  const id = s ? (s.sessionId || s.id) : h.sessionId;
+  const subject = s
+    ? { id, agent: s.agent, agentName: s.agent_name || "", project: s.project || "", cwd: s.cwd || "", model: s.model || "",
+        state: s.state, prompt: s.prompt || "", startedAt: s.started_at || 0, endedAt: 0,
+        costUsd: typeof s.cost_usd === "number" ? s.cost_usd : (h && h.costUsd) ?? null, live: true }
+    : { id, agent: h.agent, agentName: h.agentName || "", project: h.project || "", cwd: h.cwd || "", model: h.model || "",
+        state: h.state, prompt: h.prompt || "", startedAt: h.startedAt || 0, endedAt: h.endedAt || 0,
+        costUsd: h.costUsd ?? null, tokens: h.weight ? weightTotal(h.weight) : null, live: false };
+  let engine = { protected: false, points: [], tape: [] };
+  if (subject.cwd && fs.existsSync(subject.cwd)) {
+    try { engine = rewindEngine().sessionDetail({ cwd: subject.cwd, session: id }); } catch {}
+  }
+  const rows = ledgerRows();
+  const approvals = rows.filter((r) => !r.event && r.sessionId === id).sort((a, b) => b.ts - a.ts);
+  const from = subject.startedAt || 0, to = subject.endedAt || Infinity;
+  const events = [];
+  for (const r of rows) {
+    if (r.event === "trip" && r.detailObj.session === id) events.push({ ts: r.ts, kind: "trip", text: tripSentence(r.detailObj) });
+    else if (r.event === "rewind") {
+      const top = r.detailObj.top || r.cwd;
+      if (top && (top === engine.top || top === subject.cwd)) events.push({ ts: r.ts, kind: "rewind", text: r.display || "Rewound" });
+    } else if ((r.event === "stop" || r.event === "resume") && r.ts >= from && r.ts <= to) {
+      events.push({ ts: r.ts, kind: r.event, text: r.event === "stop" ? "Every agent stopped" : "Resumed" });
+    }
+  }
+  events.sort((a, b) => b.ts - a.ts);
+  const commands = (engine.tape || []).slice().reverse();
+  const flagged = (c) => (c.external && c.external.length) || (c.risky && !c.protected);
+  const rulesN = approvals.filter((r) => r.via === "rule" && r.decision !== "watch").length;
+  const youN = approvals.filter((r) => isPersonalRow(r) && r.decision !== "watch").length;
+  if (json) {
+    console.log(JSON.stringify({ subject, protected: !!engine.protected, top: engine.top || "", busy: !!engine.busy,
+      turn: engine.turn || null, overall: engine.overall || null, points: engine.points || [],
+      commands, events, approvals: approvals.map(({ detailObj, ...r }) => r) }, null, 2));
+    return;
+  }
+  const who = [displayName(subject.agentName) || subject.agent, subject.project].filter(Boolean).join(" · ");
+  console.log(bold(who || id) + dim(`  ${id}`));
+  const sub = [];
+  if (subject.model) sub.push(subject.model);
+  if (subject.startedAt) sub.push(`started ${new Date(subject.startedAt * 1000).toLocaleString()}`);
+  if (subject.endedAt) sub.push(`ended ${new Date(subject.endedAt * 1000).toLocaleString()}`);
+  if (subject.state) sub.push(subject.state);
+  if (sub.length) console.log(dim("  " + sub.join(" · ")));
+  const spent = [];
+  if (subject.costUsd != null) spent.push(dollars(subject.costUsd));
+  if (subject.tokens) spent.push(`${subject.tokens} tokens`);
+  if (spent.length) console.log(`  spent: ${spent.join(" · ")}`);
+  if (!engine.protected) {
+    console.log(dim("  Not a git project here (or no cwd), so no rewind points or tape."));
+  } else {
+    if (engine.busy) console.log(dim("  The project was busy; changes not read. Try again in a moment."));
+    for (const [label, c] of [["This turn", engine.turn], ["Since it began", engine.overall]]) {
+      if (!c) continue;
+      console.log(`${bold(label)}: ${statLine(c)}`);
+      for (const f of c.files.slice(0, 20)) console.log(`  ${f.status} ${f.binary ? "binary".padStart(12) : `+${f.added} −${f.removed}`.padStart(12)}  ${f.path}`);
+      if (c.total.files > 20) console.log(dim(`  … and ${c.total.files - 20} more`));
+    }
+    const own = (engine.points || []).filter((p) => p.session === id);
+    console.log(`${bold("Rewind points")}: ${own.length} of its own, ${(engine.points || []).length} in the project` +
+      (own.length ? dim(`  (${BRAND.cli} rewind ${own[0].id.slice(0, 8)})`) : ""));
+    console.log(`${bold("Commands")}: ${commands.length} on the tape, ${commands.filter(flagged).length} to look at`);
+    for (const c of commands.slice(0, 30)) {
+      console.log(`  ${clock(c.ts / 1000)} ${flagged(c) ? c.cmd : dim(c.cmd)}`);
+      if (c.risky && !c.protected) console.log(dim(`        ran without a rewind point${c.why ? ` (${c.why})` : ""}`));
+      for (const hnt of c.external || []) console.log(dim(`        not undone by a rewind: ${hnt}`));
+    }
+  }
+  if (events.length) {
+    console.log(bold("Stops and trips"));
+    for (const e of events) console.log(`  ${clock(e.ts)} ${e.text}`);
+  }
+  if (approvals.length) {
+    console.log(`${bold("Approvals")}: ${youN} by you, ${rulesN} by your rules`);
+    for (const r of approvals.slice(0, 10)) {
+      const by = r.via === "rule" ? `rule ${r.rule || ""}`.trim() : r.via === "claude" ? "Claude Code" : "you";
+      console.log(`  ${clock(r.ts)} ${r.decision.padEnd(6)} ${by.padEnd(14)} ${r.display || r.shape}`);
+    }
+  }
+}
+
+// The span a report covers. `night` (the default): 20:00 to 09:00, the night just
+// gone or tonight so far; `8h` / `30m` / `2d`; an ISO date; epoch seconds.
+function reportSpan(v, nowSec) {
+  const d = new Date(nowSec * 1000);
+  if (!v || v === "night") {
+    const tonight = new Date(d); tonight.setHours(20, 0, 0, 0);
+    if (d >= tonight) return [tonight.getTime() / 1000, nowSec];
+    const evening = new Date(tonight); evening.setDate(evening.getDate() - 1);
+    const morning = new Date(d); morning.setHours(9, 0, 0, 0);
+    return [evening.getTime() / 1000, Math.min(nowSec, morning.getTime() / 1000)];
+  }
+  const m = /^(\d+(?:\.\d+)?)([mhd])$/.exec(v);
+  if (m) return [nowSec - Number(m[1]) * { m: 60, h: 3600, d: 86400 }[m[2]], nowSec];
+  if (/^\d{9,11}$/.test(v)) return [Number(v), nowSec];
+  const t = Date.parse(v);
+  if (!Number.isNaN(t)) return [t / 1000, nowSec];
+  return null;
+}
+
+// `agentbar report --since …` — while you were away: every session that ended, or
+// waits on you, in the span, with what it changed, what your rules answered, what
+// tripped and what it spent. The app's While You Were Away page says the same.
+function awayCmd(args, json) {
+  const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
+  const span = reportSpan(opt("--since"), now());
+  if (!span) { console.error(`${BRAND.cli} report: --since wants night, 8h, 30m, 2d, a date or epoch seconds`); process.exit(2); }
+  const [since, until] = span;
+  const rows = new Map();
+  for (const h of readHistory()) {
+    if (!(h.endedAt >= since && h.endedAt <= until)) continue;
+    const ch = h.change && h.change.files > 0 ? h.change : null;
+    rows.set(h.sessionId, { sessionId: h.sessionId, agent: h.agent, agentName: h.agentName || "", project: h.project || "",
+      outcome: h.state === "error" ? "failed" : h.state === "done" ? "done" : "ended", at: h.endedAt, change: ch,
+      byRules: 0, byYou: 0, trips: [], costUsd: h.costUsd ?? null, tokens: h.weight ? weightTotal(h.weight) : null });
+  }
+  for (const s of sessions()) {
+    const ts = plausibleTime(s.ts);
+    if (!(ts >= since && ts <= until)) continue;
+    const id = s.sessionId || s.id;
+    const map = { permission: "waiting", question: "waiting", thinking: "working", tool: "working", error: "failed", done: "done" };
+    const prev = rows.get(id);
+    const outcome = map[s.state] || (prev && prev.outcome);
+    if (!outcome) continue;
+    const r = prev || { sessionId: id, agent: s.agent, agentName: s.agent_name || "", project: s.project || "", change: null,
+      byRules: 0, byYou: 0, trips: [], costUsd: null, tokens: null, at: ts };
+    r.outcome = outcome; r.at = Math.max(r.at, ts);
+    if (typeof s.cost_usd === "number") r.costUsd = s.cost_usd;
+    rows.set(id, r);
+  }
+  const out = { since, until, byRules: 0, byYou: 0, stops: 0, rewinds: 0, otherTrips: [] };
+  for (const r of ledgerRows()) {
+    if (!(r.ts >= since && r.ts <= until)) continue;
+    if (!r.event) {
+      if (r.decision === "watch") continue;
+      const byRule = r.via === "rule";
+      if (byRule) out.byRules++; else if (isPersonalRow(r)) out.byYou++;
+      const row = rows.get(r.sessionId);
+      if (row) { if (byRule) row.byRules++; else if (isPersonalRow(r)) row.byYou++; }
+    } else if (r.event === "stop") out.stops++;
+    else if (r.event === "rewind") out.rewinds++;
+    else if (r.event === "trip") {
+      const row = rows.get(r.detailObj.session);
+      if (row) row.trips.push(tripSentence(r.detailObj)); else out.otherTrips.push(tripSentence(r.detailObj));
+    }
+  }
+  const rank = { waiting: 0, failed: 1, working: 2, done: 3, ended: 3 };
+  out.rows = [...rows.values()].sort((a, b) => (rank[a.outcome] - rank[b.outcome])
+    || ((b.trips.length > 0) - (a.trips.length > 0)) || (b.at - a.at));
+  const count = (o) => out.rows.filter((r) => r.outcome === o).length;
+  out.done = count("done") + count("ended"); out.failed = count("failed");
+  out.waiting = count("waiting"); out.working = count("working");
+  out.filesChanged = out.rows.reduce((n, r) => n + (r.change ? r.change.files : 0), 0);
+  const costs = out.rows.map((r) => r.costUsd).filter((c) => typeof c === "number");
+  out.costUsd = costs.length ? costs.reduce((a, b) => a + b, 0) : null;
+  if (json) { console.log(JSON.stringify(out, null, 2)); return; }
+
+  const when = (sec) => new Date(sec * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  console.log(bold("While you were away") + dim(`  ${when(since)} – ${when(until)}`));
+  const head = [];
+  if (out.done) head.push(`${out.done} done`);
+  if (out.failed) head.push(`${out.failed} failed`);
+  if (out.waiting) head.push(`${out.waiting} waiting on you`);
+  if (out.working) head.push(`${out.working} still working`);
+  console.log("  " + (head.length ? head.join(" · ") : "Nothing finished"));
+  const facts = [];
+  if (out.filesChanged) facts.push(`${out.filesChanged} file(s) changed`);
+  if (out.byYou + out.byRules) facts.push(`answered ${out.byYou} by you, ${out.byRules} by your rules`);
+  if (out.costUsd != null) facts.push(`spent ${dollars(out.costUsd)}`);
+  if (out.stops) facts.push(`stopped ${out.stops}×`);
+  if (out.rewinds) facts.push(`${out.rewinds} rewind(s)`);
+  if (facts.length) console.log(dim("  " + facts.join(" · ")));
+  for (const t of out.otherTrips) console.log(`  ${t}`);
+  for (const r of out.rows) {
+    const name = r.project || displayName(r.agentName) || r.agent;
+    const bits = [];
+    if (r.change) bits.push(`+${r.change.added} −${r.change.removed} · ${r.change.files} file(s)`);
+    if (r.byYou) bits.push(`you answered ${r.byYou}`);
+    if (r.byRules) bits.push(`your rules answered ${r.byRules}`);
+    if (r.costUsd != null) bits.push(dollars(r.costUsd)); else if (r.tokens) bits.push(`${r.tokens} tokens`);
+    bits.push(clock(r.at));
+    const word = r.outcome === "waiting" ? "waiting on you" : r.outcome;
+    console.log(`  ${(r.outcome === "failed" || r.outcome === "waiting") ? bold(word.padEnd(16)) : word.padEnd(16)}${name} ${dim(`(${displayName(r.agentName) || r.agent})`)}  ${dim(bits.join(" · "))}`);
+    for (const t of r.trips) console.log(`  ${"".padEnd(16)}${t}`);
+  }
+  console.log(dim(`  ${BRAND.cli} session <id> for one at length; ids with --json`));
+}
+
 // MARK: - Main
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -4793,7 +5036,11 @@ if (require.main !== module) {
   case "install-hooks": refuseUnderCustomBase(cmd); installHooks({ args: argv }); break;
   case "wire": refuseUnderCustomBase(cmd); setWired(argv, true); break;
   case "unwire": refuseUnderCustomBase(cmd); setWired(argv, false); break;
-  case "report": reportSession(argv); break;
+  // `report --since …` is the away report; every other `report` is the bridge's
+  // row writer, whose flags never include --since.
+  case "report": if (argv.includes("--since") || argv.includes("--away")) awayCmd(argv, json); else reportSession(argv); break;
+  case "away": awayCmd(argv, json); break;
+  case "session": sessionCmd(argv, json); break;
   case "statusline": statusline(argv); break;
   case "rewind": rewindCmd(argv.filter((a) => a !== "--json"), json); break;
   case "stop": stopCmd(argv, json); break;
@@ -4821,6 +5068,12 @@ if (require.main !== module) {
                                   unless --force replaces it or --compose keeps it and adds ours after.
                                   --uninstall takes it out (and gives a composed line back)
   agentbar history [--days N]     what finished today (or over N days) [--json]
+  agentbar session <id> [--json]  one session at length: files it changed (this turn and since it
+                                  began), its rewind points, the commands it ran, trips, approvals, cost
+  agentbar report --since night|8h|DATE [--json]
+                                  while you were away: what each session did over the span — done,
+                                  failed, waiting, files changed, what your rules answered, trips, spend
+                                  (agentbar away is the same; default span: last night, 20:00–09:00)
   agentbar rewind [--list]        rewind points of the project you are in, newest first [--json]
   agentbar rewind <id> [--dry-run] [--only-session ID] [--force] [--yes]
                                   put the project back as it was at that point; the present is

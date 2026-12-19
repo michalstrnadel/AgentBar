@@ -479,6 +479,54 @@ function changes({ cwd, session }) {
   return Object.assign(base, { since: turn.id, sinceTs: turn.ts }, numstat(repo, turn.id, now));
 }
 
+// The same diff, file by file: what the Session page lists. Paths come out of git
+// with -z, so a name with a tab or a quote in it is not mangled. At most `max`
+// files are listed; the totals still count every one.
+function fileStat(repo, from, to, max = 300) {
+  const names = nameStatus(repo, from, to);
+  const r = git(["diff-tree", "-r", "-z", "--no-renames", "--numstat", from, to], { env: shadowEnv(repo), cwd: repo.top });
+  if (!names || !r.ok) return null;
+  const status = new Map(names.map((n) => [n.path, n.status]));
+  const files = [];
+  let added = 0, removed = 0, count = 0;
+  for (const rec of r.out.split("\0")) {
+    const m = rec.match(/^(\d+|-)\t(\d+|-)\t([\s\S]+)$/);
+    if (!m) continue;
+    count++;
+    const a = m[1] === "-" ? 0 : Number(m[1]), d = m[2] === "-" ? 0 : Number(m[2]);
+    added += a; removed += d;
+    if (files.length < max) files.push({ path: m[3], status: status.get(m[3]) || "M", added: a, removed: d, binary: m[1] === "-" });
+  }
+  files.sort((x, y) => (y.added + y.removed) - (x.added + x.removed) || (x.path < y.path ? -1 : 1));
+  return { from, files, total: { files: count, added, removed } };
+}
+
+// One session's side of its project, for the Session page and `agentbar session`:
+// what its current turn changed and what changed since its first point, file by
+// file; the project's points; and the commands this session ran, from the tape,
+// each with what no rewind can take back. Read-only: the shadow index is the only
+// thing written, as `changes` writes it.
+function sessionDetail({ cwd, session, tapeLimit = 200 }) {
+  const repo = repoFor(cwd);
+  if (!repo) return { protected: false, reason: "not-git", points: [], tape: [] };
+  const all = points(repo, { limit: 400 });
+  const mine = all.filter((p) => p.session === session);
+  const turn = mine.find((p) => p.reason === "turn");
+  const first = mine[mine.length - 1];
+  const out = { protected: true, repo: repo.id, top: repo.top, points: all.slice(0, 200) };
+  if (first) {
+    const now = currentTree(repo);
+    if (!now) out.busy = true;
+    else {
+      if (turn) out.turn = Object.assign({ sinceTs: turn.ts }, fileStat(repo, turn.id, now));
+      out.overall = Object.assign({ sinceTs: first.ts }, fileStat(repo, first.id, now));
+    }
+  }
+  out.tape = readTape(repo).filter((e) => !session || e.session === session).slice(-tapeLimit)
+    .map((e) => Object.assign({}, e, { external: external(e.cmd || "") }));
+  return out;
+}
+
 // ---------------------------------------------------------------- restore
 
 function busySessions(top) {
@@ -704,7 +752,7 @@ function purge(repo) {
 module.exports = {
   BRAND, ROOT, SNAP_DIR, OFF_FILE, DEFAULT_BUDGET_MS,
   repoFor, repoById, repos, snapshot, onPrompt, onShell, isShellTool, isRisky, external,
-  redact, readTape, points, changes, restore, prune, purge, commands,
+  redact, readTape, points, changes, sessionDetail, restore, prune, purge, commands,
 };
 
 // ---------------------------------------------------------------- process entry
@@ -720,6 +768,8 @@ if (require.main === module) {
       snapshot(job);
     } else if (verb === "changes") {
       say(changes({ cwd: arg, session: rest[0] }));
+    } else if (verb === "session") {
+      say(sessionDetail({ cwd: arg, session: rest[0] || "" }));
     } else if (verb === "points") {
       const repo = repoFor(arg);
       say(repo ? { repo: repo.id, top: repo.top, points: points(repo, { limit: 200 }) } : { points: [] });
@@ -729,7 +779,7 @@ if (require.main === module) {
     } else if (verb === "prune") {
       say(repos().map((r) => Object.assign({ repo: r.id }, prune(r))));
     } else {
-      process.stderr.write("usage: snapshot.js run <job> | changes <cwd> [session] | points <cwd> | restore <cwd> <json> | prune\n");
+      process.stderr.write("usage: snapshot.js run <job> | changes <cwd> [session] | session <cwd> <session> | points <cwd> | restore <cwd> <json> | prune\n");
       process.exit(2);
     }
   } catch (e) {

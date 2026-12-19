@@ -24,6 +24,7 @@ extension IslandController {
         menu.addItem(MenuBuilder.todayRow(target: self, action: #selector(openPastProject(_:))))
         menu.addItem(MenuBuilder.yourDayRow())
         menu.addItem(MenuBuilder.usageReportRow())
+        menu.addItem(MenuBuilder.awayReportRow())
         // The launcher, for the same reason: without this row an Island-only user
         // reached it only by a chord that is off by default, or by a link.
         let newTask = NSMenuItem(title: "New Task…", action: #selector(openLauncher(_:)),
