@@ -93,6 +93,64 @@ final class UsagePace {
         "At this pace: limit ~\(UsageCenter.when(f.runsOutAt, now: now)) (+\(Int(f.perHour.rounded())) %/h)"
     }
 
+    // MARK: - Against an even pace
+
+    /// Where an even pace would have this window by now, in percent: the share of
+    /// the window that has passed. Nil before 3 % of it has (a window ten minutes
+    /// old says nothing about the week), and for a window with no known length.
+    static func expected(_ w: UsageWindow, now: Date = Date()) -> Double? {
+        guard let resets = w.resetsAt, let length = w.duration, length > 0, !w.expired(now: now) else { return nil }
+        let elapsed = length - resets.timeIntervalSince(now)
+        guard elapsed >= 0.03 * length, elapsed <= length else { return nil }
+        return elapsed / length * 100
+    }
+
+    struct Even: Equatable {
+        /// Where an even pace would be, percent.
+        let expected: Double
+        /// Used minus expected: positive is spending faster than the window lasts.
+        let delta: Double
+        /// When the window runs out at the average pace so far; nil when it lasts.
+        let runsOutAt: Date?
+    }
+
+    /// The window measured against its own clock. The average so far, not the
+    /// last half hour (that is `forecast`): it answers "is this week going well",
+    /// where the fit answers "is this afternoon".
+    static func even(_ w: UsageWindow, now: Date = Date()) -> Even? {
+        guard let expected = expected(w, now: now), let resets = w.resetsAt, let length = w.duration else { return nil }
+        let elapsed = expected / 100 * length
+        var out: Date?
+        if w.usedPercent > 0, w.usedPercent < 100 {
+            let rate = w.usedPercent / elapsed                  // percent per second
+            let eta = now.addingTimeInterval((100 - w.usedPercent) / rate)
+            if eta < resets { out = eta }
+        } else if w.usedPercent >= 100 {
+            out = now
+        }
+        return Even(expected: expected, delta: w.usedPercent - expected, runsOutAt: out)
+    }
+
+    /// Ahead of an even pace by more than this is worth a line in the menu.
+    static let aheadWorthSaying: Double = 8
+
+    /// "12 % ahead of pace · runs out ~Thu" — only when ahead enough to matter;
+    /// a window going fine says nothing.
+    static func sentence(_ e: Even, now: Date = Date()) -> String? {
+        guard e.delta >= aheadWorthSaying else { return nil }
+        var s = "\(Int(e.delta.rounded()))% ahead of pace"
+        if let out = e.runsOutAt { s += " · runs out ~\(UsageCenter.when(out, now: now))" }
+        return s
+    }
+
+    /// The tooltip's longer form, for any window with a pace.
+    static func describe(_ e: Even, now: Date = Date()) -> String {
+        let d = Int(abs(e.delta).rounded())
+        let where_ = d < 3 ? "on an even pace" : e.delta > 0 ? "\(d)% ahead of an even pace" : "\(d)% in reserve"
+        let end = e.runsOutAt.map { "runs out ~\(UsageCenter.when($0, now: now))" } ?? "lasts until it resets"
+        return "\(where_.prefix(1).uppercased() + where_.dropFirst()); at this rate it \(end)."
+    }
+
     /// Less than half an hour left at this pace.
     static func urgent(_ f: Forecast, now: Date = Date()) -> Bool {
         f.runsOutAt.timeIntervalSince(now) < 30 * 60

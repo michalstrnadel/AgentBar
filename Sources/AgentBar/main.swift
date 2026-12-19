@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.history.observe(sessions)
             Notifier.shared.observe(sessions)
             BurnWire.shared.observe(sessions)
+            UsageAttribution.shared.observe(sessions)
             // The real sessions, before any demo is merged: a made-up request must
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)

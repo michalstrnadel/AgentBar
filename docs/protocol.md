@@ -35,6 +35,7 @@ locks. All timestamps (`ts`) are Unix seconds.
   tripwires.json  {loop, burn}: the person's thresholds, 0 = off (writer: frontends)
   canaries.json   decoy values `agentbar canary arm` planted, 0600 (writer: the CLI)
   tripwire/    per-session loop counters (writer: hooks)
+  usage.json   the usage block as the app sees it: windows, pace, who spent them (writer: the app)
 ```
 
 ### Where state lives
@@ -1139,6 +1140,16 @@ processes in `frozen` and removes the file.
 `status`, `plan`); the CLI's `agentbar stop` / `agentbar resume` and the app call
 it. A pause is a refusal and never an allow, so it is not an exception to "AgentBar
 answers nothing by itself". No `agentbar://` link may stop or resume.
+
+## usage.json — what the usage block knows
+
+Written by the app after each refresh that changed something, atomically, 0600.
+`v` (1), `ts` (ms), `providers[]`: `provider`, `text`, `note?`, `stale`, `asOf`
+(ms), `windows[]`: `name`, `usedPercent`, `resetsAt` (ms or null), `expired`,
+`durationSec?`, `pace?` {`expected`, `delta`, `runsOutAt`, `sentence`,
+`describe`}, `forecast?` {`runsOutAt`, `perHour`, `sentence`}, `spentBy?`
+[{`label`, `percent`}]. Readers treat a file older than ten minutes as absent. It
+holds no token and no account address; `label` is a project name or `elsewhere`.
 
 ## Tripwires
 

@@ -1153,6 +1153,22 @@ FIXTURES_OUT="$("$NODE" --test Scripts/test/shared-fixtures.test.js 2>&1)"; FIXT
 [ "$FIXTURES_RC" -eq 0 ] || echo "$FIXTURES_OUT"
 check "shared fixtures: the CLI answers as the app does" '[ "$FIXTURES_RC" -eq 0 ]'
 
+# --- usage from the app's snapshot (UsageSnapshotFile) ---
+UROOT="$TESTROOT/usage-root"; mkdir -p "$UROOT"
+NOWMS=$(node -e 'console.log(Date.now())')
+cat > "$UROOT/usage.json" <<EOF
+{"v":1,"ts":$NOWMS,"providers":[{"provider":"Claude","text":"","stale":false,"asOf":$NOWMS,"note":"Extra usage \$12.40 of \$50 this month","windows":[{"name":"5h","usedPercent":84,"resetsAt":$((NOWMS+7200000)),"expired":false,"pace":{"expected":60,"delta":24,"runsOutAt":$((NOWMS+3600000)),"sentence":"x"},"spentBy":[{"label":"parser","percent":52}]}]},{"provider":"Codex","text":"","stale":true,"asOf":$((NOWMS-7200000)),"windows":[{"name":"5h","usedPercent":97,"resetsAt":$((NOWMS+1800000)),"expired":false}]}]}
+EOF
+UOUT="$(AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage)"
+check "usage: the app's Claude windows show"        'echo "$UOUT" | grep -q "^Claude   5h"'
+check "usage: the bar carries the pace tick"         'echo "$UOUT" | grep -q "██████│"'
+check "usage: ahead of pace is said"                 'echo "$UOUT" | grep -q "24% ahead of pace · runs out ~"'
+check "usage: who spent the window"                  'echo "$UOUT" | grep -q "this 5h: parser 52%"'
+check "usage: stale numbers are dated"               'echo "$UOUT" | grep -q "^Codex    as of"'
+check "usage: --json is the app's snapshot"          'AGENTBAR_HOME="$UROOT" "$CLI" usage --json | grep -q "\"spentBy\""'
+node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f));o.ts-=11*60*1000;require("fs").writeFileSync(f,JSON.stringify(o))' "$UROOT/usage.json"
+check "usage: an old snapshot is not used"           '! AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage | grep -q "this 5h"'
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
