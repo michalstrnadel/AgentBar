@@ -1,0 +1,8 @@
+{
+  "billingCycleStart": "1796083200000",
+  "billingCycleEnd": "1798761600000",
+  "planUsage": {"totalSpend": 0, "includedSpend": 0, "bonusSpend": 0, "remaining": 0, "limit": 0},
+  "spendLimitUsage": {"totalSpend": 0, "individualUsed": 0, "individualRemaining": 0, "limitType": ""},
+  "enabled": false,
+  "displayMessage": ""
+}

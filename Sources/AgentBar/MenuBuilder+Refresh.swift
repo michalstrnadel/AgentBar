@@ -43,8 +43,15 @@ extension MenuBuilder {
             if let tag = requestTag(item) { displayedRequests.insert(tag); continue }
             if let s = item.representedObject as? Session { displayedSessions.insert(s.id) }
         }
+        // A dev server that started while the menu is open needs its line: growth.
+        let wantedPorts = Set(sessions.compactMap { s -> String? in
+            let ports = AgentPortsCache.shared.ports(for: s)
+            return ports.isEmpty ? nil : portTag(s.id, ports)
+        })
+        let shownPorts = Set(menu.items.compactMap { $0.identifier?.rawValue }.filter { $0.hasPrefix("port:") })
         guard Set(sessions.map(\.id)).isSubset(of: displayedSessions),
-              Set(requests.map(requestKey)).isSubset(of: displayedRequests) else { return false }
+              Set(requests.map(requestKey)).isSubset(of: displayedRequests),
+              wantedPorts.isSubset(of: shownPorts) else { return false }
 
         let live = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
         let liveRequests = Set(requests.map(requestKey))
@@ -70,6 +77,10 @@ extension MenuBuilder {
                     (item.view as? SessionRowView)?.showEnded(s)
                     item.submenu = nil
                 }
+            } else if let tag = item.identifier?.rawValue, tag.hasPrefix("port:") {
+                // A server that stopped: its line stays (an open menu never shrinks)
+                // but goes quiet and opens nothing.
+                if !wantedPorts.contains(tag) { mute(item); item.submenu = nil }
             } else if item.identifier?.rawValue == "shortcutRow" {
                 configureShortcutRow(item, controller: controller)
             }

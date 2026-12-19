@@ -12,6 +12,24 @@ All notable changes to AgentBar are documented here. This project follows
   points, collisions, tripwire trips and whether you pressed stop. It cannot
   approve, answer, stop, rewind or change anything.
   `claude mcp add agentbar -- agentbar mcp`.
+- **Jump to any session from the launcher.** The sessions already running are listed
+  under the launcher's field, and typing filters them by project, agent, branch or
+  prompt. Pick one with ↓ and press Return to bring its terminal forward, or click
+  it. Return still starts a task unless you picked a session; projects move to ⌥↑↓
+  while sessions are listed.
+- **The dev servers your agents started.** A session that started one shows
+  `localhost:5173` on its row, and a click opens it in your browser; the menu gets
+  an Open localhost:5173 line under the row. AgentBar finds the server by its
+  process tree, or by the project folder for one that was detached.
+- **`agentbar ports`** lists each session's dev servers, and **`agentbar focus`**
+  brings a session's terminal forward by id or by words from its project or prompt.
+  It answers nothing.
+- **Gemini CLI, Cursor and Antigravity quotas** show as meters beside Claude and
+  Codex, in the menu, on the island and in `agentbar usage`. Each has its own switch
+  on Settings ▸ Usage, off by default, and the caption names the one host it calls.
+  Each tool is asked with the login it saved for itself, never a browser's, and the
+  editors' databases are opened read-only. An expired login is never sent or
+  renewed: the row says "sign in to <tool> again" until the tool renews it.
 - **Session Details…**: right-click a session for a page in Your Day's window with
   what it changed, file by file (this turn or since it began), its rewind points,
   the commands it ran with pushes and unprotected risky commands marked, the stops

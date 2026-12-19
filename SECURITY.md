@@ -15,7 +15,7 @@ guarantees worth knowing when auditing:
   files under `~/.agentbar/`, and nothing about a session leaves the machine unless
   **Settings ▸ Phone** is switched on (off by default; see "Approvals on the
   phone" below — the one destination on the approval path).
-- Three other destinations exist, all in the app and none on the approval path: the
+- Other destinations exist, all in the app and none on the approval path: the
   update check every few hours against GitHub Releases (and the download of a newer release,
   installed automatically only if its signature matches the running app's — see
   "Verifying a download"); and — **only** while
@@ -49,9 +49,25 @@ guarantees worth knowing when auditing:
   AgentBar's own cookie store. Two GETs to `claude.ai/api/organizations` and
   `…/usage` carry it, with `httpShouldSetCookies` off so the shared storage never
   acquires a session as a side effect. AgentBar does **not** read any browser's
-  cookie store, nor any other application's credentials, for this or anything
-  else. **Sign out** empties the store.
+  cookie store or browser profile, for this or anything else, and no other
+  application's credentials beyond the three quota switches below. **Sign out**
+  empties the store.
   See `Sources/AgentBar/ClaudeQuota.swift` and `ClaudeWeb.swift`.
+- **Gemini CLI, Cursor and Antigravity quotas** are three more destinations, each
+  behind its own switch on **Settings ▸ Usage**, all off by default; while one is
+  off it reads no credential and makes no call. On, it borrows the login the tool
+  stored for itself — Gemini CLI's `~/.gemini/oauth_creds.json` (`access_token`),
+  Cursor's `state.vscdb` (`cursorAuth/accessToken`), Antigravity's `state.vscdb`
+  (`antigravityUnifiedStateSync.oauthToken`, or the older `antigravityAuthStatus`)
+  — and sends it only to that tool's own server: `cloudcode-pa.googleapis.com`
+  (`loadCodeAssist`, `retrieveUserQuota`), `api2.cursor.sh`
+  (`DashboardService/GetCurrentPeriodUsage`), `daily-cloudcode-pa.googleapis.com`
+  or, for Google Cloud accounts, `cloudcode-pa.googleapis.com` (`loadCodeAssist`,
+  `retrieveUserQuotaSummary`). The SQLite stores are opened `immutable=1`, which
+  cannot write, lock or checkpoint them. An expired token is reported and **never
+  sent or refreshed**; the refresh token is never read into a string. Tokens are
+  held for one request, never logged, never written. At most one attempt per tool
+  every five minutes, backing off after errors. See `Sources/AgentBar/ToolQuota.swift`.
 - "Always allow" can only persist a rule that Claude Code itself suggested for
   that request: the hook structurally compares the answer's rule against the
   received `permission_suggestions` and downgrades anything else to a one-shot

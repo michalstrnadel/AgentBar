@@ -93,6 +93,7 @@ final class ProviderStatus {
         case "Claude": return "Anthropic"
         case "Codex": return "OpenAI"
         case "Copilot": return "GitHub"
+        case "Cursor": return "Cursor"
         default: return nil
         }
     }

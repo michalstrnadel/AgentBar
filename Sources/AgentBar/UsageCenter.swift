@@ -48,9 +48,10 @@ struct UsageWindow: Equatable {
 /// Almost all of it is read off this machine: Codex writes the exact
 /// `used_percent` of its 5-hour and weekly windows into every rollout file,
 /// Copilot keeps its own priced ledger in a SQLite database, Claude's transcripts
-/// carry tokens. The one exception is Claude's *windows*, which exist nowhere
-/// local and are asked for over the network only when someone switches that on —
-/// see `ClaudeQuota`.
+/// carry tokens. The exceptions are Claude's *windows* and the quotas of Gemini
+/// CLI, Cursor and Antigravity, which exist nowhere local and are asked for over
+/// the network only when someone switches that on — see `ClaudeQuota` and
+/// `ToolQuota`.
 ///
 /// Stale data is worse than none (a March window shown in August), so every
 /// reading carries a freshness guard and quietly disappears when its source stops
@@ -130,10 +131,18 @@ final class UsageCenter {
             if let codex = Self.codexReading() { fresh.append(codex) }
             if let claude = self.claudeReading() { fresh.append(claude) }
             if let copilot = Self.copilotReading() { fresh.append(copilot) }
+            // Gemini CLI, Cursor, Antigravity: each off until its own switch is
+            // on, and then asked with the tool's own stored login (`ToolQuota`).
+            for source in ToolQuota.sources {
+                if let r = source.reading() { fresh.append(r) }
+            }
             // Off by default and rate-limited from the inside; when it lands it
             // asks for another pass rather than editing anything from under us.
             ClaudeQuota.shared.refreshIfDue { [weak self] in self?.refresh() }
             ClaudeWebQuota.shared.refreshIfDue { [weak self] in self?.refresh() }
+            for source in ToolQuota.sources {
+                source.refreshIfDue { [weak self] in self?.refresh() }
+            }
             UsagePace.shared.record(fresh)
             UsageAttribution.shared.record(fresh)
             UsageSnapshotFile.write(fresh)
@@ -374,6 +383,9 @@ final class UsageCenter {
         case "claude", "cowork": return "Claude"
         case "codex":            return "Codex"
         case "copilot":          return "Copilot"
+        case "gemini":           return "Gemini"
+        case "cursor":           return "Cursor"
+        case "antigravity":      return "Antigravity"
         default:                 return nil
         }
     }

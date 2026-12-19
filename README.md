@@ -176,9 +176,9 @@ finds it.
 
 ### What the installer changes (and how to undo it)
 
-AgentBar is local-only — no telemetry, and it talks to three places, two of which stay
-silent until you switch them on: the update check every few hours against GitHub Releases, and
-— only if you tick **Settings ▸ Usage** — Claude's own quota, from `api.anthropic.com`
+AgentBar is local-only — no telemetry. It checks GitHub Releases for updates every few
+hours; everything else stays silent until you switch it on. The first such switch is
+**Settings ▸ Usage**: Claude's own quota, from `api.anthropic.com`
 using the login Claude Code already stored, or from `claude.ai` if you sign in there.
 That switch reports what came back, in a sentence under itself, including every way it
 can fail; **Check now** asks again on the spot. The simplest way in is **Sign in to Claude…**, which opens claude.ai's own login
@@ -1160,6 +1160,11 @@ The app watches that folder and renders. No sockets, no daemons; the only networ
 traffic is the update check against GitHub Releases — plus, only if you switch
 **Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`, and
 the public status pages of Anthropic, OpenAI, GitHub and Cursor (each its own switch).
+Three more switches on the same page, all off by default, ask for Gemini CLI's quota at
+`cloudcode-pa.googleapis.com`, Cursor's usage at `api2.cursor.sh` and Antigravity's
+quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
+accounts), each with the login that tool stored on this Mac, never refreshed and never
+sent anywhere else.
 Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook
 writes `requests.d/`, the app answers into `answers.d/`. The contract is

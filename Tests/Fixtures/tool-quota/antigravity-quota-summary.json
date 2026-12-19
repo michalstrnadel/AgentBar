@@ -1,0 +1,26 @@
+{
+  "groups": [
+    {
+      "displayName": "Gemini Pro",
+      "description": "Gemini 3.1 Pro (High and Low)",
+      "buckets": [
+        {"bucketId": "gemini-pro-5h", "displayName": "5 hours", "window": "18000s", "remainingFraction": 0.25, "resetTime": "2026-12-19T21:00:00Z"},
+        {"bucketId": "gemini-pro-week", "displayName": "Week", "window": "604800s", "remainingFraction": 0.8, "resetTime": "2026-12-24T00:00:00Z"}
+      ]
+    },
+    {
+      "displayName": "Claude",
+      "buckets": [
+        {"bucketId": "claude", "remainingFraction": 0.5, "resetTime": "2026-12-19T22:00:00Z"}
+      ]
+    },
+    {
+      "displayName": "Flash",
+      "buckets": [
+        {"bucketId": "flash", "remainingFraction": 0.9, "disabled": true},
+        {"bucketId": "flash-amount", "remainingAmount": "120"}
+      ]
+    }
+  ],
+  "description": "Antigravity Starter Quota"
+}
