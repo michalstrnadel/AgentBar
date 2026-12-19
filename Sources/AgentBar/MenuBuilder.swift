@@ -105,6 +105,7 @@ enum MenuBuilder {
         menu.addItem(today)
         menu.addItem(yourDayRow())
         menu.addItem(usageReportRow())
+        menu.addItem(awayReportRow())
         menu.addItem(.separator())
 
         // Start a task, rather than an agent: the launcher, reachable without the

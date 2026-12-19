@@ -9,8 +9,15 @@ import AppKit
 /// rest of the window: one hairline, neutral ticks, the chosen point in ink.
 extension WrapWindow {
     func showRewind(session s: Session) {
+        showRewind(target: Rewind.Target(id: s.id, cwd: s.cwd, project: s.project))
+    }
+
+    /// The same page for a session known only by its id and project — one that has
+    /// ended, opened from its Session page.
+    func showRewind(target s: Rewind.Target) {
         leaveReplay()
         leaveUsage()
+        leavePage()
         let window = hostWindow
         let pane: RewindPane
         if let current = RewindPane.current { pane = current } else {
@@ -21,7 +28,7 @@ extension WrapWindow {
             RewindPane.current = pane
         }
         window.title = "Rewind"
-        pane.load(session: s)
+        pane.load(target: s)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(pane.timeline)
@@ -54,7 +61,7 @@ final class RewindPane: NSView {
     private let detailStack = NSStackView()
     private var hold: HoldButton?
 
-    private var session: Session?
+    private var session: Rewind.Target?
     private var points: [Rewind.Point] = []
     private var preview: Rewind.Outcome?
     private var ticket = 0
@@ -129,7 +136,7 @@ final class RewindPane: NSView {
 
     // MARK: - Loading
 
-    func load(session s: Session) {
+    func load(target s: Rewind.Target) {
         session = s
         ticket += 1
         let t = ticket
@@ -286,7 +293,7 @@ final class RewindPane: NSView {
             undo.identifier = NSUserInterfaceItemIdentifier(before)
             actionRow.addArrangedSubview(undo)
         }
-        if let s = session { load(session: s) }
+        if let s = session { load(target: s) }
     }
 
     @objc private func undo(_ sender: NSButton) {

@@ -1085,6 +1085,14 @@ snapshots/
   history. The macOS app excludes `snapshots/` from Time Machine.
 - `rewind-off` stops new points and tape lines; existing points stay until
   `agentbar rewind --purge`.
+- **Reading one session** (`snapshot.js session <cwd> <session>`, which the Session
+  page and `agentbar session` call): the project's points, the session's tape lines
+  each with `external` (what no rewind takes back), and file by file what changed
+  since the session's newest `turn` point (`turn`) and since its oldest point
+  (`overall`) — `{from, sinceTs, files: [{path, status, added, removed, binary}],
+  total: {files, added, removed}}`, at most 300 files listed, every one counted. The
+  diff is the project's, another session's work in it included. It writes nothing
+  but the shadow index.
 
 ## events.d — facts for the ledger
 

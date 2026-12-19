@@ -1169,6 +1169,41 @@ check "usage: --json is the app's snapshot"          'AGENTBAR_HOME="$UROOT" "$C
 node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f));o.ts-=11*60*1000;require("fs").writeFileSync(f,JSON.stringify(o))' "$UROOT/usage.json"
 check "usage: an old snapshot is not used"           '! AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage | grep -q "this 5h"'
 
+# --- session and report: one session at length, and while you were away -------------
+fresh_home
+REPO="$TESTROOT/away-repo.$$"; mkdir -p "$REPO"; (cd "$REPO" && git init -q && printf 'a\n' > a.txt)
+REPO="$(cd "$REPO" && pwd -P)"
+seed_session s-report question $$ "$REPO"
+node Scripts/hooks/snapshot.js run "{\"cwd\":\"$REPO\",\"session\":\"s-report\",\"agent\":\"claude\",\"reason\":\"turn\"}"
+printf 'a\nb\n' > "$REPO/a.txt"; printf 'new\n' > "$REPO/b.txt"
+# Through the engine, never a shell: the tape is what the hook saw.
+node -e 'require(process.argv[1]).onShell({cwd:process.argv[2],session:"s-report",agent:"claude",command:"git push origin main"})' "$PWD/Scripts/hooks/snapshot.js" "$REPO"
+NOW=$(date +%s)
+printf '{"v":1,"agent":"codex","sessionId":"h-done","project":"other","cwd":"/x","startedAt":%s,"endedAt":%s,"state":"done","decayed":false,"change":{"files":3,"added":9,"removed":2},"costUsd":0.5}\n' $((NOW-600)) $((NOW-60)) > "$HOME/.agentbar/history.jsonl"
+printf '{"v":1,"agent":"codex","sessionId":"h-old","project":"old","cwd":"/x","startedAt":1,"endedAt":%s,"state":"error","decayed":false}\n' $((NOW-3*86400)) >> "$HOME/.agentbar/history.jsonl"
+printf '{"v":1,"ts":%s,"sessionId":"h-done","shape":"bash:npm","decision":"allow","via":"rule","rule":"npm"}\n' $((NOW-120)) > "$HOME/.agentbar/decisions.jsonl"
+printf '{"v":1,"ts":%s,"sessionId":"s-report","shape":"bash:git","decision":"allow","via":"app","display":"Bash: git push"}\n' $((NOW-30)) >> "$HOME/.agentbar/decisions.jsonl"
+mkdir -p "$HOME/.agentbar/events.d"
+printf '{"ts":%s,"kind":"trip","wire":"loop","session":"s-report","count":8,"what":"npm test","action":"paused"}' "$((NOW-20))000" > "$HOME/.agentbar/events.d/$((NOW-20))000-1-trip.json"
+SOUT="$(NO_COLOR=1 "$CLI" session s-report 2>&1)"
+check "session: what this turn changed, file by file"  'echo "$SOUT" | grep -q "This turn: +2 −0 · 2 files" && echo "$SOUT" | grep -q "A .* b.txt"'
+check "session: the tape, a push flagged as not undone" 'echo "$SOUT" | grep -q "git push origin main" && echo "$SOUT" | grep -q "not undone by a rewind"'
+check "session: an unsealed trip still shows"          'echo "$SOUT" | grep -q "Loop: the same command ran 8 times in a row"'
+check "session: approvals, yours and your rules'"      'echo "$SOUT" | grep -q "Approvals: 1 by you, 0 by your rules"'
+jsget() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s);process.exit(eval(process.argv[1])?0:1)})' "$1"; }
+check "session: --json by a short id carries the files" '"$CLI" session s-repo --json | jsget "o.turn.total.files===2 && o.commands.length===1 && o.subject.id===\"s-report\""'
+"$CLI" session nope >/dev/null 2>&1; RC=$?
+check "session: an unknown id fails"                   '[ "$RC" -eq 1 ]'
+check "session: a finished one comes from the history" 'NO_COLOR=1 "$CLI" session h-done | grep -q "spent: \$0.50"'
+ROUT="$("$CLI" report --since 2h --json)"
+check "report: waiting first, then done, old left out" 'echo "$ROUT" | jsget "o.rows.map(r=>r.sessionId).join()===\"s-report,h-done\" && o.rows[0].outcome===\"waiting\""'
+check "report: rules, trips, files and spend"          'echo "$ROUT" | jsget "o.byRules===1 && o.byYou===1 && o.rows[0].trips.length===1 && o.filesChanged===3 && o.costUsd===0.5"'
+check "report: the text says who waits"                'NO_COLOR=1 "$CLI" away --since 2h | grep -q "waiting on you *proj"'
+"$CLI" report --since bogus >/dev/null 2>&1; RC=$?
+check "report: a span it cannot read is refused"       '[ "$RC" -eq 2 ]'
+check "report --since writes no session row"           '[ "$(ls "$HOME/.agentbar/state.d" | wc -l | tr -d " ")" -eq 1 ]'
+check "report --since night is a span"                 '"$CLI" report --since night --json | jsget "o.until > o.since"'
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

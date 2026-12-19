@@ -13,6 +13,14 @@ enum Rewind {
         var files = 0, added = 0, removed = 0
     }
 
+    /// Which session's project a Rewind page is about: a live row's, or one that
+    /// has ended (its Session page).
+    struct Target: Equatable {
+        var id: String
+        var cwd: String
+        var project: String
+    }
+
     struct Point: Equatable {
         var id: String
         var date: Date

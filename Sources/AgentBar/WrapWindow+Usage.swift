@@ -12,6 +12,7 @@ extension WrapWindow {
     func showUsage() {
         leaveReplay()
         leaveRewind()
+        leavePage()
         let window = hostWindow
         let pane: UsagePane
         if let current = UsagePane.current { pane = current } else {

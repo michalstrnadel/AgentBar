@@ -12,6 +12,17 @@ All notable changes to AgentBar are documented here. This project follows
   points, collisions, tripwire trips and whether you pressed stop. It cannot
   approve, answer, stop, rewind or change anything.
   `claude mcp add agentbar -- agentbar mcp`.
+- **Session Details…**: right-click a session for a page in Your Day's window with
+  what it changed, file by file (this turn or since it began), its rewind points,
+  the commands it ran with pushes and unprotected risky commands marked, the stops
+  and trips that hit it, its approvals and what it cost. Going back is still the
+  held Rewind button.
+- **While You Were Away…**: a report over the span since you left, overnight or the
+  last 24 hours: which sessions finished, failed or wait on you, the files they
+  changed, what your rules answered, what tripped and what it cost. Opened only from
+  the menu; it copies as an image, without project names unless you ask.
+- **`agentbar session <id>`** and **`agentbar away [--since night|8h|DATE]`** (also
+  `agentbar report --since …`) print the same two pages.
 - **Move to Its Own Worktree…** on a collision: when two agents collide,
   right-click the collision (or the row) and AgentBar makes a worktree beside the
   repo on a new `lane/…` branch from the last commit, then opens the launcher there
