@@ -126,6 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         requestStore.start()
         SoundCenter.shared.start()
+        // Rewind: facts from hooks and the CLI sealed into the ledger, and the daily
+        // prune of old points. Neither shows anything.
+        EventsIngest.shared.start()
+        RewindHousekeeping.start()
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
         }

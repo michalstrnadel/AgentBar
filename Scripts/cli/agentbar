@@ -578,7 +578,9 @@ function readDecisions() {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }   // a torn line costs one line
-    if (o && o.shape && o.decision) out.push(o);
+    // An event row (`event`: rewind, stop, …) is something that happened to the
+    // work, not a verdict; no count of decisions may see it.
+    if (o && o.shape && o.decision && !o.event) out.push(o);
   }
   return out;
 }
@@ -4134,7 +4136,7 @@ function rewindCmd(args, json) {
   const snap = rewindEngine();
   const flag = (f) => args.includes(f);
   const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
-  const positional = args.filter((a, i) => !a.startsWith("--") && !["--session", "--only-session"].includes(args[i - 1]));
+  const positional = args.filter((a, i) => !a.startsWith("--") && !["--session", "--only-session", "--limit"].includes(args[i - 1]));
   const sub = positional[0];
 
   if (sub === "off" || sub === "on") {

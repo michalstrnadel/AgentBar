@@ -418,7 +418,8 @@ function points(repo, { limit = 200, session } = {}) {
     const [id, parent, msg, stat = ""] = rec.split("\x1f");
     const body = parseBody(msg.split("\n\n").slice(1).join("\n\n"));
     if (session && body.session !== session) continue;
-    const n = (re) => Number((stat.match(re) || [])[1] || 0);
+    // The first point has no parent: its stat is the whole project, not a change.
+    const n = (re) => (parent.trim() ? Number((stat.match(re) || [])[1] || 0) : 0);
     out.push({
       id, parent: parent.trim() || null, ts: body.ts || 0, reason: body.reason || "",
       session: body.session || "", agent: body.agent || "", cmd: body.cmd,

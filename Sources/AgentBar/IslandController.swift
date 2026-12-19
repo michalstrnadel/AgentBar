@@ -195,6 +195,13 @@ final class IslandController: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(surroundingsChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // The hero row's rewind line arrives off the main queue; redraw the open panel
+        // once when it changes, never a collapsed one (nothing there shows it).
+        NotificationCenter.default.addObserver(forName: RewindStatusCache.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self, self.mode == .expanded, self.flash == nil else { return }
+            self.layout(animated: false)
+        }
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) {
             [weak self] _ in self?.checkPointer()
         }

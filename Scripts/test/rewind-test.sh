@@ -141,6 +141,7 @@ check "--only-session undoes s2 only"   "[ -f \"$P/src/b.txt\" ] && [ ! -e \"$P/
 echo "== CLI"
 check "agentbar rewind --list"          "(cd \"$P\" && node \"$CLI\" rewind --list) | grep -q 'turn'"
 check "agentbar rewind --list --json"   "(cd \"$P\" && node \"$CLI\" rewind --list --json) | field 'o.points.length' | grep -qv '^[0-3]$'"
+check "--limit takes a value, not a point" "(cd \"$P\" && node \"$CLI\" rewind --list --limit 2) | grep -c '^  [0-9a-f]\\{8\\}' | grep -q '^2$'"
 check "agentbar rewind <id> --dry-run"  "(cd \"$P\" && node \"$CLI\" rewind \"\${TURN:0:8}\" --dry-run) | grep -qi 'would'"
 check "agentbar rewind off / on"        "node \"$CLI\" rewind off >/dev/null && [ -f \"$AGENTBAR_HOME/rewind-off\" ] && node \"$CLI\" rewind on >/dev/null && [ ! -f \"$AGENTBAR_HOME/rewind-off\" ]"
 check "agentbar rewind --purge"         "(cd \"$P\" && node \"$CLI\" rewind --purge --yes) >/dev/null && no_store"
