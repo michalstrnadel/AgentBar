@@ -239,6 +239,25 @@ printf '{"session_id":"anti-cli","cwd":"/tmp/other","hook_event_name":"PreToolUs
   | AGENTBAR_FORCE_APP=1 "$NODE" Scripts/hooks/antigravity/antigravity.js
 check "antigravity CLI payload shape maps"   'grep -q "\"label\":\"read_file\"" "$HOME/.agentbar/state.d/anti-cli.json" && grep -q "\"project\":\"other\"" "$HOME/.agentbar/state.d/anti-cli.json"'
 
+# Antigravity Stop while a background task is still running stays thinking until
+# the task completion message lands in the transcript.
+ANTI_BG_LOGS="$HOME/.gemini/antigravity/brain/anti-bg/.system_generated/logs"
+mkdir -p "$ANTI_BG_LOGS"
+printf '%s\n' \
+  '{"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: anti-bg/task-1"}' \
+  '{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Waiting for background task"}' \
+  > "$ANTI_BG_LOGS/transcript_full.jsonl"
+printf '{"conversationId":"anti-bg","workspacePaths":["/tmp/proj"]}' \
+  | AGENTBAR_FORCE_APP=1 "$NODE" Scripts/hooks/antigravity/antigravity.js Stop
+check "antigravity Stop stays thinking during bg task" 'grep -q "\"state\":\"thinking\"" "$HOME/.agentbar/state.d/anti-bg.json"'
+printf '%s\n' \
+  '{"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"Task id \"anti-bg/task-1\" finished with result: ok"}' \
+  '{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"All done"}' \
+  >> "$ANTI_BG_LOGS/transcript_full.jsonl"
+printf '{"conversationId":"anti-bg"}' \
+  | AGENTBAR_FORCE_APP=1 "$NODE" Scripts/hooks/antigravity/antigravity.js Stop
+check "antigravity Stop → done after bg task finishes" 'grep -q "\"state\":\"done\"" "$HOME/.agentbar/state.d/anti-bg.json"'
+
 # Codex: only completion-type events count; a second notify keeps started_at
 # and the previous prompt when the new payload carries no messages.
 fresh_home
