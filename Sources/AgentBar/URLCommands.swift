@@ -57,7 +57,7 @@ enum URLCommands {
         var prompt: String?
     }
 
-    static let scheme = "agentbar"
+    static let scheme = Brand.urlScheme
 
     /// Longer than anybody types into a one-line launcher, and short enough that a
     /// link cannot hide a second screenful behind the first — the field shows one

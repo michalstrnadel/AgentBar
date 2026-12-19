@@ -258,7 +258,7 @@ enum AppMenuModel {
     /// nothing else — no paths, no user name, no session data. It is only a
     /// prefill: the person sees it in the browser and can delete it before posting.
     static func feedbackURL(appVersion: String, macOSVersion: String) -> URL {
-        var c = URLComponents(string: "https://github.com/michalstrnadel/AgentBar/discussions/new")!
+        var c = URLComponents(url: Brand.repoURL.appendingPathComponent("discussions/new"), resolvingAgainstBaseURL: false)!
         c.queryItems = [
             URLQueryItem(name: "category", value: "general"),
             URLQueryItem(name: "body", value: "\n\n---\nAgentBar \(appVersion) · macOS \(macOSVersion)"),

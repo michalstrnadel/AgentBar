@@ -15,7 +15,7 @@ import Foundation
 /// is a **sandbox** and wires nothing (`HookInstaller`): pointing a real agent's
 /// config at a throwaway directory is exactly the leak the variable is here to stop.
 enum AgentBarHome {
-    static let variable = "AGENTBAR_HOME"
+    static let variable = Brand.homeVariable
 
     /// The override in `environment`, if it is usable. Only an absolute path counts:
     /// a relative one would resolve against whatever directory the app happened to
@@ -41,7 +41,7 @@ enum AgentBarHome {
         if let overridden, home.standardizedFileURL == realHome.standardizedFileURL {
             return overridden
         }
-        return home.appendingPathComponent(".agentbar", isDirectory: true)
+        return home.appendingPathComponent(Brand.dataDirName, isDirectory: true)
     }
 
     /// `root()/path`.
