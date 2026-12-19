@@ -73,6 +73,15 @@ struct KeepAwakeStatusLine: Equatable {
         }
         let grace = KeepAwakePolicy.grace
         switch mode ?? d.trigger?.mode {
+        case .until(let end)? where d.overtime != nil:
+            // Past the deadline, held for the agents still working.
+            if let grace = d.endsAt {
+                line.clock = .remaining(end: grace, from: lastWorkAt)
+                line.detail = "Past \(KeepAwakePolicy.clock(end)) for the agents · then the Mac sleeps"
+            } else {
+                line.detail = "Past \(KeepAwakePolicy.clock(end)) · \(KeepAwakePolicy.span(KeepAwakePolicy.grace)) "
+                    + "after they finish, the Mac may sleep"
+            }
         case .until(let end)?:
             line.clock = .remaining(end: end, from: since)
             line.detail = "Until \(KeepAwakePolicy.clock(end)), then the Mac sleeps as usual"

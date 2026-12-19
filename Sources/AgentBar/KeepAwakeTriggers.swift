@@ -14,6 +14,8 @@ enum KeepAwakeTrigger: Hashable {
     case app(String)
     /// Any app that has asked macOS not to sleep (`AppSleepRequests`).
     case asking
+    /// The processors busy for a while (`CPUBusyMeter`).
+    case cpu
 }
 
 /// What the triggers are set to.
@@ -25,8 +27,11 @@ struct KeepAwakeTriggerSettings: Equatable {
     var apps: [String] = []
     /// "When an app asks the Mac to stay awake".
     var asking = false
+    /// "While the CPU is busy", above `cpuThreshold` percent.
+    var cpu = false
+    var cpuThreshold = 60
 
-    var any: Bool { agents || charger || display || !apps.isEmpty || asking }
+    var any: Bool { agents || charger || display || !apps.isEmpty || asking || cpu }
 }
 
 /// What the Mac looks like right now, as far as triggers care.
@@ -39,6 +44,8 @@ struct KeepAwakeTriggerConditions: Equatable {
     var agentsWorking = false
     /// Names of the apps asking macOS not to sleep, sorted.
     var asking: [String] = []
+    /// The processors have been above the threshold long enough (`CPUBusyMeter`).
+    var cpuBusy = false
 }
 
 /// A trigger holding the Mac up, and how to say so.
@@ -59,6 +66,7 @@ enum KeepAwakeTriggerPolicy {
         case .display:     return c.externalDisplay
         case .app(let id): return c.runningApps.contains(id)
         case .asking:      return !c.asking.isEmpty
+        case .cpu:         return c.cpuBusy
         }
     }
 
@@ -73,6 +81,9 @@ enum KeepAwakeTriggerPolicy {
         if s.asking, !snoozed.contains(.asking), let first = c.asking.first {
             let more = c.asking.count > 1 ? " and \(c.asking.count - 1) more" : ""
             return TriggerHold(trigger: .asking, mode: .indefinite, because: "\(first)\(more) asks to stay awake")
+        }
+        if s.cpu, !snoozed.contains(.cpu), c.cpuBusy {
+            return TriggerHold(trigger: .cpu, mode: .indefinite, because: "the CPU is busy")
         }
         if s.display, !snoozed.contains(.display), c.externalDisplay {
             return TriggerHold(trigger: .display, mode: .indefinite, because: "a display is connected")
@@ -94,17 +105,23 @@ enum KeepAwakeTriggerPolicy {
 }
 
 /// Watches what the triggers need: the charger (through `PowerSource`), displays,
-/// running apps and the sleep requests other apps hold. Agents come from `KeepAwake`'s own sessions. Only watches
-/// while a trigger that needs it is switched on.
+/// running apps, the sleep requests other apps hold and the processors' load. Agents
+/// come from `KeepAwake`'s own sessions. Only watches while a trigger that needs it
+/// is switched on.
 final class KeepAwakeTriggerWatch {
     var onChange: (() -> Void)?
     private var observers: [NSObjectProtocol] = []
     private var power: PowerSource.Watch?
     private var requests: AppSleepRequests.Watch?
     private var watching = KeepAwakeTriggerSettings()
+    /// Samples the load every `CPUBusyMeter.interval` while the CPU trigger is on.
+    private var cpuTimer: Timer?
+    private var cpuTicks: CPULoad.Ticks?
+    private var cpuMeter = CPUBusyMeter()
 
     func update(_ s: KeepAwakeTriggerSettings) {
-        guard s != watching || (observers.isEmpty && power == nil && requests == nil && s.any) else { return }
+        guard s != watching || (observers.isEmpty && power == nil && requests == nil && cpuTimer == nil && s.any)
+        else { return }
         watching = s
         observers.forEach {
             NotificationCenter.default.removeObserver($0)
@@ -113,6 +130,7 @@ final class KeepAwakeTriggerWatch {
         observers = []
         power = s.charger ? PowerSource.Watch { [weak self] in self?.onChange?() } : nil
         requests = s.asking ? AppSleepRequests.Watch { [weak self] in self?.onChange?() } : nil
+        watchCPU(s.cpu)
         if s.display {
             observers.append(NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil,
@@ -128,6 +146,32 @@ final class KeepAwakeTriggerWatch {
         }
     }
 
+    private func watchCPU(_ on: Bool) {
+        guard on else {
+            cpuTimer?.invalidate()
+            cpuTimer = nil
+            cpuTicks = nil
+            cpuMeter.reset()
+            return
+        }
+        guard cpuTimer == nil else { return }
+        cpuTicks = CPULoad.ticks()
+        let t = Timer(timeInterval: CPUBusyMeter.interval, repeats: true) { [weak self] _ in self?.sampleCPU() }
+        t.tolerance = 5
+        RunLoop.main.add(t, forMode: .common)
+        cpuTimer = t
+    }
+
+    private func sampleCPU() {
+        guard let now = CPULoad.ticks() else { return }
+        defer { cpuTicks = now }
+        guard let before = cpuTicks, let percent = CPULoad.percent(from: before, to: now) else { return }
+        let was = cpuMeter.busy
+        if cpuMeter.step(percent: percent, threshold: watching.cpuThreshold, now: Date()) != was {
+            onChange?()
+        }
+    }
+
     /// Reads the conditions now. `agentsWorking` is the caller's.
     func conditions(agentsWorking: Bool) -> KeepAwakeTriggerConditions {
         var c = KeepAwakeTriggerConditions(agentsWorking: agentsWorking)
@@ -138,6 +182,7 @@ final class KeepAwakeTriggerWatch {
             c.runningApps = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         }
         if watching.asking { c.asking = AppSleepRequests.asking() }
+        if watching.cpu { c.cpuBusy = cpuMeter.busy }
         return c
     }
 

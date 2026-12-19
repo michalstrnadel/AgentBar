@@ -9,6 +9,10 @@ enum KeepAwakePrefs {
     static let floorChoices = [KeepAwakePolicy.anyBattery, 50, 30, 20, 10]
     /// "Lock the screen when you leave": after this many minutes.
     static let lockChoices = [2, 5, 10, 15, 30]
+    /// "While the CPU is busy": above this many percent.
+    static let cpuChoices = [40, 60, 80]
+    /// "Other…" may ask for anything from a minute to a day.
+    static let customRange = 1...(24 * 60)
 
     private enum Key {
         static let lastChoice = "keepAwakeLastChoice"
@@ -31,6 +35,11 @@ enum KeepAwakePrefs {
         static let triggerDisplay = "keepAwakeTriggerDisplay"
         static let triggerApps = "keepAwakeTriggerApps"
         static let triggerAsking = "keepAwakeTriggerAsking"
+        static let triggerCPU = "keepAwakeTriggerCPU"
+        static let cpuThreshold = "keepAwakeCPUThreshold"
+        static let customMinutes = "keepAwakeCustomMinutes"
+        static let finishWork = "keepAwakeFinishWork"
+        static let endAction = "keepAwakeEndAction"
     }
 
     /// What one click on the cup starts. "While agents work" until something else
@@ -50,6 +59,15 @@ enum KeepAwakePrefs {
         d.set(min(max(m, 0), 1439), forKey: Key.untilMinutes)
     }
 
+    /// "Other…", in minutes: what the picker last set, offered again next time.
+    static func customMinutes(_ d: UserDefaults = .standard) -> Int {
+        (d.object(forKey: Key.customMinutes) as? Int).map { min(max($0, customRange.lowerBound),
+                                                                customRange.upperBound) } ?? 90
+    }
+    static func setCustomMinutes(_ m: Int, _ d: UserDefaults = .standard) {
+        d.set(min(max(m, customRange.lowerBound), customRange.upperBound), forKey: Key.customMinutes)
+    }
+
     static func settings(_ d: UserDefaults = .standard) -> KeepAwakeSettings {
         KeepAwakeSettings(
             keepDisplayOn: d.bool(forKey: Key.display),
@@ -66,7 +84,14 @@ enum KeepAwakePrefs {
             // a screen that locks itself is something to choose, not to discover.
             lockWhenAway: d.object(forKey: Key.lock) as? Bool ?? false,
             lockAfter: TimeInterval(lockMinutes(d) * 60),
-            sleepWhenDone: d.bool(forKey: Key.sleepWhenDone))
+            sleepWhenDone: d.bool(forKey: Key.sleepWhenDone),
+            finishWork: d.object(forKey: Key.finishWork) as? Bool ?? true,
+            endAction: d.string(forKey: Key.endAction).flatMap(KeepAwakeEndAction.init(rawValue:)) ?? .nothing)
+    }
+
+    static func setFinishWork(_ on: Bool, _ d: UserDefaults = .standard) { d.set(on, forKey: Key.finishWork) }
+    static func setEndAction(_ a: KeepAwakeEndAction, _ d: UserDefaults = .standard) {
+        d.set(a.rawValue, forKey: Key.endAction)
     }
 
     static func lockMinutes(_ d: UserDefaults = .standard) -> Int {
@@ -90,13 +115,18 @@ enum KeepAwakePrefs {
                                  charger: d.bool(forKey: Key.triggerCharger),
                                  display: d.bool(forKey: Key.triggerDisplay),
                                  apps: d.stringArray(forKey: Key.triggerApps) ?? [],
-                                 asking: d.bool(forKey: Key.triggerAsking))
+                                 asking: d.bool(forKey: Key.triggerAsking),
+                                 cpu: d.bool(forKey: Key.triggerCPU),
+                                 cpuThreshold: cpuChoices.contains(d.integer(forKey: Key.cpuThreshold))
+                                    ? d.integer(forKey: Key.cpuThreshold) : 60)
     }
     static func setTriggers(_ t: KeepAwakeTriggerSettings, _ d: UserDefaults = .standard) {
         d.set(t.agents, forKey: Key.triggerAgents)
         d.set(t.charger, forKey: Key.triggerCharger)
         d.set(t.display, forKey: Key.triggerDisplay)
         d.set(t.asking, forKey: Key.triggerAsking)
+        d.set(t.cpu, forKey: Key.triggerCPU)
+        d.set(cpuChoices.contains(t.cpuThreshold) ? t.cpuThreshold : 60, forKey: Key.cpuThreshold)
         var seen = Set<String>()
         d.set(t.apps.filter { seen.insert($0).inserted }, forKey: Key.triggerApps)
     }

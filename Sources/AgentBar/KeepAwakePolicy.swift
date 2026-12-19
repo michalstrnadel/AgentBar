@@ -21,35 +21,52 @@ enum KeepAwakeMode: Equatable, Codable {
 
 /// What a click remembers and the menu offers. "For 1 hour" is a choice; once
 /// made it becomes `.until(now + 1h)`, so the mode itself never counts. The
-/// order is the menu's: shortest first.
+/// order is the menu's: shortest first. The raw values are what
+/// `KeepAwakePrefs.lastChoice` stores, so an existing case never changes its own.
 enum KeepAwakeChoice: String, CaseIterable, Equatable {
-    case whileAgentsWork, fifteenMinutes, thirtyMinutes, oneHour, twoHours, untilTime, indefinite
+    case whileAgentsWork, fifteenMinutes, thirtyMinutes, oneHour, twoHours, threeHours, eightHours,
+         untilTime, other, indefinite
 
     /// The fixed spans, for the choices that are one.
-    static let timed: [KeepAwakeChoice] = [.fifteenMinutes, .thirtyMinutes, .oneHour, .twoHours]
+    static let timed: [KeepAwakeChoice] = [.fifteenMinutes, .thirtyMinutes, .oneHour, .twoHours,
+                                           .threeHours, .eightHours]
 
-    /// `untilMinutes` is minutes past midnight for "Until 18:00".
-    func title(untilMinutes: Int) -> String {
+    /// The choices whose mode is a deadline, the fixed spans and the two the
+    /// person sets: the ones "Add 15 Minutes" and "When it ends" are about.
+    static let deadlines: [KeepAwakeChoice] = timed + [.untilTime, .other]
+
+    /// `untilMinutes` is minutes past midnight for "Until 18:00". `customMinutes`
+    /// names "Other…" by its span — "For 1 h 30 min" — where a sentence wants it;
+    /// nil keeps the menu's "Other…", which opens the picker.
+    func title(untilMinutes: Int, customMinutes: Int? = nil) -> String {
         switch self {
         case .whileAgentsWork: return "While Agents Work"
         case .fifteenMinutes:  return "For 15 Minutes"
         case .thirtyMinutes:   return "For 30 Minutes"
         case .oneHour:         return "For 1 Hour"
         case .twoHours:        return "For 2 Hours"
+        case .threeHours:      return "For 3 Hours"
+        case .eightHours:      return "For 8 Hours"
         case .untilTime:       return "Until \(KeepAwakePolicy.clock(untilMinutes))"
+        case .other:
+            return customMinutes.map { "For \(KeepAwakePolicy.span(TimeInterval($0 * 60)))" } ?? "Other…"
         case .indefinite:      return "Indefinitely"
         }
     }
 
-    func mode(now: Date, untilMinutes: Int, calendar: Calendar = .current) -> KeepAwakeMode {
+    func mode(now: Date, untilMinutes: Int, customMinutes: Int = 60,
+              calendar: Calendar = .current) -> KeepAwakeMode {
         switch self {
         case .whileAgentsWork: return .whileAgentsWork
         case .fifteenMinutes:  return .until(now.addingTimeInterval(15 * 60))
         case .thirtyMinutes:   return .until(now.addingTimeInterval(30 * 60))
         case .oneHour:         return .until(now.addingTimeInterval(3600))
         case .twoHours:        return .until(now.addingTimeInterval(7200))
+        case .threeHours:      return .until(now.addingTimeInterval(3 * 3600))
+        case .eightHours:      return .until(now.addingTimeInterval(8 * 3600))
         case .untilTime:       return .until(KeepAwakePolicy.nextOccurrence(of: untilMinutes, after: now,
                                                                              calendar: calendar))
+        case .other:           return .until(now.addingTimeInterval(TimeInterval(max(1, customMinutes) * 60)))
         case .indefinite:      return .indefinite
         }
     }
@@ -63,7 +80,25 @@ enum KeepAwakeChoice: String, CaseIterable, Equatable {
         case .whileAgentsWork: return .whileAgentsWork
         case .indefinite:      return .indefinite
         case .until:
-            return (timed + [.untilTime]).contains(lastChoice) ? lastChoice : .untilTime
+            return deadlines.contains(lastChoice) ? lastChoice : .untilTime
+        }
+    }
+}
+
+/// What happens when a timed mode reaches its end. The stored raw values are
+/// `KeepAwakePrefs`'.
+enum KeepAwakeEndAction: String, CaseIterable, Equatable {
+    /// The Mac sleeps as usual, when macOS would have put it to sleep anyway.
+    case nothing
+    case lock
+    /// Sleep now — or, if agents are still working, once they are done.
+    case sleep
+
+    var title: String {
+        switch self {
+        case .nothing: return "Nothing"
+        case .lock:    return "Lock the screen"
+        case .sleep:   return "Sleep once agents are done"
         }
     }
 }
@@ -87,6 +122,13 @@ struct KeepAwakeSettings: Equatable {
     var lockAfter: TimeInterval = 10 * 60
     /// "While agents work": put the Mac to sleep once they are done and you are away.
     var sleepWhenDone = false
+    /// A timed mode that reaches its end while a local agent works holds on until
+    /// the agents are done, and the grace after. On unless switched off: a Mac
+    /// that sleeps in the middle of a build because a timer said so is the thing
+    /// a person kept it awake to avoid.
+    var finishWork = true
+    /// What a timed mode does when it ends.
+    var endAction = KeepAwakeEndAction.nothing
 
     /// AgentBar, not macOS, decides whether the screen stays on.
     var holdsDisplay: Bool { keepDisplayOn || nudge }
@@ -119,6 +161,9 @@ struct KeepAwakeDecision: Equatable {
     var working = 0
     /// The trigger holding the Mac up, when no click did.
     var trigger: TriggerHold?
+    /// A timed mode past its deadline, held on because agents were still working
+    /// when it came (`KeepAwakeSettings.finishWork`). The deadline itself.
+    var overtime: Date?
 
     var isOn: Bool { assertion != .none }
 }
@@ -134,6 +179,8 @@ enum KeepAwakePolicy {
     static let humanWaitCap: TimeInterval = 30 * 60
     /// The battery floor that means "pause on battery at all".
     static let anyBattery = 100
+    /// How long before a deadline the reminder comes, when it comes at all.
+    static let reminderLead: TimeInterval = 5 * 60
 
     struct Inputs {
         var mode: KeepAwakeMode?
@@ -148,6 +195,8 @@ enum KeepAwakePolicy {
         var screenLocked = false
         /// A trigger that would hold the Mac up; used only with no `mode`.
         var trigger: TriggerHold?
+        /// "Let It Sleep" from the reminder: this deadline ends on time, agents or not.
+        var letSleepAt: Date?
     }
 
     /// Work on this Mac. A cloud or ssh row (`entrypoint: "cloud"`) runs on a
@@ -161,6 +210,20 @@ enum KeepAwakePolicy {
         return false
     }
 
+    /// Whether a deadline that has passed still holds, because agents were working
+    /// when it came. `.some(nil)` holds while they work; `.some(date)` holds for the
+    /// grace after the last of them, until that date; nil lets the mode end. Work
+    /// that stopped before the deadline earns no grace: the person's own clock
+    /// already covered it.
+    static func overtime(end: Date, working: Int, _ i: Inputs) -> Date?? {
+        guard i.settings.finishWork, i.letSleepAt != end else { return nil }
+        if working > 0 { return .some(nil) }
+        if let last = i.lastWorkAt, last >= end, i.now.timeIntervalSince(last) < grace {
+            return .some(last.addingTimeInterval(grace))
+        }
+        return nil
+    }
+
     static func decide(_ i: Inputs) -> KeepAwakeDecision {
         var d = KeepAwakeDecision()
         let trigger = i.mode == nil ? i.trigger : nil
@@ -172,12 +235,18 @@ enum KeepAwakePolicy {
 
         switch mode {
         case .until(let end):
-            guard i.now < end else {
+            if i.now < end {
+                d.endsAt = end
+                d.reason = "Awake until \(clock(end)) · \(left(end.timeIntervalSince(i.now)))"
+            } else if let held = overtime(end: end, working: d.working, i) {
+                d.overtime = end
+                d.endsAt = held
+                d.reason = held.map { "Awake past \(clock(end)) · agents done, sleeps in \(span($0.timeIntervalSince(i.now)))" }
+                    ?? "Awake past \(clock(end)) · \(d.working == 1 ? "1 agent" : "\(d.working) agents") still working"
+            } else {
                 d.expired = true
                 return d
             }
-            d.endsAt = end
-            d.reason = "Awake until \(clock(end)) · \(left(end.timeIntervalSince(i.now)))"
         case .indefinite:
             d.reason = trigger.map { "Awake while \($0.because)" } ?? "Awake until you turn it off"
         case .whileAgentsWork:
@@ -233,12 +302,18 @@ enum KeepAwakePolicy {
             candidates.append(end)
             candidates.append(i.now.addingTimeInterval(60))
         }
-        if case .whileAgentsWork = mode {
-            for s in i.sessions where s.state.waitsOnHuman && isLocalWork(s, now: i.now) && s.ts > 0 {
-                candidates.append(Date(timeIntervalSince1970: s.ts + humanWaitCap))
-            }
+        // A deadline five minutes off is when the reminder looks (`shouldRemind`).
+        if case .until(let end) = mode {
+            candidates.append(end.addingTimeInterval(-reminderLead))
         }
+        if mode == .whileAgentsWork || d.overtime != nil { candidates += waitCaps(i) }
         return candidates.filter { $0 > i.now }.min()
+    }
+
+    /// When each request waiting on the person stops counting as work.
+    private static func waitCaps(_ i: Inputs) -> [Date] {
+        i.sessions.filter { $0.state.waitsOnHuman && isLocalWork($0, now: i.now) && $0.ts > 0 }
+            .map { Date(timeIntervalSince1970: $0.ts + humanWaitCap) }
     }
 
     /// Lock the screen now? Only while AgentBar holds the screen on — otherwise
@@ -257,6 +332,42 @@ enum KeepAwakePolicy {
         guard settings.sleepWhenDone, case .whileAgentsWork = mode, working == 0,
               let last = lastWorkAt else { return false }
         return now.timeIntervalSince(last) >= grace && humanIdle >= grace
+    }
+
+    /// Remind the person that a timed mode is about to end? Only in its last five
+    /// minutes, only while an agent works — an ending that cuts nothing off is not
+    /// news (CLAUDE.md rule 2) — and once per deadline: `reminded` is the deadline
+    /// already reminded about, so "Add 1 Hour" earns a fresh reminder for the new one.
+    static func shouldRemind(mode: KeepAwakeMode?, working: Int, reminded: Date?, now: Date) -> Bool {
+        guard case .until(let end)? = mode, working > 0, reminded != end else { return false }
+        return now < end && end.timeIntervalSince(now) <= reminderLead
+    }
+
+    enum EndSleep: Equatable {
+        case wait
+        case now
+        /// Someone used the Mac after the mode ended: they are here, and a sleep
+        /// they did not just ask for is no longer theirs.
+        case cancel
+    }
+
+    /// "When it ends: sleep once agents are done", after the deadline. The same
+    /// terms as Sleep When Done — no work left, the grace over, nobody at the Mac
+    /// for as long as the grace — and given up if the person comes back.
+    static func sleepAtEnd(endedAt: Date, working: Int, lastWorkAt: Date?, humanIdle: TimeInterval,
+                           now: Date) -> EndSleep {
+        if humanIdle < now.timeIntervalSince(endedAt) - 1 { return .cancel }
+        guard working == 0 else { return .wait }
+        if let last = lastWorkAt, now.timeIntervalSince(last) < grace { return .wait }
+        return humanIdle >= grace ? .now : .wait
+    }
+
+    /// Closed-lid mode crossing the battery floor ends instead of pausing. A pause
+    /// waits for the charger; a closed Mac in a bag has no one to plug it in, and
+    /// a lid session that ends lets it sleep before the battery is gone.
+    static func endsOnBattery(lidOn: Bool, _ d: KeepAwakeDecision) -> Bool {
+        guard lidOn, case .battery? = d.paused else { return false }
+        return true
     }
 
     // MARK: - Words

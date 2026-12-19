@@ -195,7 +195,8 @@ import Testing
         #expect(off.title == "Keep Mac Awake")
         #expect(off.state == .off)
         #expect(off.children.filter { !$0.separator }.map(\.title) == [
-            "Off", "While Agents Work", "For 15 Minutes", "For 30 Minutes", "For 1 Hour", "For 2 Hours", "Until 18:00", "Indefinitely",
+            "Off", "While Agents Work", "For 15 Minutes", "For 30 Minutes", "For 1 Hour", "For 2 Hours", "For 3 Hours",
+            "For 8 Hours", "Until 18:00", "Other…", "Indefinitely",
             "Keep Screen On", "Sleep When Agents Are Done", "Stay Awake With Lid Closed…",
             "Keep Awake Settings…",
         ])
@@ -285,11 +286,27 @@ import Testing
             let status = try #require(sub.items.first?.view as? KeepAwakeStatusView)
             #expect(status.line.headline(now: end.addingTimeInterval(-61)) == "1:01 left")
             #expect(sub.items.dropFirst().first.map(AppMenuRenderer.action(of:)) == .keepAwakeExtend)
+            #expect(sub.items.dropFirst(2).first.map(AppMenuRenderer.action(of:)) == .keepAwakeExtendHour)
         }
         #expect(Self.snapshot(Self.menuBar(i)) == Self.snapshot(Self.island(i)))
 
         i.keepAwake.current = .whileAgentsWork
         let agents = Self.snapshot(Self.island(i))[2]
         #expect(!agents.children.contains { $0.command == .keepAwakeExtend })
+    }
+
+    /// Past its deadline and held for working agents, the mode still offers more
+    /// time, counted from now.
+    @Test func keepAwakeOffersMoreTimeInOvertime() throws {
+        let end = Date().addingTimeInterval(-60)
+        var i = Self.inputs(.idle)
+        i.keepAwake = KeepAwakeMenu(current: .oneHour, reason: "Awake past 18:00 · 1 agent still working",
+                                    status: KeepAwakeStatusLine(title: "Awake past 18:00", detail: "", on: true),
+                                    badge: "1", deadline: end, overtime: true)
+        let row = Self.snapshot(Self.island(i))[2]
+        let hour = try #require(row.children.first { $0.command == .keepAwakeExtendHour })
+        #expect(hour.title == "Add 1 Hour")
+        #expect(hour.toolTip == "1 h more, counted from now.")
+        #expect(Self.snapshot(Self.menuBar(i)) == Self.snapshot(Self.island(i)))
     }
 }
