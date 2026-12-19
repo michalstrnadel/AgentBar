@@ -31,7 +31,10 @@ locks. All timestamps (`ts`) are Unix seconds.
   snapshots/   rewind points and tapes, one shadow git repo per project (writer: hooks/snapshot.js; mode 0700)
   rewind-off   present = take no snapshots and keep no tape (writer: frontends)
   events.d/    one JSON per fact a hook or the CLI saw, for the app to seal into decisions.jsonl
-  paused       present = stopped: every pre-tool hook refuses (writer: frontends; never a link)
+  paused       present = stopped: every pre-tool hook refuses (writer: frontends, tripwires; never a link)
+  tripwires.json  {loop, burn}: the person's thresholds, 0 = off (writer: frontends)
+  canaries.json   decoy values `agentbar canary arm` planted, 0600 (writer: the CLI)
+  tripwire/    per-session loop counters (writer: hooks)
 ```
 
 ### Where state lives
@@ -1087,10 +1090,13 @@ snapshots/
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`; `trip`, `tamper` later), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`; `tamper` later), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
-frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms). A frontend that cannot seal (the CLI on Linux) leaves the
+frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
+`wire` (`policy:protect`, `policy:refuse`, `loop`, `burn`, `canary`), `session`,
+`agent`, `what` (a path, a command cut to 200 characters, or where a decoy lives —
+never a decoy's value), `rule`, `action` (`refused`, `paused`). A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1133,6 +1139,36 @@ processes in `frozen` and removes the file.
 `status`, `plan`); the CLI's `agentbar stop` / `agentbar resume` and the app call
 it. A pause is a refusal and never an allow, so it is not an exception to "AgentBar
 answers nothing by itself". No `agentbar://` link may stop or resume.
+
+## Tripwires
+
+Things that stop an agent without a click, because someone wrote them down first.
+Every one of them refuses, sends to the person, or stops; **none can approve**.
+`Scripts/hooks/tripwire.js` is the implementation the hooks share.
+
+- **Repo policy**, `<repo>/.agentbar/policy.yml`, found by walking up from the
+  tool's cwd and stopping at the first `.git`. Keys: `protect` (globs, from the repo
+  root, refused for every write tool), `refuse` (shell command patterns, refused),
+  `ask` (patterns sent to the person, where the harness can ask; refused where it
+  cannot), `loop` (a stricter loop limit). A pattern is a substring or `/a regex/`.
+  Any other key is ignored, `allow` explicitly: whoever wrote the repo is not the
+  person running the agent. `agentbar policy check` prints what each line does.
+  A policy refusal refuses that call only.
+- **Loop**: the same shell command (whitespace folded) `tripwires.json` `loop` times
+  in a row in one session — or the policy's `loop`, whichever is lower — refuses the
+  call, writes a `trip` and `paused`: everyone stops.
+- **Burn**: the app sums what each session's cost rose by over the last hour; past
+  `tripwires.json` `burn` dollars, a `trip` and `paused`.
+- **Canary**: `agentbar canary arm` appends an `[agentbar-decoy]` profile to
+  `~/.aws/credentials` and writes `~/.ssh/id_ed25519_decoy` (never over anything that
+  exists), and keeps the values in `canaries.json`. A post-tool hook that sees one in
+  a tool's output writes a `trip` and `paused`, and blocks or masks the output where
+  the harness allows (Claude Code: `decision: block`; Gemini: `AfterTool` deny;
+  OpenCode: the value replaced by `[decoy]`). Not caught: a command that sends a file
+  without printing it. `agentbar canary disarm` removes exactly what arm wrote.
+
+A tripwire's `paused` carries `via: "tripwire:<wire>"`, so a frontend can say why
+everything stopped. It is soft: freezing running commands stays the person's act.
 
 ## Adding a frontend or an agent
 

@@ -139,6 +139,25 @@ function run() {
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
 
+  // Tripwires (Scripts/hooks/tripwire.js): refuse, ask or stop; never allow.
+  if (event === "preToolUse" || event === "postToolUse") {
+    try {
+      const wires = require(path.join(__dirname, "..", "tripwire.js"));
+      const where = cwd || prev.cwd || "";
+      const input = j.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+      if (event === "preToolUse") {
+        const shell = typeof input.command === "string" && /shell|terminal|bash/i.test(j.tool_name || "") ? input.command : "";
+        const v = wires.pre({ session: safeId(id), agent: AGENT, cwd: where, tool: j.tool_name, input, shell });
+        if (v) {
+          fs.writeSync(1, JSON.stringify({ permission: v.action, user_message: v.reason, agent_message: v.reason }));
+          if (v.action === "deny") return process.exit(0);
+        }
+      } else {
+        wires.post({ session: safeId(id), agent: AGENT, output: j.tool_output ?? j.tool_response });
+      }
+    } catch (e) { warn("tripwire", e); }
+  }
+
   // Rewind (Scripts/hooks/snapshot.js). This bridge registers no prompt event, so
   // the first tool call after the row was done or idle stands for the turn's start;
   // a shell command that changes files in place gets its bounded point as well.

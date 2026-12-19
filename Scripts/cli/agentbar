@@ -4229,6 +4229,81 @@ function resumeCmd(json) {
   console.log(r.wasPaused ? `Resumed${r.thawed ? `; ${r.thawed} frozen command(s) running again` : ""}.` : "Nothing was stopped.");
 }
 
+// MARK: - Tripwires
+
+function tripwireEngine() {
+  for (const p of [path.join(__dirname, "..", "hooks", "tripwire.js"), path.join(base, "hooks", "tripwire.js")]) {
+    if (fs.existsSync(p)) return require(p);
+  }
+  console.error(`${BRAND.cli}: tripwire.js not found next to this CLI or in ${shownBase}/hooks`);
+  process.exit(1);
+}
+
+// `agentbar tripwire [loop N|off] [burn USD|off]` — the person's own thresholds.
+function tripwireCmd(args, json) {
+  const t = tripwireEngine();
+  const c = t.config();
+  for (let i = 0; i < args.length; i += 2) {
+    const k = args[i], v = args[i + 1];
+    if (!["loop", "burn"].includes(k) || v === undefined) {
+      console.error(`usage: ${BRAND.cli} tripwire [loop <N>|off] [burn <usd per hour>|off]`); process.exit(2);
+    }
+    const n = v === "off" ? 0 : Number(v);
+    if (!Number.isFinite(n) || n < 0 || (k === "loop" && n !== 0 && (n < 2 || !Number.isInteger(n)))) {
+      console.error(`${BRAND.cli}: ${k} wants ${k === "loop" ? "a whole number of 2 or more" : "a number of dollars"}, or off`); process.exit(2);
+    }
+    c[k] = n;
+  }
+  if (args.length) {
+    fs.mkdirSync(path.dirname(t.CONFIG()), { recursive: true });
+    fs.writeFileSync(t.CONFIG(), JSON.stringify(c) + "\n", { mode: 0o600 });
+  }
+  if (json) { console.log(JSON.stringify(c, null, 2)); return; }
+  console.log(`loop: ${c.loop ? `stop everyone when one command runs ${c.loop} times in a row` : "off"}`);
+  console.log(`burn: ${c.burn ? `stop everyone past $${c.burn} an hour (needs the app)` : "off"}`);
+}
+
+// `agentbar canary arm|disarm|status`
+function canaryCmd(args, json) {
+  const t = tripwireEngine();
+  const verb = args[0] || "status";
+  let r;
+  if (verb === "arm") r = t.arm();
+  else if (verb === "disarm") r = t.disarm();
+  else if (verb === "status") r = { armed: t.canaries().length > 0, values: t.canaries().map(({ id, where }) => ({ id, where })) };
+  else { console.error(`usage: ${BRAND.cli} canary arm|disarm|status`); process.exit(2); }
+  if (json) { console.log(JSON.stringify(r, null, 2)); return; }
+  if (verb === "arm") {
+    console.log(r.already ? "Already armed." : bold("Armed.") + " A decoy that shows up in any tool's output stops every agent.");
+    for (const v of r.values) console.log(dim(`  ${v.where}`));
+    console.log(dim("  Not caught: a command that sends a file without printing it (curl -d @file)."));
+  } else if (verb === "disarm") {
+    console.log(r.wasArmed ? "Disarmed; the decoys are removed." : "Nothing was armed.");
+  } else {
+    console.log(r.armed ? `Armed: ${r.values.map((v) => v.where).filter((w, i, a) => a.indexOf(w) === i).join(", ")}` : `Not armed. ${BRAND.cli} canary arm`);
+  }
+}
+
+// `agentbar policy check [dir]` — what the repo's .agentbar/policy.yml would do.
+function policyCmd(args, json) {
+  const t = tripwireEngine();
+  if (args[0] !== "check") { console.error(`usage: ${BRAND.cli} policy check [dir]`); process.exit(2); }
+  const dir = path.resolve(args[1] || process.cwd());
+  const p = t.policyFor(dir);
+  if (json) { console.log(JSON.stringify(p, null, 2)); if (p && p.errors.length) process.exitCode = 1; return; }
+  if (!p) { console.log(`No .agentbar/policy.yml for ${dir}.`); return; }
+  console.log(bold(p.file));
+  for (const g of p.protect) console.log(`  refuses writes to   ${g}`);
+  for (const r of p.refuse) console.log(`  refuses commands    ${r}`);
+  for (const a of p.ask) console.log(`  asks you about      ${a}`);
+  if (p.loop) console.log(`  stops everyone when one command runs ${p.loop} times in a row`);
+  for (const u of p.unknown) {
+    console.log(u === "allow" ? `  ignored: allow — a repo policy can never approve anything` : `  ignored: ${u} (not a policy key)`);
+  }
+  for (const e of p.errors) console.log(`  error: ${e}`);
+  if (p.errors.length) process.exitCode = 1;
+}
+
 // MARK: - Main
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -4262,6 +4337,9 @@ if (require.main !== module) {
   case "statusline": statusline(argv); break;
   case "rewind": rewindCmd(argv.filter((a) => a !== "--json"), json); break;
   case "stop": stopCmd(argv, json); break;
+  case "tripwire": tripwireCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "canary": canaryCmd(argv.filter((a) => a !== "--json"), json); break;
+  case "policy": policyCmd(argv.filter((a) => a !== "--json"), json); break;
   case "resume": resumeCmd(json); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
@@ -4289,6 +4367,9 @@ if (require.main !== module) {
   agentbar stop [--soft]          the big red button: refuse every agent's next tool call and freeze
                                   the shell commands running under them (--soft: refuse only)
   agentbar resume                 let them go on; frozen commands continue where they were
+  agentbar tripwire [loop N|off] [burn USD|off]   stop everyone on a loop or a spend rate (off by default)
+  agentbar canary arm|disarm|status               decoy secrets; one in a tool's output stops everyone
+  agentbar policy check [dir]     what this repo's .agentbar/policy.yml refuses or asks (it can never allow)
   agentbar usage [--json]         what's left of each provider's quota
   agentbar approvals [--days N]   prompts you keep answering + how long they waited [--json]
                                   --export writes the decisions themselves as CSV

@@ -135,6 +135,27 @@ function run() {
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
 
+  // Tripwires (Scripts/hooks/tripwire.js): refuse, ask or stop; never allow.
+  // AfterTool may withhold a result, so a canary in one is kept from the model.
+  if (event === "BeforeTool" || event === "AfterTool") {
+    try {
+      const wires = require(path.join(__dirname, "..", "tripwire.js"));
+      const where = cwd || prev.cwd || "";
+      const input = j.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+      if (event === "BeforeTool") {
+        const shell = typeof input.command === "string" && /shell|command|bash/i.test(j.tool_name || "") ? input.command : "";
+        const v = wires.pre({ session: safeId(id), agent: AGENT, cwd: where, tool: j.tool_name, input, shell });
+        if (v) {
+          fs.writeSync(1, JSON.stringify({ decision: v.action, reason: v.reason }));
+          if (v.action === "deny") return process.exit(0);
+        }
+      } else {
+        const hit = wires.post({ session: safeId(id), agent: AGENT, output: j.tool_response });
+        if (hit) fs.writeSync(1, JSON.stringify({ decision: "deny", reason: hit.reason }));
+      }
+    } catch (e) { warn("tripwire", e); }
+  }
+
   // Rewind (Scripts/hooks/snapshot.js): a point when a turn begins, and the tape
   // plus a bounded point before a shell command that changes files in place.
   // A missing or broken engine means no snapshot, never a failed hook.

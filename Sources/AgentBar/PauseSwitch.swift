@@ -19,6 +19,8 @@ final class PauseSwitch {
         var paused = false
         var since: Date?
         var frozen = 0
+        /// Who stopped it: `app`, `cli`, or `tripwire:<wire>`.
+        var via = ""
     }
 
     private(set) var state = State()
@@ -52,6 +54,7 @@ final class PauseSwitch {
            let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let ms = o["since"] as? Double { s.since = Date(timeIntervalSince1970: ms / 1000) }
             s.frozen = (o["frozen"] as? [Any])?.count ?? 0
+            s.via = o["via"] as? String ?? ""
         }
         return s
     }
@@ -98,13 +101,23 @@ final class PauseSwitch {
         }
     }
 
+    /// What a tripwire's stop says in place of the plain one; nil for a person's stop.
+    static func tripped(_ via: String) -> String? {
+        switch via {
+        case "tripwire:loop":   return "A command repeated past your loop limit"
+        case "tripwire:burn":   return "Spending passed your hourly limit"
+        case "tripwire:canary": return "A decoy secret showed up in a tool's output"
+        default: return via.hasPrefix("tripwire:") ? "A tripwire fired" : nil
+        }
+    }
+
     /// "Stopped · 3 agents" and what the second line says, for the island.
     static func headline(agents: Int) -> String {
         agents == 1 ? "Stopped · 1 agent" : "Stopped · \(agents) agents"
     }
 
     static func detail(_ s: State, now: Date = Date()) -> String {
-        var parts = ["Every tool call is refused"]
+        var parts = [tripped(s.via) ?? "Every tool call is refused"]
         if s.frozen > 0 { parts.append("\(s.frozen) running command\(s.frozen == 1 ? "" : "s") frozen") }
         if let since = s.since { parts.append("since \(Rewind.ago(since, now: now))") }
         return parts.joined(separator: " · ")

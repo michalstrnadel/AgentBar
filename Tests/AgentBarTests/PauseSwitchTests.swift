@@ -34,6 +34,14 @@ import Testing
         #expect(PauseSwitch.detail(s, now: now).hasPrefix("Every tool call is refused · 1 running command frozen"))
     }
 
+    @Test func aTripSaysWhichWire() {
+        var s = PauseSwitch.State(paused: true)
+        s.via = "tripwire:canary"
+        #expect(PauseSwitch.detail(s).hasPrefix("A decoy secret showed up"))
+        s.via = "cli"
+        #expect(PauseSwitch.detail(s).hasPrefix("Every tool call is refused"))
+    }
+
     @Test func theMenuOffersTheOtherHalf() {
         #expect(AppMenuModel.stopSection(paused: false).first?.action == .stopAll)
         #expect(AppMenuModel.stopSection(paused: true).first?.action == .resumeAll)
