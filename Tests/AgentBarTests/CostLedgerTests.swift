@@ -111,3 +111,28 @@ import Testing
         #expect(CostSummary.dollars(12.5) == "$12.50")
     }
 }
+
+@Suite struct UsageMenuTests {
+    @Test func modelNamesReadLikeProducts() {
+        #expect(ModelPrices.displayName("claude-opus-5-5") == "Opus 5.5")
+        #expect(ModelPrices.displayName("claude-haiku-4-5-20251001") == "Haiku 4.5")
+        #expect(ModelPrices.displayName("claude-fable-5") == "Fable 5")
+        #expect(ModelPrices.displayName("gpt-6-luna") == "gpt-6-luna")
+    }
+
+    @Test @MainActor func menuCarriesLimitsSpendAndTheReport() {
+        let now = Date()
+        let readings = [UsageCenter.Reading(provider: "Claude", text: "", windows: [
+            UsageWindow(name: "5h", usedPercent: 46, resetsAt: now.addingTimeInterval(3 * 3600)),
+        ], asOf: now)]
+        let key = CostLedger.Key(day: CostLedger.dayString(now), provider: "Claude",
+                                 model: "claude-opus-5-5", project: "AgentBar")
+        let buckets = [key: CostLedger.Bucket(input: 0, output: 1_000_000, cacheWrite: 0, cacheRead: 0)]
+        let menu = UsageMenu.make(readings: readings, buckets: buckets, trouble: [],
+                                  target: NSObject(), openReport: #selector(NSObject.description), now: now)
+        let titles = menu.items.map(\.title)
+        #expect(titles.contains { $0.hasPrefix("Session (5 h) · 46% used — resets in") })
+        #expect(titles.contains("Today\t$20.00"))
+        #expect(titles.last == "Usage Report…")
+    }
+}

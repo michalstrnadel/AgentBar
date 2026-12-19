@@ -73,6 +73,18 @@ enum ModelPrices {
         return !(next.first?.isNumber ?? false) && next.first != "."
     }
 
+    /// "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" → "Haiku 4.5";
+    /// anything else (gpt-6-luna) as it came.
+    static func displayName(_ model: String) -> String {
+        guard model.hasPrefix("claude-") else { return model }
+        let parts = model.dropFirst("claude-".count).split(separator: "-").map(String.init)
+            .filter { !($0.count >= 6 && $0.allSatisfy(\.isNumber)) }
+        guard let family = parts.first, !family.allSatisfy(\.isNumber) else { return model }
+        let version = parts.dropFirst().filter { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
+        let name = family.prefix(1).uppercased() + family.dropFirst()
+        return version.isEmpty ? name : "\(name) \(version)"
+    }
+
     static func cost(model: String, _ w: Weight) -> Double? {
         price(for: model)?.cost(w)
     }

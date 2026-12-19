@@ -239,6 +239,18 @@ final class UsageMeterView: NSView {
 
     // MARK: - Drawing
 
+    /// The right-click, or a control-click: details where the cup keeps its modes.
+    var onMenu: ((NSView) -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let onMenu { onMenu(self) } else { super.rightMouseDown(with: event) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let onMenu { onMenu(self); return }
+        super.mouseDown(with: event)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard style == .menu else { return drawCompact() }
         var y = Self.vPad
