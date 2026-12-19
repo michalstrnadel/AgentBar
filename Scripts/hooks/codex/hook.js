@@ -18,7 +18,79 @@
 // Wired as:  "<node>" "<hooks>/codex/hook.js" <script.js> [verb]
 "use strict";
 
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { PassThrough } = require("stream");
+
+const ROLLOUT_TAIL_BYTES = 512 * 1024;
+const ROLLOUT_HEAD_BYTES = 64 * 1024;
+
+const isAutoReviewer = (v) => v === "guardian_subagent" || v === "auto_review";
+
+function reviewerFromLines(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const s = lines[i].trim();
+    if (!s || !s.includes("approvals_reviewer")) continue;
+    let o;
+    try { o = JSON.parse(s); } catch { continue; }
+    if (o.type === "turn_context" && o.payload && typeof o.payload.approvals_reviewer === "string") {
+      return o.payload.approvals_reviewer;
+    }
+    if (o.type === "event_msg" && o.payload && o.payload.type === "thread_settings_applied"
+        && o.payload.thread_settings && typeof o.payload.thread_settings.approvals_reviewer === "string") {
+      return o.payload.thread_settings.approvals_reviewer;
+    }
+  }
+  return null;
+}
+
+function readSlice(fd, offset, len) {
+  const buf = Buffer.alloc(len);
+  const n = fs.readSync(fd, buf, 0, len, offset);
+  return buf.subarray(0, n).toString("utf8");
+}
+
+function reviewerFromRollout(transcriptPath) {
+  if (!transcriptPath || typeof transcriptPath !== "string") return null;
+  let fd;
+  try {
+    const stat = fs.statSync(transcriptPath);
+    if (!stat.isFile() || stat.size === 0) return null;
+    fd = fs.openSync(transcriptPath, "r");
+    const tailLen = Math.min(stat.size, ROLLOUT_TAIL_BYTES);
+    const tailOffset = stat.size - tailLen;
+    const tailLines = readSlice(fd, tailOffset, tailLen).split("\n");
+    if (tailOffset > 0) tailLines.shift();
+    const fromTail = reviewerFromLines(tailLines);
+    if (fromTail) return fromTail;
+    if (tailOffset > 0) {
+      const headLen = Math.min(tailOffset, ROLLOUT_HEAD_BYTES);
+      const headLines = readSlice(fd, 0, headLen).split("\n");
+      if (headLen < stat.size) headLines.pop();
+      return reviewerFromLines(headLines);
+    }
+  } catch {} finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+  }
+  return null;
+}
+
+function reviewerFromConfig() {
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const configPath = path.join(codexHome, "config.toml");
+  try {
+    const raw = fs.readFileSync(configPath, "utf8");
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.replace(/#.*$/, "").trim();
+      if (!line) continue;
+      if (line.startsWith("[")) break; // top-level keys only
+      const m = line.match(/^approvals_reviewer\s*=\s*["']([^"']+)["']$/);
+      if (m) return m[1];
+    }
+  } catch {}
+  return null;
+}
 
 process.env.AGENTBAR_AGENT = "codex";
 // Codex's own notify bridge has named these rows `codex-<thread-id>` since the
@@ -37,9 +109,45 @@ if (!script || script.includes("/") || script.includes("\\") || !script.endsWith
 const target = path.join(__dirname, "..", "claude", script);
 // The scripts read their verb from argv[2], the way their host passes it.
 process.argv = [process.argv[0], target, ...rest];
-try {
-  require(target);
-} catch (e) {
-  try { process.stderr.write("[agentbar] codex hook " + script + ": " + e.message + "\n"); } catch {}
-  process.exit(0);
+
+function loadTarget() {
+  try {
+    require(target);
+  } catch (e) {
+    try { process.stderr.write("[agentbar] codex hook " + script + ": " + e.message + "\n"); } catch {}
+    process.exit(0);
+  }
+}
+
+if (script !== "permission.js") {
+  loadTarget();
+} else {
+  // Codex fires PermissionRequest hooks before its own automated reviewer
+  // (guardian_subagent / auto_review). Read the effective reviewer from the
+  // session rollout's latest turn_context (falling back to config.toml) so
+  // --profile and -c overrides are honoured, and yield silently when auto
+  // review is active.
+  const chunks = [];
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    const buf = Buffer.concat(chunks);
+    let transcriptPath = "";
+    try {
+      const payload = JSON.parse(buf.toString("utf8"));
+      transcriptPath = payload.transcript_path || payload.transcriptPath || "";
+    } catch {}
+    const reviewer = reviewerFromRollout(transcriptPath) || reviewerFromConfig();
+    if (isAutoReviewer(reviewer)) process.exit(0);
+    const replay = new PassThrough();
+    replay.end(buf);
+    Object.defineProperty(process, "stdin", { value: replay, configurable: true });
+    loadTarget();
+  };
+  process.stdin.on("data", (d) => chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+  process.stdin.on("end", finish);
+  process.stdin.on("error", finish);
+  const timer = setTimeout(finish, 1000);
 }

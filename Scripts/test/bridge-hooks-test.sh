@@ -333,6 +333,34 @@ printf '{"session_id":"shim4"}' \
   | AGENTBAR_FORCE_APP=1 "$NODE" Scripts/hooks/codex/hook.js lifecycle.js end
 check "shim: lifecycle ends the row"    '[ ! -e "$HOME/.agentbar/state.d/codex-shim4.json" ]'
 
+# When Codex's automated reviewer is enabled, PermissionRequest yields silently
+# (so Codex's own reviewer runs without waiting on AgentBar), while non-permission
+# hooks still run as normal.
+fresh_home
+mkdir -p "$HOME/.codex"
+printf 'approvals_reviewer = "guardian_subagent" # auto\n' > "$HOME/.codex/config.toml"
+OUT="$(printf '{"session_id":"shim-auto","tool_name":"Bash","tool_input":{"command":"ls"}}' \
+  | AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=0.2 "$NODE" Scripts/hooks/codex/hook.js permission.js)"
+check "shim: guardian_subagent yields permission" '[ -z "$OUT" ] && [ -z "$(ls "$HOME/.agentbar/state.d/" 2>/dev/null)" ] && [ -z "$(ls "$HOME/.agentbar/requests.d/" 2>/dev/null)" ]'
+printf '{"session_id":"shim-auto","cwd":"/tmp/proj","prompt":"still tracked"}' \
+  | "$NODE" Scripts/hooks/codex/hook.js update.js prompt
+check "shim: non-permission hooks still run" '[ -f "$HOME/.agentbar/state.d/codex-shim-auto.json" ]'
+
+fresh_home
+ALT_CODEX="$HOME/custom-codex"
+mkdir -p "$ALT_CODEX"
+printf "approvals_reviewer = 'auto_review'\n" > "$ALT_CODEX/config.toml"
+OUT="$(printf '{"session_id":"shim-auto2","tool_name":"Bash","tool_input":{"command":"ls"}}' \
+  | CODEX_HOME="$ALT_CODEX" AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=0.2 "$NODE" Scripts/hooks/codex/hook.js permission.js)"
+check "shim: CODEX_HOME auto_review yields permission" '[ -z "$OUT" ] && [ -z "$(ls "$HOME/.agentbar/state.d/" 2>/dev/null)" ]'
+
+fresh_home
+mkdir -p "$HOME/.codex"
+printf 'approvals_reviewer = "user"\n[profiles.auto]\napprovals_reviewer = "guardian_subagent"\n' > "$HOME/.codex/config.toml"
+printf '{"session_id":"shim-user","cwd":"/tmp/proj","tool_name":"Bash","tool_input":{"command":"ls"}}' \
+  | AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=0.2 "$NODE" Scripts/hooks/codex/hook.js permission.js >/dev/null
+check "shim: user reviewer does not yield permission" '[ -f "$HOME/.agentbar/state.d/codex-shim-user.json" ]'
+
 # --- a lone surrogate that ARRIVED that way, not one a cut made ------------------
 # The cut has been guarded since the bridges were written. What went through
 # untouched was a surrogate already unpaired in the payload: it reaches the file as
