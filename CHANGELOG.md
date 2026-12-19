@@ -7,11 +7,12 @@ All notable changes to AgentBar are documented here. This project follows
 
 ### Fixed
 
-- **Codex `PermissionRequest` hook yields to Codex's auto reviewer.** When
-  `approvals_reviewer` in `config.toml` is set to `guardian_subagent` or
-  `auto_review`, the Codex shim now exits silently on `permission.js` instead of
-  blocking in AgentBar so Codex's own automated reviewer can run — thanks
-  @Boompengp (#35).
+- **Codex `PermissionRequest` hook yields to Codex's auto reviewer.** When the
+  session's effective `approvals_reviewer` (read from the rollout's latest
+  `turn_context`, falling back to top-level `config.toml`) is
+  `guardian_subagent` or `auto_review`, the Codex shim now exits silently on
+  `permission.js` instead of blocking in AgentBar so Codex's own automated
+  reviewer can run — thanks @Boompengp (#35).
 
 ## 1.69.0 - 2026-12-16
 
