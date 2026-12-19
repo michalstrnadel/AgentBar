@@ -39,16 +39,23 @@
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path");
 
+// Every name a rename would touch (Sources/AgentBar/Brand.swift and
+// Scripts/hooks/brand.js hold the same; the three must agree).
+const BRAND = {
+  name: "AgentBar", cli: "agentbar", dataDir: ".agentbar",
+  homeVariable: "AGENTBAR_HOME", urlScheme: "agentbar",
+};
+
 // The state root (docs/protocol.md, "Where state lives"): AGENTBAR_HOME when set,
 // ~/.agentbar otherwise. Unlike the hooks, which ignore a relative value because
 // they must never fail their host, the CLI refuses one: a typo in a test must not
 // quietly read and write the real directory. No `~` expansion; trailing slashes go.
-const defaultBase = path.join(os.homedir(), ".agentbar");
+const defaultBase = path.join(os.homedir(), BRAND.dataDir);
 const base = (() => {
-  const v = process.env.AGENTBAR_HOME || "";
+  const v = process.env[BRAND.homeVariable] || "";
   if (!v) return defaultBase;
   if (!path.isAbsolute(v)) {
-    console.error(`agentbar: AGENTBAR_HOME must be an absolute path, not "${v}"`);
+    console.error(`${BRAND.cli}: ${BRAND.homeVariable} must be an absolute path, not "${v}"`);
     process.exit(2);
   }
   return v.replace(/\/+$/, "") || "/";
@@ -56,7 +63,7 @@ const base = (() => {
 // A root of its own, not ~/.agentbar spelled another way.
 const customBase = path.resolve(base) !== path.resolve(defaultBase);
 // How the root is named in what this prints: unchanged when it is the default.
-const shownBase = customBase ? base : "~/.agentbar";
+const shownBase = customBase ? base : "~/" + BRAND.dataDir;
 const stateDir = path.join(base, "state.d");
 const reqDir = path.join(base, "requests.d");
 const ansDir = path.join(base, "answers.d");
