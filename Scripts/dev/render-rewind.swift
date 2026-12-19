@@ -49,7 +49,23 @@ enum RenderRewind {
         let until = Date().addingTimeInterval(4)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         snap(pane, to: "\(out)/rewind-page.png")
-        print("wrote \(out)/rewind-hero.png, \(out)/rewind-page.png")
+        // The stopped island: the one line and the way out, as the panel draws it.
+        let stopped = IslandStoppedView(agents: 3,
+                                        state: .init(paused: true, since: Date().addingTimeInterval(-130), frozen: 2),
+                                        width: 416, onResume: {})
+        let dark = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 110))
+        dark.wantsLayer = true
+        dark.layer?.backgroundColor = NSColor.black.cgColor
+        dark.addSubview(stopped)
+        NSLayoutConstraint.activate([
+            stopped.leadingAnchor.constraint(equalTo: dark.leadingAnchor, constant: 12),
+            stopped.topAnchor.constraint(equalTo: dark.topAnchor, constant: 12),
+        ])
+        let w2 = NSWindow(contentRect: dark.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        w2.contentView = dark
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        snap(dark, to: "\(out)/stopped.png")
+        print("wrote \(out)/rewind-hero.png, \(out)/rewind-page.png, \(out)/stopped.png")
     }
 
     static func snap(_ v: NSView, to path: String) {

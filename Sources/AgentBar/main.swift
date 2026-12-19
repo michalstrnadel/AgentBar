@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // prune of old points. Neither shows anything.
         EventsIngest.shared.start()
         RewindHousekeeping.start()
+        PauseSwitch.shared.start()
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
         }

@@ -33,6 +33,8 @@ extension IslandController {
         // Island only: the menu bar has nowhere to play it.
         for item in breakMenuItems() { menu.addItem(item) }
         menu.addItem(.separator())
+        for item in AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
+                                          target: self, action: Self.appMenuAction) { menu.addItem(item) }
         for item in Self.appSection(.current, target: self) { menu.addItem(item) }
         // A check started from this menu answers while it is still open: redraw the
         // shared rows in place, the way the menu bar's own dropdown does.

@@ -7,6 +7,16 @@ All notable changes to AgentBar are documented here. This project follows
 
 ### Added
 
+- **Stop.** The island's corner, where the gamepad was, is now a stop button, and
+  both menus have **Stop All Agents**; `agentbar stop` does the same from a terminal.
+  One click and every agent's next tool call is refused, in its own harness's words
+  (Claude Code, Codex, Copilot, Qwen, Gemini, Cursor, Antigravity, OpenCode), and the
+  shell commands already running under a command-line agent freeze where they are.
+  Nothing under an editor or a terminal app is touched; a cloud agent is named as
+  out of reach. The island turns into one line, "Stopped · 3 agents", its mascots
+  hold still, and **Hold to resume** lets everything go on: frozen commands continue
+  from where they were. Both acts are written to the decision ledger. Take a break
+  and the Office are under ⋯; the gamepad returns while a game is put aside.
 - **Rewind.** AgentBar now keeps points of every git project an agent works in: one
   when a turn starts, and one just before a shell command that changes files in place
   (`rm`, `mv`, `sed -i`, `git reset`, a package install, a `>` that overwrites). Going

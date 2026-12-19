@@ -88,8 +88,9 @@ open "build/AgentBar.app"
    rule 3 violation, not a feature.
    **Take a break** (`BreakGame`, `HuntGame`, `IslandController+Game`) is the island
    itself, opened into one of two small games (`GameChoice`: the space bugs, or Bug
-   Hunt) — not a new surface — and only from a click on the island's ⋯ menu or its
-   joystick. Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
+   Hunt) — not a new surface — and only from a click on the island's ⋯ menu, or on its
+   joystick while a game is put aside (since v2 the footer's corner holds the stop
+   button instead). Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
    back on Esc or Close; it pauses the moment the panel loses the keyboard, and it
    steps aside the instant something new waits on the person, showing the rows with
    that request in them. Closed, paused or yielded, its clock does not run.

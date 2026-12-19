@@ -56,6 +56,22 @@ enum AppMenuModel {
 
     /// The shared section, top to bottom. Separators are part of it, so the gap
     /// between "how AgentBar looks" and "AgentBar the app" is the same on both.
+    /// The brake, on both surfaces, just above the shared section. Its own section so
+    /// the shared one keeps its shape. A menu row is two deliberate clicks already,
+    /// so Resume here is a click; on the island it is held.
+    static func stopSection(paused: Bool) -> [AppMenuEntry] {
+        [
+            paused
+                ? AppMenuEntry(id: "stop", title: "Resume All Agents", symbol: "play.circle",
+                               action: .resumeAll,
+                               toolTip: "Every tool call is refused until you resume. Frozen commands continue.")
+                : AppMenuEntry(id: "stop", title: "Stop All Agents", symbol: "stop.circle",
+                               action: .stopAll,
+                               toolTip: "Refuse every agent's next tool call and freeze running commands"),
+            .separator("sep.stop"),
+        ]
+    }
+
     static func appSection(_ i: Inputs) -> [AppMenuEntry] {
         [
             AppMenuEntry(id: "color", title: "Icon Color", symbol: "paintpalette", children: [
@@ -288,9 +304,15 @@ enum AppMenuAction: Equatable {
     case keepAwakeToggleLid
     case keepAwakeToggleSleepWhenDone
     case openKeepAwakeSettings
+    case stopAll
+    case resumeAll
 
     func perform() {
         switch self {
+        case .stopAll:
+            PauseSwitch.shared.stop()
+        case .resumeAll:
+            PauseSwitch.shared.resume()
         case .chooseColor(let system):
             IconColor.system = system
         case .toggleSounds:

@@ -197,6 +197,11 @@ final class IslandController: NSObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         // The hero row's rewind line arrives off the main queue; redraw the open panel
         // once when it changes, never a collapsed one (nothing there shows it).
+        // Stopped and resumed — from here, the menu or a terminal — morph the island:
+        // closing's curve into the stopped line, opening's back out of it.
+        NotificationCenter.default.addObserver(forName: PauseSwitch.didChange, object: nil, queue: .main) {
+            [weak self] _ in self?.layout(animated: true, force: true)
+        }
         NotificationCenter.default.addObserver(forName: RewindStatusCache.didChange, object: nil, queue: .main) {
             [weak self] _ in
             guard let self, self.mode == .expanded, self.flash == nil else { return }
@@ -263,6 +268,7 @@ final class IslandController: NSObject {
     /// part of it, and "needs approval" was already wider than that.
     var pillText: String {
         if let flash { return flash.text }
+        if PauseSwitch.shared.isPaused { return "stopped" }
         if let recap = awayWatch.current { return recap.pill }
         switch visibleSessions.first?.state {
         case .permission: return "approve?"
