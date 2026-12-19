@@ -10,6 +10,7 @@ import { spawn, execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const AGENT = "opencode";
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -156,6 +157,9 @@ export const AgentBar = async ({ directory }) => {
 
   return {
     "tool.execute.before": async (input, output) => {
+      // AgentBar's stop (docs/protocol.md, "paused"): a throw here refuses the call,
+      // for subagents too, with the reason as the tool's error.
+      if (fs.existsSync(path.join(base, "paused"))) throw new Error(STOPPED);
       const id = input?.sessionID; if (!id || children.has(id)) return;
       failed.delete(id); // real work: the last turn's failure is history
       // A shell command that changes files in place gets a bounded point first

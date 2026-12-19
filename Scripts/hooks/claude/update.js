@@ -23,6 +23,10 @@ const stateRoot = () => {
 const stateDir = path.join(stateRoot(), "state.d");
 const event = process.argv[2] || "";
 
+// What a refused tool call tells the agent while AgentBar's stop is on. The same
+// sentence in every bridge (Scripts/test/stop-test.sh checks them).
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
+
 // Written by the compact event, read by lifecycle.js and by the frontends
 // (Session.compactingLabel) — the three must agree on the exact string.
 const COMPACTING = "Compacting…";
@@ -230,6 +234,17 @@ function run() {
   let state = "idle", label = "";
   const input = p.tool_input && typeof p.tool_input === "object" ? p.tool_input : {};
   const testRun = SHELL_TOOLS.has(p.tool_name) && isTestRun(input.command);
+
+  // The big red button (docs/protocol.md, "paused"): while `paused` exists every
+  // tool call is refused, with a reason the agent can read. A refusal and never an
+  // allow, so rule 3 holds; the row is left as it was. One stat, nothing else read.
+  if (event === "pre" && fs.existsSync(path.join(stateRoot(), "paused"))) {
+    try {
+      fs.writeSync(1, JSON.stringify({ hookSpecificOutput: {
+        hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: STOPPED } }));
+    } catch {}
+    process.exit(0);
+  }
 
   // Rewind: a point at each turn's start (detached), and the tape plus a bounded
   // point before a shell command that changes files in place. The tool's own cwd,

@@ -31,6 +31,7 @@ locks. All timestamps (`ts`) are Unix seconds.
   snapshots/   rewind points and tapes, one shadow git repo per project (writer: hooks/snapshot.js; mode 0700)
   rewind-off   present = take no snapshots and keep no tape (writer: frontends)
   events.d/    one JSON per fact a hook or the CLI saw, for the app to seal into decisions.jsonl
+  paused       present = stopped: every pre-tool hook refuses (writer: frontends; never a link)
 ```
 
 ### Where state lives
@@ -1086,9 +1087,10 @@ snapshots/
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`; `stop`, `resume`, `trip`, `tamper` later), `via`, and the kind's own
+(`rewind`, `stop`, `resume`; `trip`, `tamper` later), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
-`external` (a count). A frontend that cannot seal (the CLI on Linux) leaves the
+`external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
+frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms). A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1098,6 +1100,39 @@ one-line summary and `toolUseId` is `event:<file name>`, which is what keeps one
 file one row. Every reader that counts decisions MUST skip rows with `event`: a
 rewind is not a verdict on a request. (`kind` stays the chain's own field, for
 checkpoints.)
+
+## paused — the stop
+
+`<root>/paused` is the big red button. While it exists, every bridge that runs
+before a tool refuses the call, first thing, after one `stat` and nothing else, in
+its harness's own words, with the same reason: *"Stopped by the user in AgentBar. Do
+not retry this or work around it; wait until the user resumes."*
+
+| Harness | Refused at | How |
+|---|---|---|
+| Claude Code, Codex, Copilot, Qwen | `PreToolUse` | `hookSpecificOutput.permissionDecision: "deny"` |
+| Gemini CLI | `BeforeTool` | `{"decision":"deny","reason"}` |
+| Cursor, Grok Build | `preToolUse` | `{"permission":"deny","user_message","agent_message"}` |
+| Antigravity | `PreToolUse` | `{"decision":"deny"}` in place of its usual first `allow` |
+| OpenCode | `tool.execute.before` | throws; the reason is the tool's error |
+
+The file's content is JSON — `since` (ms), `via`, `frozen` (the processes a hard
+stop froze: `pid`, `comm`, `agentPid`, `session`) — but a hook reads only that it
+exists, so an empty or broken file still stops everything.
+
+A **hard** stop also freezes (`SIGSTOP`) the shell commands already running under
+an agent: a shell that is a direct child of a session's `pid`, with everything
+under it, and only when that `pid` is a command-line agent (`claude`, `codex`,
+`gemini`, `node`, …). The agent itself is never frozen — it would lose its
+connection — and neither is any shell under an editor or a terminal app, which is
+the person's. Cloud sessions and sessions without a live process cannot be stopped;
+the stop names them and says why. **Resume** sends `SIGCONT` to exactly the
+processes in `frozen` and removes the file.
+
+`Scripts/hooks/stop.js` is the one implementation (`stop [--soft]`, `resume`,
+`status`, `plan`); the CLI's `agentbar stop` / `agentbar resume` and the app call
+it. A pause is a refusal and never an allow, so it is not an exception to "AgentBar
+answers nothing by itself". No `agentbar://` link may stop or resume.
 
 ## Adding a frontend or an agent
 

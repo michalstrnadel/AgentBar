@@ -5,6 +5,7 @@
 const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
 
 const AGENT = "gemini";
+const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -88,6 +89,12 @@ function run() {
   const event = j.hook_event_name || "";
   const state = STATE[event];
   if (!state) return process.exit(0);
+
+  // AgentBar's stop (docs/protocol.md, "paused"): BeforeTool may veto, and does.
+  if (event === "BeforeTool" && fs.existsSync(path.join(stateRoot(), "paused"))) {
+    try { fs.writeSync(1, JSON.stringify({ decision: "deny", reason: STOPPED })); } catch {}
+    return process.exit(0);
+  }
 
   const id = j.session_id || j.sessionId || "";
   const cwd = j.cwd || "";
