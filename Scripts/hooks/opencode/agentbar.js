@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 const AGENT = "opencode";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
@@ -64,6 +65,20 @@ const running = () => {
     return Date.now() / 1000 - w.ts < 60;
   } catch { return false; }
 };
+
+// Rewind's engine is the installed hooks' copy (this file is copied into OpenCode's
+// plugin folder, so it has no sibling to load). Missing or broken: no snapshots,
+// never a failed tool call.
+const rewind = (() => {
+  let engine;
+  return () => {
+    if (engine === undefined) {
+      try { engine = createRequire(import.meta.url)(path.join(base, "hooks", "snapshot.js")); }
+      catch { engine = null; }
+    }
+    return engine;
+  };
+})();
 
 export const AgentBar = async ({ directory }) => {
   const cwd = directory || process.cwd();
@@ -140,9 +155,16 @@ export const AgentBar = async ({ directory }) => {
   const failed = new Set();
 
   return {
-    "tool.execute.before": async (input) => {
+    "tool.execute.before": async (input, output) => {
       const id = input?.sessionID; if (!id || children.has(id)) return;
       failed.delete(id); // real work: the last turn's failure is history
+      // A shell command that changes files in place gets a bounded point first
+      // (CLAUDE.md rule 4's exception), and every shell command goes on the tape.
+      const command = output?.args?.command;
+      if (typeof command === "string" && command) {
+        const snap = rewind();
+        try { if (snap && snap.isShellTool(input?.tool)) snap.onShell({ cwd, session: safeId(id), agent: AGENT, command }); } catch {}
+      }
       write(id, { state: "tool", label: oneLine(input?.tool || "Using tool") });
     },
     "tool.execute.after": async (input) => {
@@ -165,6 +187,7 @@ export const AgentBar = async ({ directory }) => {
           // no tool ever runs, so text-only turns don't pop up already done.
           if (id && p?.info?.role === "user") {
             failed.delete(id);
+            try { const snap = rewind(); if (snap) snap.onPrompt({ cwd, session: safeId(id), agent: AGENT }); } catch {}
             write(id, { state: "thinking", label: "Thinking…" });
           }
           break;

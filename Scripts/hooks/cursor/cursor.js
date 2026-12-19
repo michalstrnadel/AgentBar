@@ -131,6 +131,21 @@ function run() {
   }
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
+
+  // Rewind (Scripts/hooks/snapshot.js). This bridge registers no prompt event, so
+  // the first tool call after the row was done or idle stands for the turn's start;
+  // a shell command that changes files in place gets its bounded point as well.
+  // A missing or broken engine means no snapshot, never a failed hook.
+  if (event === "preToolUse") {
+    try {
+      const snap = require(path.join(__dirname, "..", "snapshot.js"));
+      const where = cwd || prev.cwd || "";
+      if (!prev.state || ["done", "idle"].includes(prev.state)) snap.onPrompt({ cwd: where, session: safeId(id), agent: AGENT });
+      const command = j.tool_input && typeof j.tool_input.command === "string" ? j.tool_input.command : "";
+      if (command && snap.isShellTool(j.tool_name)) snap.onShell({ cwd: where, session: safeId(id), agent: AGENT, command });
+    } catch (e) { warn("rewind snapshot", e); }
+  }
+
   const ts = Math.floor(Date.now() / 1000);
   const oneLine = (s) => sliceSafe(String(s).replace(/\s+/g, " ").trim(), 120);
   try {

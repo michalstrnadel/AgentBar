@@ -127,6 +127,20 @@ function run() {
   }
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
+
+  // Rewind (Scripts/hooks/snapshot.js): a point when a turn begins, and the tape
+  // plus a bounded point before a shell command that changes files in place.
+  // A missing or broken engine means no snapshot, never a failed hook.
+  if (event === "BeforeAgent" || event === "BeforeTool") {
+    try {
+      const snap = require(path.join(__dirname, "..", "snapshot.js"));
+      const where = cwd || prev.cwd || "";
+      const command = j.tool_input && typeof j.tool_input.command === "string" ? j.tool_input.command : "";
+      if (event === "BeforeAgent") snap.onPrompt({ cwd: where, session: safeId(id), agent: AGENT });
+      else if (command && snap.isShellTool(j.tool_name)) snap.onShell({ cwd: where, session: safeId(id), agent: AGENT, command });
+    } catch (e) { warn("rewind snapshot", e); }
+  }
+
   const ts = Math.floor(Date.now() / 1000);
   const oneLine = (s) => sliceSafe(String(s).replace(/\s+/g, " ").trim(), 120);
   try {

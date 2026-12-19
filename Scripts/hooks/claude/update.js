@@ -153,6 +153,13 @@ const recapFromTranscript = (file) => {
   return "";
 };
 
+// The rewind engine, one directory up (copied with the hooks). Loaded lazily and
+// only on the events that use it; a copy without it, or one that throws while
+// loading, means no snapshot — never a failed hook.
+const rewind = () => {
+  try { return require(path.join(__dirname, "..", "snapshot.js")); } catch { return null; }
+};
+
 // One diagnostic per process, never more: this hook fires on every event, so an
 // unconditional log would flood the host agent's stderr. Self-swallowing and
 // stderr-only — it can neither throw nor delay the exit.
@@ -223,6 +230,19 @@ function run() {
   let state = "idle", label = "";
   const input = p.tool_input && typeof p.tool_input === "object" ? p.tool_input : {};
   const testRun = SHELL_TOOLS.has(p.tool_name) && isTestRun(input.command);
+
+  // Rewind: a point at each turn's start (detached), and the tape plus a bounded
+  // point before a shell command that changes files in place. The tool's own cwd,
+  // not the row's: a subagent in a worktree changes the worktree.
+  if (event === "prompt" || (event === "pre" && typeof input.command === "string")) {
+    const snap = rewind();
+    const where = p.cwd || cwd;
+    if (snap && event === "prompt") snap.onPrompt({ cwd: where, session: sid, agent: AGENT });
+    else if (snap && snap.isShellTool(p.tool_name)) {
+      try { snap.onShell({ cwd: where, session: sid, agent: AGENT, command: input.command }); }
+      catch (e) { warn("rewind snapshot", e); }
+    }
+  }
 
   switch (event) {
     case "prompt": state = "thinking"; label = "Thinking…"; break;
