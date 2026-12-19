@@ -52,6 +52,8 @@ final class AntigravityWatcher {
     /// watcher stops reading a transcript, so a prompt abandoned there would say
     /// "approve?" for the rest of the day; these get one `done` on the way out.
     private var waiting: Set<String> = []
+    /// Conversations whose finished turn is being kept open by background work.
+    private var heldByBackground: Set<String> = []
 
     func start() {
         let fm = FileManager.default
@@ -80,17 +82,20 @@ final class AntigravityWatcher {
                 let age = now - ts
                 let id = dir.lastPathComponent
                 if age >= 900 {
+                    heldByBackground.remove(id)
                     if waiting.remove(id) != nil { upsert(id: id, root: r, ts: ts, state: "done") }
                     continue
                 }
                 let entries = Self.recentEntries(transcript)
                 let last = entries.last
                 let hasBackground = !Self.activeBackgroundTasks(in: entries).isEmpty
+                if hasBackground { heldByBackground.insert(id) }
                 if age < 6 {
                     // Live turn. A final MODEL …_RESPONSE without tool_calls means the
                     // agent has answered — flip to done immediately, unless a background
                     // task launched in this conversation is still running.
                     let finished = !hasBackground && Self.isFinalResponse(last)
+                    if finished { heldByBackground.remove(id) }
                     upsert(id: id, root: r, ts: ts, state: finished ? "done" : "thinking")
                     waiting.remove(id)
                 } else if let tool = Self.pendingToolCall(last) {
@@ -105,6 +110,13 @@ final class AntigravityWatcher {
                     // Waiting on a background command or subagent: keep the session
                     // working so SessionStore's 90s decay doesn't fire a premature done.
                     upsert(id: id, root: r, ts: now, state: "thinking", minRefreshInterval: 25)
+                    waiting.remove(id)
+                } else if heldByBackground.contains(id), Self.isFinalResponse(last) {
+                    // The background work holding a finished turn open ended without a
+                    // transcript write (a timer past due): finish it now rather than let
+                    // the decay swallow the completion.
+                    heldByBackground.remove(id)
+                    upsert(id: id, root: r, ts: now, state: "done", onlyFromWorking: true)
                     waiting.remove(id)
                 }
             }
@@ -260,22 +272,96 @@ final class AntigravityWatcher {
         return ended
     }
 
+    static func taskDescription(in content: String) -> String? {
+        guard let range = content.range(of: "(?m)^Task Description:[ \\t]*.*$", options: .regularExpression)
+        else { return nil }
+        return String(content[range].dropFirst("Task Description:".count))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// `Timer: 3m, Prompt: …` -> 180. Nil for anything that is not a timer.
+    static func timerDuration(from description: String) -> TimeInterval? {
+        guard let range = description.range(of: "^Timer:\\s*(\\d+(\\.\\d+)?[hms]\\s*)+", options: .regularExpression)
+        else { return nil }
+        let spec = description[range].dropFirst("Timer:".count)
+        let units: [Character: TimeInterval] = ["h": 3600, "m": 60, "s": 1]
+        var total: TimeInterval = 0
+        var number = ""
+        for ch in spec where !ch.isWhitespace {
+            if let unit = units[ch] {
+                total += (TimeInterval(number) ?? 0) * unit
+                number = ""
+            } else {
+                number.append(ch)
+            }
+        }
+        return total
+    }
+
+    private static func isDaemon(_ description: String?, among commands: [String]) -> Bool {
+        guard let description, !description.isEmpty else { return false }
+        return commands.contains { command in
+            let firstLine = command.split(separator: "\n", maxSplits: 1).first
+                .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return command.hasPrefix(description) || (!firstLine.isEmpty && description.hasPrefix(firstLine))
+        }
+    }
+
+    private static func createdAt(_ entry: [String: Any]) -> Date? {
+        (entry["created_at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+    }
+
+    /// A timer that fires wakes the agent with a message whose sender is the task id
+    /// and whose content is the timer's prompt — no `finished with result:` line.
+    private static func firedTimers(in entry: [String: Any], timers: Set<String>) -> Set<String> {
+        guard !timers.isEmpty, entry["type"] as? String == "SYSTEM_MESSAGE" || entry["source"] as? String == "SYSTEM",
+              let content = entry["content"] as? String else { return [] }
+        return timers.filter { tid in
+            let pattern = "sender=\(NSRegularExpression.escapedPattern(for: tid))(\\s|$)"
+            return content.range(of: pattern, options: .regularExpression) != nil
+        }
+    }
+
+    /// Grace past a timer's due time before it is presumed gone: a timer with a
+    /// TimerCondition can be cancelled without leaving any trace in the transcript.
+    private static let timerGrace: TimeInterval = 60
+
     /// Background tasks started in the transcript tail that have not yet emitted a
     /// completion/cancellation message. Antigravity's transcript is append-only, so
     /// a task's original `status: "RUNNING"` line is never updated in place; completion
     /// arrives later as a SYSTEM_MESSAGE (or manage_task result) naming the same task id.
-    static func activeBackgroundTasks(in entries: [[String: Any]]) -> Set<String> {
+    /// Daemons are left out: the agent will not be woken by them, so the turn is over.
+    static func activeBackgroundTasks(in entries: [[String: Any]], now: Date = Date()) -> Set<String> {
         var active: Set<String> = []
+        var timers: Set<String> = []
+        var timerDeadlines: [String: Date] = [:]
+        var daemonCommands: [String] = []
         for entry in entries {
+            if let calls = entry["tool_calls"] as? [[String: Any]] {
+                daemonCommands = calls.compactMap { call in
+                    guard let args = call["args"] as? [String: Any],
+                          args["IsDaemon"] as? Bool == true else { return nil }
+                    return args["CommandLine"] as? String
+                }
+            }
             guard let content = entry["content"] as? String else { continue }
             if entry["status"] as? String == "RUNNING",
                let id = startedBackgroundTaskID(in: content) {
+                let description = taskDescription(in: content)
+                if isDaemon(description, among: daemonCommands) { continue }
                 active.insert(id)
+                if let duration = description.flatMap(timerDuration(from:)) {
+                    timers.insert(id)
+                    if let start = createdAt(entry) {
+                        timerDeadlines[id] = start.addingTimeInterval(duration + timerGrace)
+                    }
+                }
                 continue
             }
             active.subtract(endedTaskIDs(in: entry, active: active))
+            active.subtract(firedTimers(in: entry, timers: timers.intersection(active)))
         }
-        return active
+        return active.filter { timerDeadlines[$0].map { $0 > now } ?? true }
     }
 
     static func isFinalResponse(_ o: [String: Any]?) -> Bool {
@@ -294,7 +380,8 @@ final class AntigravityWatcher {
     }
 
     private func upsert(id: String, root r: Root, ts: TimeInterval, state: String,
-                        label: String? = nil, minRefreshInterval: TimeInterval = 0) {
+                        label: String? = nil, minRefreshInterval: TimeInterval = 0,
+                        onlyFromWorking: Bool = false) {
         let safe = String(id.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }.prefix(64))
         guard !safe.isEmpty else { return }
         let url = SessionStore.stateDir.appendingPathComponent(safe + ".json")
@@ -306,6 +393,7 @@ final class AntigravityWatcher {
         let prevTs = o["ts"] as? Double ?? 0
         let prevState = o["state"] as? String
         if minRefreshInterval > 0, state == prevState, ts - prevTs < minRefreshInterval { return }
+        if onlyFromWorking, prevState != "thinking", prevState != "tool" { return }
         guard ts > prevTs || (ts >= prevTs && state != prevState) else { return }
         o["agent"] = "antigravity"
         o["state"] = state

@@ -101,6 +101,63 @@ const endedTaskIDs = (entry, active) => {
   return ended;
 };
 
+const TIMER_GRACE_MS = 60000;
+const taskDescription = (content) => {
+  const m = /^Task Description:[ \t]*(.*)$/m.exec(content);
+  return m ? m[1].trim() : "";
+};
+// `Timer: 3m, Prompt: …` -> 180000 ms; null for anything that is not a timer.
+const timerDurationMs = (desc) => {
+  const m = /^Timer:\s*((?:\d+(?:\.\d+)?[hms]\s*)+)/.exec(desc);
+  if (!m) return null;
+  const unit = { h: 3600000, m: 60000, s: 1000 };
+  let total = 0;
+  for (const [, n, u] of m[1].matchAll(/(\d+(?:\.\d+)?)([hms])/g)) total += parseFloat(n) * unit[u];
+  return total;
+};
+const isDaemon = (desc, commands) => !!desc && commands.some((cmd) => {
+  const first = String(cmd).split("\n")[0].trim();
+  return cmd.startsWith(desc) || (!!first && desc.startsWith(first));
+});
+// A fired timer wakes the agent with a message from sender=<tid> carrying the prompt.
+const firedTimer = (entry, tid) => (entry.type === "SYSTEM_MESSAGE" || entry.source === "SYSTEM")
+  && new RegExp(`sender=${escapeRegex(tid)}(\\s|$)`).test(entry.content);
+
+// Daemons are left out: the agent is not woken by them, so the turn is over.
+// Timers leave once fired, or past due + grace (a TimerCondition cancel leaves no trace).
+const activeBackgroundTasks = (entries, now = Date.now()) => {
+  const active = new Set(), timers = new Set(), deadlines = new Map();
+  let daemonCommands = [];
+  for (const o of entries) {
+    if (Array.isArray(o.tool_calls)) {
+      daemonCommands = o.tool_calls
+        .filter((c) => c && c.args && c.args.IsDaemon === true && typeof c.args.CommandLine === "string")
+        .map((c) => c.args.CommandLine);
+    }
+    const content = typeof o.content === "string" ? o.content : "";
+    if (!content) continue;
+    if (o.status === "RUNNING") {
+      const m = /with task id:\s*([^\s"',]+)/i.exec(content);
+      if (m && m[1]) {
+        const desc = taskDescription(content);
+        if (isDaemon(desc, daemonCommands)) continue;
+        active.add(m[1]);
+        const dur = timerDurationMs(desc);
+        if (dur !== null) {
+          timers.add(m[1]);
+          const start = Date.parse(o.created_at || "");
+          if (!Number.isNaN(start)) deadlines.set(m[1], start + dur + TIMER_GRACE_MS);
+        }
+        continue;
+      }
+    }
+    for (const tid of endedTaskIDs(o, active)) active.delete(tid);
+    for (const tid of timers) if (active.has(tid) && firedTimer(o, tid)) active.delete(tid);
+  }
+  for (const [tid, due] of deadlines) if (due <= now) active.delete(tid);
+  return active;
+};
+
 const hasActiveBackgroundTask = (transcriptPath, id) => {
   const candidates = [];
   if (transcriptPath && typeof transcriptPath === "string") candidates.push(transcriptPath);
@@ -120,20 +177,13 @@ const hasActiveBackgroundTask = (transcriptPath, id) => {
     try { fs.readSync(fd, buf, 0, len, offset); } finally { fs.closeSync(fd); }
     const lines = buf.toString("utf8").split("\n");
     if (offset > 0) lines.shift();
-    const active = new Set();
+    const entries = [];
     for (const raw of lines) {
       const s = raw.trim();
       if (!s) continue;
-      let o; try { o = JSON.parse(s); } catch { continue; }
-      const content = typeof o.content === "string" ? o.content : "";
-      if (!content) continue;
-      if (o.status === "RUNNING") {
-        const m = /with task id:\s*([^\s"',]+)/i.exec(content);
-        if (m && m[1]) { active.add(m[1]); continue; }
-      }
-      for (const tid of endedTaskIDs(o, active)) active.delete(tid);
+      try { entries.push(JSON.parse(s)); } catch {}
     }
-    return active.size > 0;
+    return activeBackgroundTasks(entries).size > 0;
   } catch { return false; }
 };
 
