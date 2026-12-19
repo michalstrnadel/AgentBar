@@ -3,6 +3,20 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **`agentbar mcp`**, a read-only MCP server on stdio: an agent, or Raycast's AI,
+  can ask for your sessions, limits and spend, recent approval decisions, rewind
+  points, collisions, tripwire trips and whether you pressed stop. It cannot
+  approve, answer, stop, rewind or change anything.
+  `claude mcp add agentbar -- agentbar mcp`.
+- **A Raycast extension** (`integrations/raycast`): **Agents** lists your sessions,
+  the waiting ones first, and Enter jumps to the session; **Usage** shows limits and
+  spend; **New Task** fills in the launcher, and nothing starts until you press
+  Return.
+
 ## 1.71.1 - 2026-12-19
 
 ### Added

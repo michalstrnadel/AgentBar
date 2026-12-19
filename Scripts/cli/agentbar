@@ -22,6 +22,7 @@
 //   agentbar rewind [--list | <id> [--dry-run] | off | on | --purge | --prune]
 //                                   points of the project in the cwd and going back
 //                                   to one (engine: Scripts/hooks/snapshot.js)
+//   agentbar mcp                    read-only Model Context Protocol server on stdio
 //   agentbar doctor [--json]        diagnose a silent integration: hooks wired?
 //                                   node path still there? dirs writable? when did
 //                                   each agent last report?
@@ -169,7 +170,9 @@ const yellow = (s) => c("33", s), blue = (s) => c("34", s), green = (s) => c("32
 
 // MARK: - Stores (liveness rules mirror the app; docs/protocol.md is normative)
 
-function sessions() {
+// `prune: false` reads without deleting a dead or stale row (`agentbar mcp`, which
+// promises to change nothing); those rows are skipped all the same.
+function sessions({ prune = true } = {}) {
   let files = []; try { files = fs.readdirSync(stateDir); } catch { return []; }
   const out = [];
   for (const f of files) {
@@ -186,7 +189,7 @@ function sessions() {
     const ts = plausibleTime(s.ts);
     const dead = pid > 0 && !alive(pid);
     const stale = ts > 0 && now() - ts > 86400;
-    if (dead || stale) { try { fs.rmSync(p, { force: true }); } catch {} continue; }
+    if (dead || stale) { if (prune) try { fs.rmSync(p, { force: true }); } catch {} continue; }
     // Only an explicit `false` hides a row (docs/protocol.md). A third-party writer
     // that never heard of the field is showing a live session, and the app has
     // always shown it — this CLI hid it, so the two halves disagreed about one file.
@@ -1660,26 +1663,28 @@ function printSpend(summary) {
   console.log(" ".repeat(9) + dim(note));
 }
 
+// What `usage --json` prints: the app's snapshot with spend, or what this CLI can
+// read on its own when the app has written none lately.
+function usageData() {
+  const app = appUsage();
+  if (!app) return { codex: codexUsage(), copilot: copilotSpend() };
+  const summary = costSummary();
+  const out = { ...app };
+  if (summary) out.spend = { today: spend(summary, 1), last7: spend(summary, 7), last30: spend(summary, 30) };
+  return out;
+}
+
 function printUsage(json) {
+  if (json) { console.log(JSON.stringify(usageData(), null, 2)); return; }
   const app = appUsage();
   const summary = costSummary();
   if (app) {
-    if (json) {
-      const out = { ...app };
-      if (summary) out.spend = { today: spend(summary, 1), last7: spend(summary, 7), last30: spend(summary, 30) };
-      console.log(JSON.stringify(out, null, 2));
-      return;
-    }
     printAppUsage(app);
     if (summary) printSpend(summary);
     return;
   }
   const codex = codexUsage();
   const copilot = copilotSpend();
-  if (json) {
-    console.log(JSON.stringify({ codex, copilot }, null, 2));
-    return;
-  }
   const rows = [];
   if (codex) {
     // A window past its reset gets NO bar. Nobody has written a number since it
@@ -4423,6 +4428,231 @@ function policyCmd(args, json) {
   if (p.errors.length) process.exitCode = 1;
 }
 
+// MARK: - MCP
+
+// `agentbar mcp` — a Model Context Protocol server on stdio (JSON-RPC 2.0, one
+// message a line), so an agent or a launcher's assistant can ask AgentBar what is
+// going on. Read-only, and that is the whole design: every tool below reads the
+// state root and nothing else. Nothing here approves, denies, answers, defers,
+// writes a rule, changes a setting, stops, resumes or rewinds — an MCP client is an
+// agent, and an agent answering for the person is rule 3's first violation. Even a
+// dead session row is left where it is (`sessions({ prune: false })`): the app and
+// the other commands tidy those, not this server.
+// v2-plan §5.6 allows write tools only behind a switch in Settings, and never
+// `resume`; there is no such switch yet, so there are no write tools.
+const MCP_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const MCP_LIMIT_MAX = 200;
+
+const mcpLimit = (v, d) => (Number.isInteger(v) && v > 0 ? Math.min(v, MCP_LIMIT_MAX) : d);
+const mcpText = (v, n = 300) => (typeof v === "string" ? (v.length > n ? v.slice(0, n - 1) + "…" : v) : undefined);
+const mcpIso = (sec) => (sec > 0 ? new Date(sec * 1000).toISOString() : undefined);
+
+// A hooks engine the way `rewind` finds one, but a missing file is an answer
+// ("unavailable"), not the process exiting under a client.
+function mcpEngine(file) {
+  for (const p of [path.join(__dirname, "..", "hooks", file), path.join(base, "hooks", file)]) {
+    try { if (fs.existsSync(p)) return require(p); } catch {}
+  }
+  return null;
+}
+
+function mcpSessions() {
+  const ss = sessions({ prune: false });
+  const crossed = crossings(ss);
+  return ss.map((s) => {
+    const x = crossed[s.id];
+    return {
+      id: s.id, agent: s.agent || "", name: s.agent_name || AGENT_NAMES[s.agent] || s.agent || "agent",
+      state: s.state || "", waitingOnYou: s.state === "permission" || s.state === "question",
+      label: mcpText(s.label), project: s.project || undefined, cwd: s.cwd || undefined,
+      branch: (s.cwd && gitBranch(s.cwd)) || undefined, entrypoint: s.entrypoint || undefined,
+      startedAt: mcpIso(plausibleTime(s.started_at)), updatedAt: mcpIso(plausibleTime(s.ts)),
+      decayed: s.decayed || undefined,
+      alsoEditedBy: x ? { agent: x.agent, path: x.path, at: mcpIso(x.ts) } : undefined,
+    };
+  });
+}
+
+function mcpCollisions() {
+  const ss = sessions({ prune: false });
+  const byId = Object.fromEntries(ss.map((s) => [s.id, s]));
+  return Object.entries(crossings(ss)).map(([id, x]) => ({
+    session: id, project: (byId[id] && byId[id].project) || undefined,
+    agent: (byId[id] && (byId[id].agent_name || byId[id].agent)) || undefined,
+    otherAgent: x.agent, path: x.path, at: mcpIso(x.ts),
+  }));
+}
+
+function mcpDecisions({ limit, days }) {
+  const n = mcpLimit(limit, 20);
+  const since = Number.isFinite(days) && days > 0 ? now() - days * 86400 : 0;
+  return readDecisions().filter((d) => !since || (d.ts || 0) >= since).slice(-n).reverse().map((d) => ({
+    at: mcpIso(d.ts), agent: d.agent || undefined, project: d.project || undefined, cwd: d.cwd || undefined,
+    tool: d.tool || undefined, what: mcpText(d.display), decision: d.decision,
+    // Who answered: the person (a click, the CLI, the phone), a rule they wrote, or
+    // the agent's own settings before anyone was asked.
+    by: d.via === "rule" ? "rule" : d.via === "claude" ? "agent settings" : "person",
+    via: d.via || undefined, rule: d.rule || undefined, waitedSeconds: d.waited || undefined,
+  }));
+}
+
+// Trips the app has sealed into the ledger, and the ones still waiting in events.d
+// for it to do so (on Linux, all of them).
+function mcpTrips({ limit }) {
+  const n = mcpLimit(limit, 20);
+  const out = [];
+  const pick = (f, sealed) => ({
+    at: f.ts ? new Date(f.ts).toISOString() : undefined, wire: f.wire, agent: f.agent || undefined,
+    session: f.session || undefined, what: mcpText(f.what, 200), rule: f.rule || undefined,
+    action: f.action || undefined, sealed,
+  });
+  let text = ""; try { text = fs.readFileSync(decisionsFile, "utf8"); } catch {}
+  for (const line of text.split("\n")) {
+    if (!line.includes('"trip"')) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || o.event !== "trip") continue;
+    let f = {}; try { f = typeof o.detail === "string" ? JSON.parse(o.detail) : (o.detail || {}); } catch {}
+    if (!f.ts && o.ts) f.ts = o.ts > 1e12 ? o.ts : o.ts * 1000;
+    out.push(pick(f, true));
+  }
+  let names = []; try { names = fs.readdirSync(path.join(base, "events.d")); } catch {}
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const f = readJSON(path.join(base, "events.d", name));
+    if (f && f.kind === "trip") out.push(pick(f, false));
+  }
+  out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  return out.slice(0, n);
+}
+
+function mcpPaused() {
+  const e = mcpEngine("stop.js");
+  if (!e) return { available: false, note: "stop.js not found next to this CLI or in the state root" };
+  const st = e.status();
+  return {
+    paused: !!st.paused, since: st.since ? new Date(st.since).toISOString() : undefined,
+    via: st.via || undefined, frozenCommands: Array.isArray(st.frozen) ? st.frozen.length : undefined,
+  };
+}
+
+function mcpRewindPoints({ path: dir, limit }) {
+  const snap = mcpEngine("snapshot.js");
+  if (!snap) return { available: false, note: "snapshot.js not found next to this CLI or in the state root" };
+  const off = fs.existsSync(snap.OFF_FILE);
+  const n = mcpLimit(limit, 20);
+  const shape = (p) => ({ id: p.id, short: p.id.slice(0, 8), at: p.ts ? new Date(p.ts).toISOString() : undefined,
+    reason: p.reason || undefined, agent: p.agent || undefined, session: p.session || undefined,
+    command: mcpText(p.cmd, 200), files: p.files, added: p.added, removed: p.removed });
+  if (typeof dir === "string" && dir) {
+    if (!path.isAbsolute(dir)) return { error: "path must be absolute" };
+    const repo = snap.repoFor(dir);
+    if (!repo) return { off, error: "not inside a git work tree with rewind points" };
+    return { off, repo: repo.top, points: snap.points(repo, { limit: n }).map(shape),
+             howToRewind: `${BRAND.cli} rewind <id> in that folder — a person runs it; this server never does` };
+  }
+  return { off, repos: snap.repos().slice(0, n).map((r) => {
+    const [latest] = snap.points(r, { limit: 1 });
+    return { repo: r.top, latest: latest ? shape(latest) : undefined };
+  }) };
+}
+
+const MCP_READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const MCP_TOOLS = [
+  { name: "list_sessions", title: "Agent sessions",
+    description: "Every live AI coding agent session AgentBar sees on this machine (Claude Code, Codex, Cursor, Gemini, Copilot, …): state (thinking, tool, permission, question, done, error, idle), whether it waits on the person, project, folder, branch, and whether another agent edited the same file lately.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => ({ sessions: mcpSessions() }) },
+  { name: "get_usage", title: "Limits and spend",
+    description: "What is left of each provider's quota windows (with reset times and pace), and estimated spend today, over 7 and over 30 days, from AgentBar's own snapshot files.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => usageData() },
+  { name: "recent_decisions", title: "Recent approval decisions",
+    description: "The newest rows of AgentBar's decision ledger: which tool call was allowed or denied, for which agent and project, and whether the person, a rule they wrote, or the agent's own settings answered. Read-only: this server cannot answer requests.",
+    inputSchema: { type: "object", properties: {
+      limit: { type: "integer", minimum: 1, maximum: MCP_LIMIT_MAX, description: "How many rows, newest first (default 20)." },
+      days: { type: "number", exclusiveMinimum: 0, description: "Only rows from the last N days." } }, additionalProperties: false },
+    run: (a) => ({ decisions: mcpDecisions(a) }) },
+  { name: "rewind_points", title: "Rewind points",
+    description: "Rewind points AgentBar kept for a git project (snapshots taken at each turn and before risky shell commands). With `path`, the points of the project containing it, newest first; without, every project that has points and its newest one. Listing only: going back is the person's command.",
+    inputSchema: { type: "object", properties: {
+      path: { type: "string", description: "An absolute path inside the project." },
+      limit: { type: "integer", minimum: 1, maximum: MCP_LIMIT_MAX, description: "How many (default 20)." } }, additionalProperties: false },
+    run: (a) => mcpRewindPoints(a) },
+  { name: "collisions", title: "Collisions",
+    description: "Sessions where two agents edited the same file within ten minutes of each other in the last fifteen.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => ({ collisions: mcpCollisions() }) },
+  { name: "recent_trips", title: "Tripwire trips",
+    description: "The newest tripwire trips: a repo policy refusing a path or command, a command looping, spend burning too fast, or a decoy secret showing up in a tool's output — and whether everyone was stopped because of it.",
+    inputSchema: { type: "object", properties: {
+      limit: { type: "integer", minimum: 1, maximum: MCP_LIMIT_MAX, description: "How many, newest first (default 20)." } }, additionalProperties: false },
+    run: (a) => ({ trips: mcpTrips(a) }) },
+  { name: "is_paused", title: "Stopped?",
+    description: "Whether the person pressed stop: while paused, every agent's next tool call is refused. Only the person can resume.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => mcpPaused() },
+];
+
+function mcpHandle(msg) {
+  const reply = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+  const fail = (code, message) => ({ jsonrpc: "2.0", id: msg.id, error: { code, message } });
+  const isRequest = msg.id !== undefined && msg.id !== null;
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return isRequest ? fail(-32600, "Invalid Request") : null;
+  if (!isRequest) return null;   // notifications (initialized, cancelled) need no answer
+  const params = msg.params && typeof msg.params === "object" ? msg.params : {};
+  switch (msg.method) {
+    case "initialize": {
+      const asked = params.protocolVersion;
+      return reply({
+        protocolVersion: MCP_PROTOCOLS.includes(asked) ? asked : MCP_PROTOCOLS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: BRAND.cli, title: BRAND.name, version: "1.0.0" },
+        instructions: `${BRAND.name} watches the AI coding agents on this machine. These tools only read: ` +
+          "nothing here can approve, deny or answer a request, stop or resume agents, rewind, or change a setting.",
+      });
+    }
+    case "ping": return reply({});
+    case "tools/list":
+      return reply({ tools: MCP_TOOLS.map(({ run, ...t }) => ({ ...t, annotations: { title: t.title, ...MCP_READ } })) });
+    case "tools/call": {
+      const tool = MCP_TOOLS.find((t) => t.name === params.name);
+      if (!tool) return fail(-32602, `Unknown tool: ${params.name}`);
+      const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
+      let out;
+      try { out = tool.run(args); } catch (e) {
+        return reply({ content: [{ type: "text", text: `${tool.name} failed: ${e && e.message}` }], isError: true });
+      }
+      const text = JSON.stringify(out, null, 2);
+      return reply({ content: [{ type: "text", text }], structuredContent: out, isError: !!(out && out.error) });
+    }
+    default: return fail(-32601, `Method not found: ${msg.method}`);
+  }
+}
+
+function mcpServe() {
+  const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+  // A client that went away is the end of the conversation, not a crash.
+  process.stdout.on("error", () => process.exit(0));
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); continue; }
+      const batch = Array.isArray(msg) ? msg : [msg];
+      const out = batch.map((m) => (m && typeof m === "object" ? mcpHandle(m) : { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } })).filter(Boolean);
+      if (out.length) send(Array.isArray(msg) ? out : out[0]);
+    }
+  });
+  // No process.exit on end: stdout to a pipe is asynchronous on macOS, and exiting
+  // would cut the last answer off. With stdin closed, nothing keeps the loop alive.
+}
+
 // MARK: - Main
 
 const [cmd, ...argv] = process.argv.slice(2);
@@ -4460,6 +4690,7 @@ if (require.main !== module) {
   case "canary": canaryCmd(argv.filter((a) => a !== "--json"), json); break;
   case "policy": policyCmd(argv.filter((a) => a !== "--json"), json); break;
   case "resume": resumeCmd(json); break;
+  case "mcp": mcpServe(); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
@@ -4489,6 +4720,8 @@ if (require.main !== module) {
   agentbar tripwire [loop N|off] [burn USD|off]   stop everyone on a loop or a spend rate (off by default)
   agentbar canary arm|disarm|status               decoy secrets; one in a tool's output stops everyone
   agentbar policy check [dir]     what this repo's .agentbar/policy.yml refuses or asks (it can never allow)
+  agentbar mcp                    a read-only MCP server on stdio: sessions, usage, decisions, rewind
+                                  points, collisions, trips, whether stopped. It answers nothing
   agentbar usage [--json]         what's left of each provider's quota
   agentbar approvals [--days N]   prompts you keep answering + how long they waited [--json]
                                   --export writes the decisions themselves as CSV

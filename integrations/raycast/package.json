@@ -1,0 +1,71 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "agentbar",
+  "title": "AgentBar",
+  "description": "See your AI coding agents' sessions, limits and spend, jump to the one waiting on you, and start a new task in AgentBar's launcher.",
+  "icon": "icon.png",
+  "author": "michalstrnadel",
+  "categories": ["Developer Tools", "Productivity"],
+  "license": "MIT",
+  "platforms": ["macOS"],
+  "commands": [
+    {
+      "name": "agents",
+      "title": "Agents",
+      "subtitle": "AgentBar",
+      "description": "Every live coding agent session, the ones waiting on you first. Enter jumps to the session's terminal.",
+      "mode": "view"
+    },
+    {
+      "name": "usage",
+      "title": "Usage",
+      "subtitle": "AgentBar",
+      "description": "What is left of each provider's limits, when they reset, and what was spent today, over 7 and over 30 days.",
+      "mode": "view"
+    },
+    {
+      "name": "new-task",
+      "title": "New Task",
+      "subtitle": "AgentBar",
+      "description": "Opens AgentBar's launcher with the prompt filled in. Nothing starts until you press Return there.",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "prompt",
+          "placeholder": "Prompt",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "cliPath",
+      "title": "agentbar CLI",
+      "description": "Path to the agentbar command (Scripts/cli/agentbar in the AgentBar repository). Leave empty to look in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin and ~/bin.",
+      "type": "textfield",
+      "required": false
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "typecheck": "tsc --noEmit",
+    "publish": "npx @raycast/api@latest publish"
+  }
+}
