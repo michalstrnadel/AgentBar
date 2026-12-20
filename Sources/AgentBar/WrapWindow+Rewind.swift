@@ -136,13 +136,18 @@ final class RewindPane: NSView {
 
     // MARK: - Loading
 
-    func load(target s: Rewind.Target) {
+    /// `keepDetail`: refresh the timeline only, leaving what is below it alone. After a
+    /// rewind that is the outcome and its Undo button, which a full load would wipe
+    /// before anyone could read it, let alone change their mind.
+    func load(target s: Rewind.Target, keepDetail: Bool = false) {
         session = s
         ticket += 1
         let t = ticket
         title.stringValue = s.project.isEmpty ? "Rewind" : s.project
-        subtitle.stringValue = "Reading points…"
-        setDetail(point: nil)
+        if !keepDetail {
+            subtitle.stringValue = "Reading points…"
+            setDetail(point: nil)
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let pts = Rewind.points(cwd: s.cwd)
             DispatchQueue.main.async { [weak self] in
@@ -160,6 +165,7 @@ final class RewindPane: NSView {
                 self.subtitle.stringValue = "\(pts.count) point\(pts.count == 1 ? "" : "s") · last \(Rewind.ago(last))"
                     + " · newest on the right"
                 self.timeline.points = Array(pts.reversed())
+                if keepDetail { self.timeline.selected = -1; return }
                 // The newest point of this session's own turn, when there is one: the
                 // natural "undo what this turn did".
                 let mine = pts.firstIndex { $0.session == s.id && $0.reason == "turn" } ?? 0
@@ -282,7 +288,7 @@ final class RewindPane: NSView {
             return
         }
         summary.stringValue = "Rewound · \(r.files) file\(r.files == 1 ? "" : "s")."
-            + (r.notUndone.isEmpty ? "" : " \(r.notUndone.count) command\(r.notUndone.count == 1 ? "" : "s") above reached outside and were not undone.")
+            + (r.notUndone.isEmpty ? "" : " \(r.notUndone.count) command\(r.notUndone.count == 1 ? "" : "s") above reached outside and \(r.notUndone.count == 1 ? "was" : "were") not undone.")
         details.stringValue = ""
         details.isHidden = true
         footnote.stringValue = r.before.map { "Changed your mind? Undo puts back what was there a moment ago. (agentbar rewind \($0.prefix(8)))" } ?? ""
@@ -293,7 +299,7 @@ final class RewindPane: NSView {
             undo.identifier = NSUserInterfaceItemIdentifier(before)
             actionRow.addArrangedSubview(undo)
         }
-        if let s = session { load(target: s) }
+        if let s = session { load(target: s, keepDetail: true) }
     }
 
     @objc private func undo(_ sender: NSButton) {

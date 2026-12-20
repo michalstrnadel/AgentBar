@@ -250,6 +250,8 @@ const SECRET_PATTERNS = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}\b/g,
   /\bnpm_[A-Za-z0-9]{30,}\b/g,
+  /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g, // Stripe
+  /\bglpat-[A-Za-z0-9_-]{20,}\b/g, // GitLab
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
 ];
 
@@ -263,6 +265,10 @@ function redact(cmd) {
     (_, k, v) => k + mark(v));
   s = s.replace(/(--(?:password|token|secret|api-key)[= ])(?!\[secret:)("[^"]*"|'[^']*'|\S+)/gi, (_, k, v) => k + mark(v));
   s = s.replace(/(\/\/[^/\s:@]+:)([^@\s/]+)(@)/g, (_, a, v, b) => a + mark(v) + b);
+  // A webhook URL is its own credential: whoever holds it can post. The host and
+  // the ids stay readable, the token at the end goes.
+  s = s.replace(/(https?:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/)([A-Za-z0-9]+)/g, (_, a, v) => a + mark(v));
+  s = s.replace(/(https?:\/\/(?:[a-z]+\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/)([A-Za-z0-9_-]+)/g, (_, a, v) => a + mark(v));
   for (const re of SECRET_PATTERNS) s = s.replace(re, (m) => mark(m));
   // Long opaque strings, except plain hex (commit and object ids are not secrets).
   s = s.replace(/[A-Za-z0-9+/_=-]{40,}/g, (m) => (/^[0-9a-f]+$/i.test(m) || m.startsWith("[secret:") ? m : mark(m)));
@@ -316,6 +322,9 @@ const PKG_VERBS = new Set(["install", "i", "ci", "add", "remove", "rm", "uninsta
 
 // Does this command line change files in place? The table only grows; anything it
 // does not know is left to the turn's snapshot.
+// Deleting tools a package runner fetches and runs (`npx rimraf dist`).
+const RUNNER_RISKY = new Set(["rimraf", "del-cli", "trash", "trash-cli", "shx"]);
+
 function isRisky(line) {
   const text = String(line);
   // An output redirect that replaces a file (not 2>, not >>, not >&, not /dev/null).
@@ -327,7 +336,19 @@ function isRisky(line) {
     switch (head) {
       case "rm": case "rmdir": case "mv": case "cp": case "shred": case "truncate": case "dd":
       case "unlink": case "ln": case "rsync": case "patch": case "unzip": case "install":
+      case "trash": case "rimraf":
         return true;
+      // A package runner is a hat for the deleting tools it fetches: npx rimraf dist
+      // deletes like rm does, npx eslint . does not.
+      case "npx": case "pnpx": case "bunx":
+        if (RUNNER_RISKY.has(rest.find((a) => !a.startsWith("-")))) return true; break;
+      case "pnpm": case "yarn": case "bun": case "npm":
+        if (["dlx", "exec", "x"].includes(rest.find((a) => !a.startsWith("-")))) {
+          const tool = rest.filter((a) => !a.startsWith("-"))[1];
+          if (RUNNER_RISKY.has(tool)) return true;
+        }
+        if (PKG.has(head) && PKG_VERBS.has(rest.find((a) => !a.startsWith("-")))) return true;
+        break;
       case "tar": if (rest.some((a) => /^-?[a-zA-Z]*x/.test(a) || a === "--extract")) return true; break;
       case "tee": if (!rest.some((a) => a === "-a" || a === "--append")) return true; break;
       case "sed": if (rest.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"))) return true; break;

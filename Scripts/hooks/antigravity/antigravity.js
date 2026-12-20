@@ -232,6 +232,8 @@ function run() {
     } catch {}
     if (stopped) process.exit(0);
   }
+  // After the decision, which must go out first. Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture(AGENT, event, input); } catch {}
   let state = STATE[event];
   if (!state) return process.exit(0);
 

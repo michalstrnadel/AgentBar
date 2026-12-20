@@ -44,6 +44,12 @@ jobs:
         run: ./Scripts/test/mcp-test.sh
       - name: Run lanes test suite
         run: ./Scripts/test/lanes-test.sh
+      - name: Run fixtures capture test suite
+        run: ./Scripts/test/fixtures-test.sh
+      # bench/: a scripted agent obeys an injection trap through the real hooks;
+      # exits non-zero when stop, rewind or the canary stops catching it.
+      - name: Run the bench
+        run: ./bench/run.sh
       - name: Run cloud poller test suite
         run: node --test Scripts/cloud/test/*.test.js
 
@@ -72,6 +78,8 @@ jobs:
         run: ./Scripts/test/statusline-test.sh
       - name: Run MCP server test suite
         run: ./Scripts/test/mcp-test.sh
+      - name: Run fixtures capture test suite
+        run: ./Scripts/test/fixtures-test.sh
       - name: Run cloud poller test suite
         run: node --test Scripts/cloud/test/*.test.js
 
