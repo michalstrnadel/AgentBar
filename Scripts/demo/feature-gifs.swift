@@ -28,6 +28,9 @@
 //   collision-radar.gif — Claude and Codex in one checkout: a quiet "same working
 //                        tree" line, then both on auth.ts and the amber line on
 //                        both rows, and a click on it bringing Codex forward.
+//   rewind.gif         — an agent runs rm -rf src; the row's ↺ line says a point
+//                        was taken just before; the Rewind page, held, puts the
+//                        files back and names the push it cannot undo.
 //
 // Run: Scripts/demo/make-gifs.sh [out-dir] [scene]. The optional scene (the
 // output's name without extension, e.g. `hand-a-file`) renders only that one. How it works and how to add a GIF:
@@ -52,6 +55,7 @@ enum FeatureGIFs {
             ("keep-awake", { KeepAwakeScene.write(to: out.appendingPathComponent("keep-awake")) }),
             ("office", { OfficeScene.write(to: out.appendingPathComponent("office")) }),
             ("collision-radar", { CollisionRadarScene.write(to: out.appendingPathComponent("collision-radar.gif")) }),
+            ("rewind", { RewindScene.write(to: out.appendingPathComponent("rewind.gif")) }),
         ]
         guard only == nil || scenes.contains(where: { $0.0 == only }) else {
             fatalError("no scene \(only!) — one of \(scenes.map(\.0).joined(separator: ", "))")
@@ -1727,5 +1731,332 @@ enum CollisionRadarScene {
             })
         }
         Stage.writeGIF(frames, delay: 0.085, to: url)
+    }
+}
+
+// MARK: - Rewind
+
+/// An agent runs `rm -rf src`, and Rewind brings the files back. Nothing here is
+/// drawn to look like the app: a real git project is built in a temp folder, the
+/// real hooks (`update.js` → `snapshot.js`) take the points, the hero row's `↺` line
+/// is the engine's own status, and the page is the real `RewindPane`, held with its
+/// real `HoldButton` and restored by the real engine. The listing after the rewind
+/// is read from disk. Only the terminal and the window chrome around it are staged.
+///
+/// Needs a state root of its own (`AGENTBAR_HOME`, which `make-gifs.sh` sets): the
+/// points and the session rows land there, never in `~/.agentbar`. Its `events.d`
+/// is made a file, so the rewind's ledger fact goes nowhere and no Keychain head is
+/// written for a throwaway ledger.
+enum RewindScene {
+    /// Canvas in pixels (2x); the GIF is written at half that.
+    static let W: CGFloat = 1600, H: CGFloat = 1220
+
+    static func write(to url: URL) {
+        guard AgentBarHome.isSandbox else { fatalError("rewind: run through make-gifs.sh (it sets AGENTBAR_HOME)") }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        // The generator's own defaults domain: no trackpad buzz from the hold.
+        UserDefaults.standard.set(false, forKey: Haptics.key)
+        defer { UserDefaults.standard.removeObject(forKey: Haptics.key) }
+        let fm = FileManager.default
+        let home = AgentBarHome.root()
+        let hooks = home.appendingPathComponent("hooks")
+        try? fm.removeItem(at: home)
+        try! fm.createDirectory(at: home, withIntermediateDirectories: true)
+        try! fm.copyItem(at: URL(fileURLWithPath: "Scripts/hooks"), to: hooks)
+        fm.createFile(atPath: home.appendingPathComponent("events.d").path, contents: Data())
+        guard let node = HookInstaller.resolvedNode else { fatalError("rewind: no node") }
+
+        // The project: a small web shop under git.
+        let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("agentbar-rewind-demo")
+        try? fm.removeItem(at: base)
+        let repo = base.appendingPathComponent("webshop")
+        let src = repo.appendingPathComponent("src")
+        try! fm.createDirectory(at: src, withIntermediateDirectories: true)
+        let files = ["auth.ts", "cart.ts", "checkout.ts", "middleware.ts", "session.ts"]
+        for (i, f) in files.enumerated() {
+            let body = (1...(24 + i * 7)).map { "export const \(f.prefix(4))\($0) = \($0);" }.joined(separator: "\n")
+            try! (body + "\n").write(to: src.appendingPathComponent(f), atomically: true, encoding: .utf8)
+        }
+        try! "# webshop\n".write(to: repo.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        func run(_ exe: String, _ args: [String], stdin: String? = nil) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: exe)
+            p.arguments = args
+            p.currentDirectoryURL = repo
+            let pipe = Pipe()
+            p.standardInput = pipe
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try! p.run()
+            if let stdin { pipe.fileHandleForWriting.write(Data(stdin.utf8)) }
+            pipe.fileHandleForWriting.closeFile()
+            p.waitUntilExit()
+        }
+        run("/usr/bin/git", ["init", "-q"])
+        run("/usr/bin/git", ["add", "-A"])
+        run("/usr/bin/git", ["-c", "user.name=demo", "-c", "user.email=demo@example.com", "commit", "-qm", "init"])
+        let sid = "rw1"
+        let cwd = repo.path
+        func hook(_ event: String, _ o: [String: Any]) {
+            var o = o
+            o["session_id"] = sid; o["cwd"] = cwd
+            let json = String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self)
+            run(node, [hooks.appendingPathComponent("claude/update.js").path, event], stdin: json)
+        }
+        /// A turn's point is taken detached; wait for it to land.
+        func waitForPoints(_ n: Int) {
+            let until = Date().addingTimeInterval(10)
+            while Rewind.points(cwd: cwd).count < n, Date() < until { usleep(150_000) }
+            guard Rewind.points(cwd: cwd).count >= n else { fatalError("rewind: point \(n) never landed") }
+        }
+        hook("prompt", ["prompt": "add a guest checkout"])
+        waitForPoints(1)
+        try! (String(contentsOf: src.appendingPathComponent("cart.ts"), encoding: .utf8)
+              + "export const guest = true;\n").write(to: src.appendingPathComponent("cart.ts"), atomically: true, encoding: .utf8)
+        hook("stop", [:])
+        hook("prompt", ["prompt": "clean out the old build files"])
+        waitForPoints(2)
+        hook("pre", ["tool_name": "Bash", "tool_input": ["command": "rm -rf src"]])
+        try! fm.removeItem(at: src)
+        hook("post", ["tool_name": "Bash", "tool_input": ["command": "rm -rf src"]])
+        hook("pre", ["tool_name": "Bash", "tool_input": ["command": "git push origin main"]])
+        hook("stop", [:])
+
+        // The row: Claude on the command, its `↺` line from the engine's status.
+        let t = Int(Date().timeIntervalSince1970)
+        let row: [String: Any] = ["agent": "claude", "state": "tool", "label": "Bash: rm -rf src",
+            "project": "webshop", "cwd": cwd, "pid": 1, "started": true, "ts": t, "term_program": "iTerm.app",
+            "started_at": t - 840, "prompt": "clean out the old build files", "model": "claude-opus-5"]
+        guard let session = Session(fileURL: Stage.tmp(sid, row)),
+              let status = Rewind.status(cwd: cwd, session: sid), status.isProtected
+        else { fatalError("rewind: the project is not protected") }
+        let rowW: CGFloat = 460 - IslandContentView.hPad * 2
+        /// Before the cache has a status the row draws no line (its first fetch is
+        /// still out), which is the row as it looks while the command starts.
+        func panel(_ primed: Rewind.Status?) -> IslandContentView {
+            let s = Session(fileURL: Stage.tmp(sid, row))!
+            RewindStatusCache.shared.invalidate()
+            if let primed { RewindStatusCache.shared.prime(sid, primed) }
+            let r = IslandRowView(session: s, mark: IconRenderer.shared.sprite(for: s.agent).restingColor,
+                                  style: .hero, onClick: { _ in })
+            r.translatesAutoresizingMaskIntoConstraints = false
+            r.widthAnchor.constraint(equalToConstant: rowW).isActive = true
+            return Stage.openPanel([r])
+        }
+        let barePanel = panel(nil)
+        let bareImg = Stage.snapshot(barePanel)
+        let linePanel = panel(status)
+        let lineImg = Stage.snapshot(linePanel)
+        guard let lineView = find(RewindLine.self, in: linePanel) else { fatalError("rewind: no ↺ line on the row") }
+        let lineAt = Stage.rect(of: lineView, in: linePanel)
+        print("rewind: bare row \"\(texts(in: barePanel).joined(separator: " | "))\"")
+        print("rewind: row line \"\(lineView.stringValue)\"")
+
+        // The page, loaded the way the line's click loads it.
+        let paneW: CGFloat = 496, paneH: CGFloat = 500
+        let pane = RewindPane(frame: NSRect(x: 0, y: 0, width: paneW, height: paneH))
+        let window = NSWindow(contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = pane
+        pane.load(target: Rewind.Target(id: session.id, cwd: cwd, project: session.project))
+        pump(until: { find(HoldButton.self, in: pane) != nil }, "the hold button")
+        pump(seconds: 0.4)
+        guard let hold = find(HoldButton.self, in: pane) else { fatalError() }
+        let holdAt = Stage.rect(of: hold, in: pane)
+        let pageImg = snap(pane)
+        print("rewind: page says \"\(texts(in: pane).joined(separator: " | "))\"")
+
+        // The hold, frame by frame on the button's own clock.
+        let fillFrames = 10
+        let t0 = ProcessInfo.processInfo.systemUptime
+        hold.press(at: t0)
+        var holding: [NSImage] = []
+        for i in 1..<fillFrames {
+            hold.tick(at: t0 + hold.hold * Double(i) / Double(fillFrames))
+            holding.append(snap(pane))
+        }
+        hold.tick(at: t0 + hold.hold)   // commits: the real restore runs
+        pump(until: { !texts(in: pane).contains { $0.hasPrefix("Rewinding") } }, "the restore")
+        print("rewind: just after \"\(texts(in: pane).joined(separator: " | "))\"")
+        pump(until: { let s = texts(in: pane)
+            return !s.contains { $0.hasPrefix("Reading points") || $0.hasPrefix("Working out") } }, "the reload")
+        pump(seconds: 0.4)
+        let settledImg = snap(pane)
+        print("rewind: settled \"\(texts(in: pane).joined(separator: " | "))\"")
+        let back = ((try? fm.contentsOfDirectory(atPath: src.path)) ?? []).sorted()
+        guard back == files.sorted() else { fatalError("rewind: files did not come back: \(back)") }
+
+        // Staging.
+        let topY = H - Stage.barH
+        func panelRect(_ img: NSImage) -> NSRect {
+            NSRect(x: (W - img.size.width) / 2, y: topY - img.size.height, width: img.size.width, height: img.size.height)
+        }
+        let shadow = NSShadow(); shadow.shadowBlurRadius = 22
+        shadow.shadowOffset = NSSize(width: 0, height: -8)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+        func island(_ img: NSImage) {
+            let r = panelRect(img)
+            let outline = Stage.island(r, ear: IslandShape.earWidth)
+            NSGraphicsContext.saveGraphicsState(); shadow.set(); Stage.fill(outline, .black)
+            NSGraphicsContext.restoreGraphicsState()
+            NSGraphicsContext.saveGraphicsState(); Stage.clip(outline); img.draw(in: r)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let grey = Stage.rgb(0x9A9A9A), light = Stage.rgb(0xE8E8E8), dim = Stage.rgb(0x6A6A70)
+        let termRect = NSRect(x: 48, y: 420, width: 480, height: 400)
+        /// `gone` 0…1: how far the listing has emptied, file by file.
+        func terminal(gone: CGFloat, restored: Bool) {
+            let r = termRect
+            NSGraphicsContext.saveGraphicsState()
+            let sh = NSShadow(); sh.shadowBlurRadius = 20; sh.shadowOffset = NSSize(width: 0, height: -8)
+            sh.shadowColor = NSColor.black.withAlphaComponent(0.3); sh.set()
+            Stage.rgb(0x1E1E22).setFill(); Stage.rounded(r, 18).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            for (i, c) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() {
+                Stage.rgb(UInt32(c)).setFill()
+                NSBezierPath(ovalIn: NSRect(x: r.minX + 22 + CGFloat(i) * 26, y: r.maxY - 32, width: 16, height: 16)).fill()
+            }
+            let tt = Stage.text("webshop — claude", 19, Stage.rgb(0xD0D0D0), weight: .medium)
+            tt.draw(at: NSPoint(x: r.midX - tt.size().width / 2, y: r.maxY - 36))
+            var y = r.maxY - 84
+            func line(_ s: String, _ c: NSColor) {
+                Stage.text(s, 19, c, mono: true).draw(at: NSPoint(x: r.minX + 26, y: y)); y -= 30
+            }
+            line("> clean out the old build files", grey)
+            line("⏺ Bash(rm -rf src)", light)
+            y -= 14
+            line("$ ls src", grey)
+            if restored {
+                for f in back { line(f, light) }
+            } else if gone >= 1 {
+                line("ls: src: No such file or directory", dim)
+            } else {
+                for (i, f) in files.enumerated() {
+                    // Each file goes in its own slice of `gone`.
+                    let a = 1 - Stage.smooth(gone * CGFloat(files.count) - CGFloat(i))
+                    line(f, light.withAlphaComponent(a))
+                }
+            }
+        }
+        let winRect = NSRect(x: termRect.maxX + 32, y: H - Stage.barH - 28 - (paneH * 2 + 56), width: paneW * 2, height: paneH * 2 + 56)
+        func rewindWindow(_ img: NSImage, alpha: CGFloat = 1) {
+            let r = winRect
+            let ctx = NSGraphicsContext.current!.cgContext
+            ctx.saveGState(); ctx.setAlpha(alpha); ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            NSGraphicsContext.saveGraphicsState()
+            let sh = NSShadow(); sh.shadowBlurRadius = 24; sh.shadowOffset = NSSize(width: 0, height: -10)
+            sh.shadowColor = NSColor.black.withAlphaComponent(0.28); sh.set()
+            WrapStyle.paper.setFill(); Stage.rounded(r, 20).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            NSGraphicsContext.saveGraphicsState(); Stage.rounded(r, 20).addClip()
+            img.draw(in: NSRect(x: r.minX, y: r.minY, width: paneW * 2, height: paneH * 2))
+            Stage.rgb(0xECE9E3).setFill(); NSRect(x: r.minX, y: r.maxY - 56, width: r.width, height: 56).fill()
+            Stage.rgb(0x000000, 0.08).setFill(); NSRect(x: r.minX, y: r.maxY - 57, width: r.width, height: 1).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            for (i, c) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() {
+                Stage.rgb(UInt32(c)).setFill()
+                NSBezierPath(ovalIn: NSRect(x: r.minX + 22 + CGFloat(i) * 26, y: r.maxY - 36, width: 16, height: 16)).fill()
+            }
+            let tt = Stage.text("Rewind", 20, Stage.ink, weight: .semibold)
+            tt.draw(at: NSPoint(x: r.midX - tt.size().width / 2, y: r.maxY - 40))
+            ctx.endTransparencyLayer(); ctx.restoreGState()
+        }
+        func caption(_ s: String) {
+            let tx = Stage.text(s, 27, .white, weight: .semibold)
+            let r = NSRect(x: (W - tx.size().width) / 2 - 20, y: 14, width: tx.size().width + 40, height: 50)
+            Stage.rgb(0x000000, 0.38).setFill(); Stage.rounded(r, 12).fill()
+            tx.draw(at: NSPoint(x: r.minX + 20, y: r.midY - tx.size().height / 2))
+        }
+
+        let lineRect = panelRect(lineImg)
+        let linePt = NSPoint(x: lineRect.minX + lineAt.midX * 2 - 6, y: lineRect.minY + lineAt.minY * 2 + 2)
+        let holdPt = NSPoint(x: winRect.minX + holdAt.midX * 2 + 150, y: winRect.minY + holdAt.midY * 2 + 6)
+        let rest = NSPoint(x: W - 220, y: 380)
+
+        // 0–29 the command; 30–53 the line and the click; 54–79 the page; 80–89 the
+        // hold; 90–127 the files back and the push that stays.
+        var frames: [CGImage] = []
+        for f in 0..<128 {
+            let big = Stage.frame(W, H) {
+                Stage.wallpaper(W, H)
+                switch f {
+                case ..<30:
+                    terminal(gone: CGFloat(f - 8) / 16, restored: false)
+                    Stage.menuBar(W, H, app: "iTerm2", notch: true)
+                    island(bareImg)
+                    caption("An agent runs rm -rf src")
+                    Stage.cursor(at: rest)
+                case ..<54:
+                    terminal(gone: 1, restored: false)
+                    Stage.menuBar(W, H, app: "iTerm2", notch: true)
+                    island(lineImg)
+                    caption("A rewind point was taken just before it")
+                    Stage.cursor(at: Stage.lerp(rest, linePt, Stage.smooth(CGFloat(f - 34) / 12)),
+                                 pressed: (48..<51).contains(f))
+                case ..<90:
+                    terminal(gone: 1, restored: false)
+                    Stage.menuBar(W, H, app: "AgentBar", notch: true)
+                    rewindWindow(f < 80 ? pageImg : holding[min(holding.count - 1, f - 80)],
+                                 alpha: Stage.smooth(CGFloat(f - 53) / 4))
+                    caption(f < 80 ? "Rewind shows what going back would do" : "Hold to rewind")
+                    Stage.cursor(at: Stage.lerp(linePt, holdPt, Stage.smooth(CGFloat(f - 60) / 14)), pressed: f >= 80)
+                default:
+                    terminal(gone: 1, restored: true)
+                    Stage.menuBar(W, H, app: "AgentBar", notch: true)
+                    rewindWindow(settledImg)
+                    caption("Files back · the git push is named, not undone")
+                    Stage.cursor(at: holdPt)
+                }
+            }
+            frames.append(shrink(big, by: 2))
+        }
+        Stage.writeGIF(frames, delay: 0.085, to: url)
+        try? fm.removeItem(at: base)
+    }
+
+    static func find<T: NSView>(_ type: T.Type, in root: NSView) -> T? {
+        if let v = root as? T { return v }
+        for s in root.subviews { if let hit = find(type, in: s) { return hit } }
+        return nil
+    }
+    static func texts(in root: NSView) -> [String] {
+        var out: [String] = []
+        if let f = root as? NSTextField, !f.isHiddenOrHasHiddenAncestor, !f.stringValue.isEmpty { out.append(f.stringValue) }
+        for s in root.subviews { out += texts(in: s) }
+        return out
+    }
+    static func pump(seconds: TimeInterval) {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    static func pump(until done: () -> Bool, _ what: String) {
+        let until = Date().addingTimeInterval(30)
+        while !done() {
+            guard Date() < until else { fatalError("rewind: waited too long for \(what)") }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+    /// The pane as it sits in its window, at 2x, layers included.
+    static func snap(_ v: NSView) -> NSImage {
+        v.layoutSubtreeIfNeeded()
+        let size = v.bounds.size
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        v.cacheDisplay(in: v.bounds, to: rep)
+        let img = NSImage(size: NSSize(width: size.width * 2, height: size.height * 2))
+        img.addRepresentation(rep)
+        return img
+    }
+    /// The 2x canvas down to the GIF's size.
+    static func shrink(_ img: CGImage, by k: Int) -> CGImage {
+        let w = img.width / k, h = img.height / k
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()!
     }
 }

@@ -189,6 +189,8 @@ setTimeout(run, 1000);
 
 function run() {
   if (started) return; started = true;
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture(AGENT, event, raw); } catch {}
   let p = {};
   try { p = JSON.parse(raw || "{}"); } catch {}
   // No session id, no row: junk, an empty stdin, or one still arriving when the

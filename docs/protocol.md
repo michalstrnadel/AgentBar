@@ -37,6 +37,8 @@ locks. All timestamps (`ts`) are Unix seconds.
   tripwire/    per-session loop counters (writer: hooks)
   usage.json   the usage block as the app sees it: windows, pace, who spent them (writer: the app)
   hooks.baseline.json  fingerprints of AgentBar's own hook entries per agent config, as the installer last wrote them (writer: the installers)
+  capture      present and not past its `until` = hooks append what they are sent to capture.d/ (writer: `agentbar fixtures record` only; 0600)
+  capture.d/   one redacted JSONL per agent while a capture runs, deleted when it ends (writer: hooks/capture.js)
 ```
 
 ### Where state lives
@@ -1212,6 +1214,25 @@ Every one of them refuses, sends to the person, or stops; **none can approve**.
 
 A tripwire's `paused` carries `via: "tripwire:<wire>"`, so a frontend can say why
 everything stopped. It is soft: freezing running commands stays the person's act.
+
+## capture — recording fixtures
+
+`agentbar fixtures record <agent>` exists so a contributor can see what a harness
+really sends its hooks (docs/adding-an-agent.md). It writes `<root>/capture`, 0600:
+`{agent, until (ms), pid, started}`. While that file exists and `until` is in the
+future, a hook that has the payload calls `Scripts/hooks/capture.js`, which appends
+one line to `capture.d/<agent>.jsonl`: `{ts, agent, event, argv, payload}`. Every
+string in it went through the rewind tape's `redact`; a value whose key names a
+secret (`token`, `password`, `api_key`, `authorization`, `cookie`, …) is `[secret]`;
+the home folder is written `~`; strings over 4000 characters are cut. No engine to
+redact with means no line. A capture file stops growing at 8 MB.
+
+The flag changes no agent's configuration, and nothing but the CLI writes it: no
+link, rule or agent output may. A hook reads it with one open; a missing, broken or
+expired file means no capture, so a record that was killed leaves nothing on. The
+append is bounded, writes nothing to stdout, and any error in it is swallowed. When
+the window ends (or on Ctrl-C, or `agentbar fixtures off`) the CLI removes the flag,
+writes one file per event and payload shape, and deletes `capture.d/<agent>.jsonl`.
 
 ## Adding a frontend or an agent
 

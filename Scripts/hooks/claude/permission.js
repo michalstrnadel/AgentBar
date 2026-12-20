@@ -325,6 +325,8 @@ function markPrompted(text) {
 
 function run() {
   if (started) return; started = true;
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture(String(agent).replace(/[^a-z]/g, "") || "claude", "permission", raw); } catch {}
   markPrompted(raw);
   if (!appRunning()) process.exit(0); // nobody to answer -> terminal prompt
   if (!raw) process.exit(0); // stdin closed (or never arrived) empty: nothing to request

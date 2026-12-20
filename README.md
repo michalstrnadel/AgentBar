@@ -6,7 +6,10 @@
 ![Linux CLI](https://img.shields.io/badge/Linux-CLI-yellow)
 ![Swift](https://img.shields.io/badge/Swift-AppKit-orange)
 
-**One approval queue for your coding agents, and rules that watch before they answer.**
+**Stop and rewind your coding agents, wherever they run.** One button stops every
+agent on the Mac; a held button puts the files back from before the turn, or from
+before the `rm -rf`. Local, across vendors, no telemetry. When an agent does ask,
+you answer it from one place.
 
 <p align="center">
   <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
@@ -24,7 +27,7 @@ repository — never your `.git`. Something went wrong? Pick a point and hold th
 button: the files come back, and what can't come back (a push, a request) is named.
 `agentbar rewind` does the same from a terminal.
 
-<img src="docs/assets/rewind.png" width="100%" alt="The Rewind page: a timeline of three points for the project parser, the files going back listed, a git push named as not undoable, and a Hold to rewind button">
+<img src="docs/assets/rewind.gif" width="100%" alt="An agent runs rm -rf src and the files vanish; the session row says a rewind point was taken just before; the Rewind page lists the five files going back and names a git push it cannot undo; the button is held, the files are back, and Undo is offered">
 
 </td>
 <td width="50%" valign="top">
@@ -46,6 +49,28 @@ put you, says when you will run out at this rate, and who spent the window.
 </td>
 </tr>
 </table>
+
+### New in 1.72
+
+- **Session Details…** — right-click a session for what it changed file by file,
+  its rewind points, the commands it ran (pushes and unprotected risky commands
+  marked), the stops and trips that hit it, its approvals and its cost.
+- **While You Were Away…** — since you left, overnight or the last 24 hours: what
+  finished, failed or waits on you, what your rules answered, what tripped, what it
+  cost. `agentbar away` prints the same.
+- **Protection** (Settings, and `agentbar doctor --protection`) — for each agent,
+  what a stop, rewind, tripwires and decoy secrets cover, and where a call still
+  gets through, with the fix. If something removes AgentBar's hooks, it says so and
+  seals it in the record.
+- **Move to Its Own Worktree…** — when two agents collide on one checkout, one click
+  gives the session you picked its own worktree and branch and opens the launcher
+  there. Nothing in your checkout changes.
+- **Jump to any session** from the launcher, and the **dev servers** your agents
+  started (`localhost:5173`) on their rows.
+- **`agentbar mcp`** — a read-only MCP server, so an agent or Raycast's AI can ask
+  what your agents are doing; plus a **Raycast extension** in `integrations/raycast`.
+- **Gemini CLI, Cursor and Antigravity quotas** beside Claude and Codex, each behind
+  its own switch, off by default.
 
 ### New for the end of 2026
 
@@ -94,14 +119,17 @@ are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16.
 Every decision is on record, too: the **sealed decision record** links and seals
 each approval so `agentbar ledger verify` can tell whether anyone edited it since.
 
-**Why.** Your agents stop and ask before they run something, and the question waits
-in whichever terminal tab they happen to be in. AgentBar is where they ask — every
-agent, every session, in the menu bar or under the notch — so you answer in a click
-instead of hunting for the window. Nothing is answered behind your back: only you
+**Why.** More and more of the time, nobody is watching the agent: the prompts are off,
+or you are in another tab, or asleep. Then what matters is being able to stop every
+agent at once, to see what each one did, and to take it back — for every agent you
+run, not only the one whose vendor built an undo. AgentBar sits under whatever runs
+your agents and does that. When they do stop to ask, the question no longer waits in
+whichever terminal tab they happen to be in: every agent, every session asks in the
+menu bar or under the notch, and you answer in a click. Nothing is answered behind your back: only you
 do, or a rule you wrote yourself, and every answer is written down.
 
-In short: **permission prompts and notifications for Claude Code, Codex, Copilot,
-Cursor and Gemini CLI on macOS**, in one native menu bar app, free and open source —
+In short: **stop, rewind and approvals for Claude Code, Codex, Copilot, Cursor and
+Gemini CLI on macOS**, in one native menu bar app, free and open source —
 with a CLI for Linux.
 
 ### Things to try
@@ -134,7 +162,7 @@ with a CLI for Linux.
 | Right-click a session in the island | **Continue in** another agent: the launcher opens in the same project with a prompt that says where the work got to — Return is still yours |
 | Fail a test, then fix it | Clawd sweats through the failures and celebrates the comeback — once, a hop and a little confetti |
 | Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
-| The island's ⋯ ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
+| The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
 | Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
 | **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, the cost |
 | Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
@@ -442,7 +470,7 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   downloaded, checked against the running app's own signing certificate, and
   installed automatically once nothing is waiting on you and you have stepped away.
   Switch it off in Settings ▸ General to install from **Check for Updates…** instead.
-- **Take a break** — the joystick beside ⋯ on the island offers two small games
+- **Take a break** — the island's ⋯ ▸ **Extras** holds two small games
   and **the Office**, every session at its own desk.
   **Space Bugs** is an arcade shooter: Clawd against a formation of bugs, with a
   score, a best and a few tokens to catch. It steps aside the moment an agent needs
@@ -603,7 +631,7 @@ the agents are done.
 
 ## Take a break
 
-Two small games live in the island, one click away on the joystick beside ⋯. They
+Two small games live in the island, under ⋯ ▸ **Extras**. They
 open only when you ask, pause the moment you click elsewhere, and step aside the
 instant an agent needs you.
 

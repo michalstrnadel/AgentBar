@@ -5,8 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:-docs/assets}"
-BIN="$(mktemp -d)/feature-gifs"
+TMP="$(mktemp -d)"
+BIN="$TMP/feature-gifs"
 mkdir -p "$OUT"
+# A state root of the run's own: the rewind scene's hooks write their points and
+# rows there, so nothing reaches ~/.agentbar.
+export AGENTBAR_HOME="$TMP/home"
 swiftc -target arm64-apple-macos12.0 \
   $(find Sources/AgentBar -name "*.swift" ! -name "main.swift") \
   Scripts/demo/feature-gifs.swift -framework AVFoundation -o "$BIN"

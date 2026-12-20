@@ -111,7 +111,7 @@ extension IslandController {
         dots.isBordered = false
         dots.font = .systemFont(ofSize: 15, weight: .semibold)
         dots.contentTintColor = NSColor.white.withAlphaComponent(0.55)
-        dots.toolTip = "AgentBar menu — Today, Your Day, New task, Take a break, Settings, updates, Quit"
+        dots.toolTip = "AgentBar menu — Today, Your Day, New task, Extras, Settings, updates, Quit"
         dots.setAccessibilityLabel("AgentBar menu")
 
         var views: [NSView] = []
@@ -160,7 +160,7 @@ extension IslandController {
                                         : "Keep Mac awake — right-click for options")
         views.append(cup)
         // Since v2 the corner holds the brake. Take a break and the Office live
-        // under ⋯; the gamepad comes back only while a game is put aside, so the way
+        // under ⋯ ▸ Extras; the gamepad comes back only while a game is put aside, so the way
         // back to it stays visible. While stopped, the panel itself is the way out.
         if breakGame != nil {
             let b = breakButton()
@@ -172,7 +172,7 @@ extension IslandController {
             hint(stop, "Stop every agent — resume by holding")
             views.append(stop)
         }
-        hint(dots, "Menu — Your Day, Settings, Take a break")
+        hint(dots, "Menu — Your Day, Settings, Extras")
         views.append(dots)
         let row = NSStackView(views: views)
         row.orientation = .horizontal

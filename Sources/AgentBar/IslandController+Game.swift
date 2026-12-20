@@ -2,13 +2,13 @@ import Cocoa
 
 /// **Take a break**: the island opened into a small game — Space Bugs or Bug
 /// Hunt (`GameChoice`) — or into the office (`Office`), on the person's click
-/// from its ⋯ menu or the joystick, and only then. It holds the island open and takes the keys
+/// from its ⋯ ▸ Extras menu or the joystick, and only then. It holds the island open and takes the keys
 /// the way a denial note does (`IslandController+Composing`), and gives both back
 /// when it closes.
 ///
 /// It yields to work. The moment something new waits on the person — a request,
 /// a session asking — the game pauses and the island shows its rows, with that
-/// request in them; the ⋯ menu offers the way back, score intact. A click
+/// request in them; ⋯ ▸ Extras and the footer's gamepad offer the way back, score intact. A click
 /// elsewhere pauses it too. Closed, paused or yielded, its clock does not run.
 ///
 /// The office yields the same way with one exception: a session already at a
@@ -27,7 +27,7 @@ extension IslandController {
             .union(sessions.filter { $0.state.waitsOnHuman }.map { "ses:" + $0.id })
     }
 
-    /// The ⋯ menu's rows for it: the games on offer, the last one played first —
+    /// Extras' rows for it: the games on offer, the last one played first —
     /// or the one put aside, to go back to.
     func breakMenuItems() -> [NSMenuItem] {
         if let suspended = breakSuspendedAt, Date().timeIntervalSince(suspended) > Self.breakKept {
@@ -53,6 +53,18 @@ extension IslandController {
                 : " A session at a desk that needs you raises its hand; anyone else steps it aside.")
             return item
         }
+    }
+
+    /// **Extras ▸** in the ⋯ menu: the break's rows one level down, so the menu's
+    /// first level is about agents. A game put aside is offered back from here
+    /// too, besides the footer's gamepad.
+    func extrasMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Extras", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "puzzlepiece", accessibilityDescription: nil)
+        let sub = NSMenu(title: "Extras")
+        for row in breakMenuItems() { sub.addItem(row) }
+        item.submenu = sub
+        return item
     }
 
     /// The last game played first; the office after the games.

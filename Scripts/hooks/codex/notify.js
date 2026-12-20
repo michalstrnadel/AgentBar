@@ -30,6 +30,8 @@ const stateDir = path.join(stateRoot(), "state.d");
 
 let p = {};
 try { p = JSON.parse(process.argv[2] || "{}"); } catch {}
+// Fixture capture (../capture.js): nothing unless `agentbar fixtures record` is running.
+try { require(path.join(__dirname, "..", "capture.js")).capture("codex", "notify", process.argv[2] || ""); } catch {}
 
 const type = p.type || "";
 if (!type.includes("complete")) process.exit(0);

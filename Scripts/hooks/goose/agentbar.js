@@ -64,6 +64,8 @@ process.stdin.on("end", () => {
   let p = {};
   try { p = JSON.parse(raw) || {}; } catch {}
   if (typeof p !== "object" || Array.isArray(p)) p = {};
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture("goose", p.event || "", raw); } catch {}
   const state = STATE[p.event];
   const cli = state && p.session_id ? resolveCli() : null;
   if (!cli) process.exit(0);

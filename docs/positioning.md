@@ -9,6 +9,28 @@ read at the source is marked *unverified*. Star counts and dates are as of
 House rule: this is a factual comparison. AgentBar does not credit, cite or claim
 inspiration from any of these projects, in this file or in launch copy.
 
+## v2 (2026-12-20): stop and rewind first
+
+Everything below was written for people who keep the permission prompts on. v2 is
+for the people who turned them off, or who are not at the screen when the prompt
+comes: what they need is to stop every agent at once, to see what each one did, and
+to take it back. The headline moved accordingly (positioning decision 4 of
+`docs/plans/v2-plan.md`). What sets AgentBar apart there, backed by code:
+
+- **Rewind across vendors, shell included.** A snapshot before each turn and before
+  each risky shell command, in a shadow repository, never the project's `.git`. The
+  native rewinds of the agents themselves skip shell commands, and some agents have
+  none.
+- **One stop for every harness**, refused in each harness's own words, with
+  tripwires (loops, spend per hour, decoy secrets) that only ever refuse.
+- **A record that can be checked**: every answer, stop, rewind, trip and hook change
+  sealed in one ledger, `agentbar ledger verify`.
+- **It sits under whatever runs the agents** (a terminal, an IDE, a launcher), so it
+  complements the tools that start agents instead of competing with them.
+
+The approval queue, rules that watch first and the rest of the comparison below still
+hold; they are now the second half of the pitch.
+
 ## The short version
 
 The space filled up in 2026. At least five other macOS apps now show coding-agent
@@ -195,20 +217,24 @@ Say these before a commenter does.
   ask."
 - *CodexBar / ClaudeBar / ccusage*: "Usage meters. AgentBar has one, but it is the
   footer, not the product."
-- *"Just use `--dangerously-skip-permissions`"*: "Then you need none of these.
-  AgentBar is for people who keep the prompts on and want them cheaper to answer."
+- *"Just use `--dangerously-skip-permissions`"*: "Then you need the stop button and
+  the rewind more, not less: that is the case v2 is built for."
 
 ## Headline and subtitle
 
-**Headline:** One approval queue for your coding agents, and rules that watch before they answer.
+**Headline (since v2):** Stop and rewind your coding agents, wherever they run.
 
 **Subtitle:** A free, open-source menu bar and notch app for Claude Code, Codex,
-Copilot and six more. Answer in one click, or write the answer down as a rule that
-starts out watching — and every answer, yours or a rule's, is on record.
+Copilot and seven more. One button stops every agent; a held button puts the files
+back from before the turn, shell commands included. When an agent asks, you answer
+it from one place, or a rule you wrote does, and all of it is on record.
 
-Short form (for a post title or a list entry): *AgentBar — approve Claude Code,
-Codex and Copilot prompts from the menu bar, with rules you write and a log of every
-answer.*
+Short form (for a post title or a list entry): *AgentBar — stop and rewind Claude
+Code, Codex and Copilot from the menu bar, across vendors, locally.*
 
-Why this and not "One approval queue for every AI coding agent" alone: four other
-apps can now say the first half. The second half is the part they can't.
+Why: the approval queue alone is no longer a difference (see below), and the people
+who run agents unattended are the ones with the most to lose. Stop and rewind across
+every harness is the part nobody else ships locally.
+
+The 1.x headline, kept for reference: *One approval queue for your coding agents, and
+rules that watch before they answer.*

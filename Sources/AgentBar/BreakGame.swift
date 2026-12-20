@@ -2,7 +2,7 @@ import Foundation
 
 /// **Space Bugs**, one of Take a break's two games: a small Galaxian-like shooter
 /// that runs inside the island when
-/// the person asks for it from the island's ⋯ menu — and steps aside the moment an
+/// the person asks for it from the island's ⋯ ▸ Extras — and steps aside the moment an
 /// agent needs them (`yields(before:now:)`). Clawd is the ship; the formation is bugs.
 ///
 /// This is the whole game as a value: state, `step(dt:)`, nothing else. No AppKit,

@@ -16,28 +16,37 @@ extension IslandController {
                               action: appMenuAction)
     }
 
-    @objc func showMenu(_ sender: NSButton) {
-        let menu = NSMenu()
+    /// The ⋯ menu's rows, top to bottom. Its own function so a test can hold the
+    /// first level to being about agents (`IslandMenuTests`).
+    func menuItems() -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
         // In island-only mode this is the only menu there is, so the day's digest
         // has to be reachable from it — otherwise the feature exists for menu bar
         // users and nobody else.
-        menu.addItem(MenuBuilder.todayRow(target: self, action: #selector(openPastProject(_:))))
-        menu.addItem(MenuBuilder.yourDayRow())
-        menu.addItem(MenuBuilder.usageReportRow())
-        menu.addItem(MenuBuilder.awayReportRow())
+        items.append(MenuBuilder.todayRow(target: self, action: #selector(openPastProject(_:))))
+        items.append(MenuBuilder.yourDayRow())
+        items.append(MenuBuilder.usageReportRow())
+        items.append(MenuBuilder.awayReportRow())
         // The launcher, for the same reason: without this row an Island-only user
         // reached it only by a chord that is off by default, or by a link.
         let newTask = NSMenuItem(title: "New Task…", action: #selector(openLauncher(_:)),
                                  keyEquivalent: "")
         newTask.target = self
         newTask.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
-        menu.addItem(newTask)
-        // Island only: the menu bar has nowhere to play it.
-        for item in breakMenuItems() { menu.addItem(item) }
-        menu.addItem(.separator())
-        for item in AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
-                                          target: self, action: Self.appMenuAction) { menu.addItem(item) }
-        for item in Self.appSection(.current, target: self) { menu.addItem(item) }
+        items.append(newTask)
+        // The games and the Office, one level down: the first level is about agents.
+        // Island only: the menu bar has nowhere to play them.
+        items.append(extrasMenuItem())
+        items.append(.separator())
+        items += AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
+                                       target: self, action: Self.appMenuAction)
+        items += Self.appSection(.current, target: self)
+        return items
+    }
+
+    @objc func showMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for item in menuItems() { menu.addItem(item) }
         // A check started from this menu answers while it is still open: redraw the
         // shared rows in place, the way the menu bar's own dropdown does.
         let watch = NotificationCenter.default.addObserver(
