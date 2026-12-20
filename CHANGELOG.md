@@ -3,6 +3,24 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Widgets for the desktop and Notification Center.** *Agents* shows how many
+  sessions wait on you and which ones, and how many are working. *Usage* shows each
+  limit with your pace against it and today's spend. They only show things: a tap
+  brings a session or Settings forward and never answers anything.
+- The widgets run sandboxed and can read one folder, `~/.agentbar/widget/`, which
+  AgentBar keeps up to date: right away when who's waiting changes, every couple of
+  minutes otherwise.
+
+### Changed
+
+- `Scripts/build.sh` builds the widget extension without Xcode (`--no-widgets`
+  leaves it out), and all signing goes through `Scripts/sign-app.sh`, because
+  `codesign --deep` would strip the extension's sandbox.
+
 ## 1.72.0 - 2026-12-19
 
 ### Added

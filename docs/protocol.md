@@ -37,6 +37,10 @@ locks. All timestamps (`ts`) are Unix seconds.
   tripwire/    per-session loop counters (writer: hooks)
   usage.json   the usage block as the app sees it: windows, pace, who spent them (writer: the app)
   hooks.baseline.json  fingerprints of AgentBar's own hook entries per agent config, as the installer last wrote them (writer: the installers)
+  widget/widget.json  what the desktop widgets draw (writer: the macOS app; reader: its sandboxed
+               widget extension, which may read this folder and nothing else here). Internal: no
+               stable format, mode 0600. The extension always reads the real ~/.agentbar/widget/,
+               so a copy under AGENTBAR_HOME writes one no widget sees
 ```
 
 ### Where state lives

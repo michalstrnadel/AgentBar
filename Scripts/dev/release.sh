@@ -107,7 +107,7 @@ if [ "$SIGNER" = developer-id ]; then
   AGENTBAR_DEVELOPER_ID="$DEVELOPER_ID" AGENTBAR_NOTARY_PROFILE="$NOTARY_PROFILE" \
     Scripts/dev/notarize.sh "$APP"           # signs, notarizes, staples, zips
 else
-  codesign --force --deep -s "$LOCAL_ID" "$APP"
+  Scripts/sign-app.sh "$APP" "$LOCAL_ID"     # inside out: the widgets keep their sandbox
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$WORK/AgentBar.app.zip"
 fi
 codesign --verify --deep --strict "$APP"

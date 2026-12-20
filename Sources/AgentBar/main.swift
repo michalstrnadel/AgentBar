@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KeepAwake.shared.observe(sessions)
             // Which dev servers the sessions started; scans only while there are any.
             AgentPortsCache.shared.observe(sessions)
+            // The real sessions too: a widget is a glance at what is actually waiting.
+            WidgetFeedWriter.shared.sessionsChanged(sessions)
             self.controller.apply(DemoApproval.shared.merged(sessions))
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
             self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(sessions), requests: requests) }
@@ -145,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
             Notifier.shared.usageChanged(UsageCenter.shared.readings)
             NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+            WidgetFeedWriter.shared.usageChanged()
         }
         ProviderStatus.shared.onChange = {
             NotificationCenter.default.post(name: UsagePane.changed, object: nil)
@@ -155,8 +158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // reads weeks of transcripts on a background queue and is remembered.
         CostLedger.shared.onChange = {
             NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+            WidgetFeedWriter.shared.costChanged()
         }
         CostLedger.shared.start()
+        // The desktop widgets' one file. Shows nothing by itself: a widget is there
+        // only if the person added it.
+        WidgetFeedWriter.shared.start()
 
         // Settings changes fan out from here — the surfaces never reach into
         // each other. (One closure, single-assignment: this is the only owner.)

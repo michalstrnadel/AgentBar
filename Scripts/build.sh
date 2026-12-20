@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/AgentBar.app (universal binary). Usage: ./Scripts/build.sh [--native]
+# Builds build/AgentBar.app (universal binary). Usage: ./Scripts/build.sh [--native] [--no-widgets]
 #
 # --native builds for this Mac's architecture only. It exists because a machine
 # with just the Command Line Tools may not be able to link the other one: recent
@@ -7,14 +7,22 @@
 # dies on "Undefined symbols … __swift_FORCE_LOAD_$_swiftCompatibility56".
 # Releases must stay universal, so this flag is for local runs only — never CI,
 # which has a full Xcode and both slices.
+#
+# The desktop widgets are a second binary, Contents/PlugIns/AgentBarWidgets.appex
+# (Sources/AgentBarWidgets), built here with swiftc like the app — no Xcode project.
+# --no-widgets (or AGENTBAR_WIDGETS=0) leaves it out. If it fails to compile the app
+# is still built, without it, unless AGENTBAR_REQUIRE_WIDGETS=1 (CI sets it, so a
+# release can never lose the widgets quietly).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NATIVE=0
+WIDGETS="${AGENTBAR_WIDGETS:-1}"
 for arg in "$@"; do
   case "$arg" in
     --native) NATIVE=1 ;;
-    *) echo "unknown option: $arg (usage: $0 [--native])" >&2; exit 2 ;;
+    --no-widgets) WIDGETS=0 ;;
+    *) echo "unknown option: $arg (usage: $0 [--native] [--no-widgets])" >&2; exit 2 ;;
   esac
 done
 
@@ -102,15 +110,74 @@ fi
 cp CHANGELOG.md "$APP/Contents/Resources/CHANGELOG.md"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# ---- Widgets (AgentBarWidgets.appex) -------------------------------------------
+# An app extension is a bundle of its own: an XPC! package with an NSExtension
+# point, a binary that is application-extension safe, and — at signing time — the
+# sandbox (Scripts/widgets/AgentBarWidgets.entitlements). Its id must start with the
+# app's. WidgetKit's @main WidgetBundle supplies the entry point.
+build_widgets() {
+  local appex="$APP/Contents/PlugIns/AgentBarWidgets.appex"
+  local wbin="$appex/Contents/MacOS/AgentBarWidgets"
+  # Sources/AgentBarWidgets/WidgetFeed.swift links to the app's copy; find lists it.
+  local files
+  files=$(find Sources/AgentBarWidgets -name "*.swift")
+  mkdir -p "$appex/Contents/MacOS"
+  local flags=(-O -parse-as-library -application-extension -framework SwiftUI -framework WidgetKit)
+  if [ "$NATIVE" = 1 ]; then
+    swiftc "${flags[@]}" -target "$(uname -m)-apple-macos12.0" $files -o "$wbin" || return 1
+  else
+    swiftc "${flags[@]}" -target arm64-apple-macos12.0  $files -o "$wbin.arm64"  || return 1
+    swiftc "${flags[@]}" -target x86_64-apple-macos12.0 $files -o "$wbin.x86_64" || return 1
+    lipo -create "$wbin.arm64" "$wbin.x86_64" -output "$wbin" || return 1
+    rm -f "$wbin.arm64" "$wbin.x86_64"
+  fi
+  cat > "$appex/Contents/Info.plist" <<WPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>AgentBarWidgets</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}.widgets</string>
+  <key>CFBundleName</key><string>AgentBarWidgets</string>
+  <key>CFBundleDisplayName</key><string>AgentBar</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+  </dict>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Michal Strnadel. MIT licensed.</string>
+</dict>
+</plist>
+WPLIST
+}
+
+if [ "$WIDGETS" = 1 ]; then
+  echo "Compiling the widget extension…"
+  if ! build_widgets; then
+    rm -rf "$APP/Contents/PlugIns"
+    if [ "${AGENTBAR_REQUIRE_WIDGETS:-0}" = 1 ]; then
+      echo "The widget extension did not build (AGENTBAR_REQUIRE_WIDGETS=1)" >&2
+      exit 1
+    fi
+    echo "warning: the widget extension did not build — AgentBar.app is built without it" >&2
+  fi
+fi
+
 # TCC keys permission grants to the signing identity, and an ad-hoc signature is
 # a brand-new identity every build — macOS would re-ask for Documents access on
 # each rebuild. Prefer the stable local cert (CONTRIBUTING shows how to make one).
+# Inside out, through sign-app.sh: `--deep` would strip the extension's sandbox.
 SIGN_ID="${AGENTBAR_SIGN_ID:-AgentBar Local Signing}"
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
-  codesign --force --deep -s "$SIGN_ID" "$APP"
+  Scripts/sign-app.sh "$APP" "$SIGN_ID"
   echo "Signed with \"$SIGN_ID\""
 else
-  codesign --force --deep -s - "$APP" 2>/dev/null || true
+  Scripts/sign-app.sh "$APP" - 2>/dev/null || true
   echo "Signed ad-hoc — macOS will re-ask for folder permissions on every rebuild"
 fi
 echo "Built $APP"
