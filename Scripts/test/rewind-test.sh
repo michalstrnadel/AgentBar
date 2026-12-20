@@ -35,8 +35,15 @@ snap() { node "$HOOKS/snapshot.js" "$@"; }
 js() { node -e "const s=require('$HOOKS/snapshot.js'); $1"; }
 field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s);console.log(eval(process.argv[1]))})' "$1"; }
 npoints() { snap points "$P" | field 'o.points.length'; }
+# A turn snapshot runs in a detached child; the count alone cannot tell it finished,
+# because a turn over an unchanged tree adds no point. On a slow runner the child then
+# lands in the middle of the next step. So wait for the child too.
+busy() { ps -axo command= | grep -F "snapshot.js run" | grep -F "$P" | grep -vq grep; }
 wait_points() { # until the detached turn snapshot has landed: $1 = expected count
-  for _ in $(seq 1 50); do [ "$(npoints)" -ge "$1" ] && return 0; sleep 0.1; done; return 1
+  for _ in $(seq 1 100); do
+    if [ "$(npoints)" -ge "$1" ] && ! busy; then return 0; fi
+    sleep 0.1
+  done; return 1
 }
 no_store() { [ -z "$(ls "$AGENTBAR_HOME/snapshots" 2>/dev/null | grep -v '^\.key$')" ]; }
 
