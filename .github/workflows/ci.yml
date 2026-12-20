@@ -111,10 +111,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build AgentBar.app
+        # A release must not lose the widget extension because it quietly failed
+        # to compile; locally build.sh carries on without it.
+        env:
+          AGENTBAR_REQUIRE_WIDGETS: "1"
         run: ./Scripts/build.sh
       - name: Verify bundle contents
         run: |
           test -x "build/AgentBar.app/Contents/MacOS/AgentBar"
+          W="build/AgentBar.app/Contents/PlugIns/AgentBarWidgets.appex"
+          lipo -archs "$W/Contents/MacOS/AgentBarWidgets" | grep -q "x86_64 arm64"
+          test "$(/usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$W/Contents/Info.plist")" = com.apple.widgetkit-extension
+          codesign -d --entitlements - "$W" 2>&1 | grep -q com.apple.security.app-sandbox
+          codesign --verify --deep --strict build/AgentBar.app
           test -f "build/AgentBar.app/Contents/Resources/hooks/claude/permission.js"
           test -f "build/AgentBar.app/Contents/Resources/hooks/claude/update.js"
           lipo -archs "build/AgentBar.app/Contents/MacOS/AgentBar" | grep -q "x86_64 arm64"

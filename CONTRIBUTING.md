@@ -32,6 +32,7 @@ Thanks for your interest! AgentBar is intentionally small — please keep it tha
 ```bash
 ./Scripts/build.sh                        # builds build/AgentBar.app (universal)
 ./Scripts/build.sh --native               # this Mac's architecture only — see below
+./Scripts/build.sh --no-widgets           # without the widget extension (PlugIns/AgentBarWidgets.appex)
 open build/AgentBar.app
 swift test                                # Swift unit tests (needs Swift 6)
 ./Scripts/test/permission-hook-test.sh    # Claude hook protocol tests
@@ -46,7 +47,13 @@ AGENTBAR_LIVE_TESTS=1 ./Scripts/test/cowork-watcher-test.sh     # the same, with
 ```
 
 `swift build` works for quick compile checks and SourceKit-LSP; the shippable app
-(bundle, Info.plist, hooks) comes from `./Scripts/build.sh`. `docs/testing.md`
+(bundle, Info.plist, hooks, the widget extension) comes from `./Scripts/build.sh`.
+The widgets are an app extension built with `swiftc` like the app, no Xcode
+project: `build.sh` assembles `Contents/PlugIns/AgentBarWidgets.appex` and
+`Scripts/sign-app.sh` signs it before the app, with its sandbox entitlements
+(`Scripts/widgets/AgentBarWidgets.entitlements`). Anything that re-signs the bundle
+must go through `sign-app.sh`: `codesign --deep` drops the extension's sandbox and
+macOS then refuses to load it. `docs/testing.md`
 says what each suite covers and how to add to it.
 
 **If the universal build fails to link x86_64**, you are on a machine with only
@@ -246,8 +253,9 @@ below because they are what the script does, and what to do by hand when it stop
    # An empty RID makes `gh run download` take any run's artifact — stop instead.
    [ -n "$RID" ] || { echo "no successful push run of ci.yml for this commit — do not release"; exit 1; }
    gh run download "$RID" -n AgentBar-app-universal -D /tmp/rel
-   cd /tmp/rel && ditto -xk AgentBar.app.zip .
-   codesign --force --deep -s "AgentBar Local Signing" AgentBar.app
+   REPO="$PWD"; cd /tmp/rel && ditto -xk AgentBar.app.zip .
+   # Inside out: `codesign --deep` would strip the widget extension's sandbox.
+   "$REPO/Scripts/sign-app.sh" AgentBar.app "AgentBar Local Signing"
    mkdir ci && mv AgentBar.app.zip ci/
    ditto -c -k --sequesterRsrc --keepParent AgentBar.app AgentBar.app.zip
    ```

@@ -113,6 +113,13 @@ open "build/AgentBar.app"
    raised hand it closes onto the rows with that request in them, and never focuses the
    session, because a focus defers the request. On any other desk it brings that
    terminal forward.
+   **The widgets** (`Sources/AgentBarWidgets`, `WidgetFeed`) are drawn by macOS on
+   the desktop or in Notification Center, and exist only where the person added
+   them, the way the menu bar item does. They are a picture, never a control: a
+   separate sandboxed extension that reads one file the app writes
+   (`~/.agentbar/widget/`, nothing else), and a tap only opens an `agentbar://`
+   link that shows something. No widget may approve, deny, answer, defer or run
+   anything, and the app asks WidgetKit for a reload only when what they show changed.
    `RuleSheet` is a sheet on Settings, not a fourth surface: it is modal to a window
    the user already opened and it closes when it is answered.
    **Keep Mac Awake** (`KeepAwake`) is the cup in the island's footer and a row in

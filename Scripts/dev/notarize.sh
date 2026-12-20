@@ -33,11 +33,19 @@ TEAM="$(sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p' <<<"$ID")"
 grep -q "subject.OU\] = \"$TEAM\"" "$ROOT/Sources/AgentBar/UpdateSignature.swift" \
   || fail "UpdateSignature.successors does not name team $TEAM — ship the bridge release first"
 
-# Hardened runtime and a secure timestamp are what notarization requires. The
-# bundle has no nested code — the hooks are scripts, resources — so one signature
-# over the bundle is the whole of it; --deep is deprecated for signing.
-codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" -s "$ID" "$APP"
+# Hardened runtime and a secure timestamp are what notarization requires, on every
+# executable in the bundle. The one nested piece of code is the widget extension
+# (Contents/PlugIns/AgentBarWidgets.appex; the hooks are scripts, resources), and
+# sign-app.sh signs it first with its own sandbox entitlements, then the app with
+# "$ENTITLEMENTS". --deep is deprecated for signing and would drop the sandbox.
+"$ROOT/Scripts/sign-app.sh" --release "$APP" "$ID"
 codesign --verify --deep --strict "$APP" || fail "signature does not verify"
+for appex in "$APP"/Contents/PlugIns/*.appex; do
+  [ -d "$appex" ] || continue
+  SIG="$(codesign -dvvv --entitlements - "$appex" 2>&1)"
+  grep -q "flags=.*runtime" <<<"$SIG" || fail "$(basename "$appex") has no hardened runtime"
+  grep -q "com.apple.security.app-sandbox" <<<"$SIG" || fail "$(basename "$appex") is not sandboxed"
+done
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

@@ -45,7 +45,15 @@ id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id.sandbox" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName AgentBar Sandbox" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$plist" 2>/dev/null || true
-codesign --force --deep -s - "$app" >/dev/null 2>&1
+# The widget extension's id has to start with its app's, or macOS will not load it.
+# The copy's widgets read the real ~/.agentbar/widget/ (the sandbox entitlement names
+# that path), so they show what the installed app wrote, never this copy's state.
+wplist="$app/Contents/PlugIns/AgentBarWidgets.appex/Contents/Info.plist"
+if [[ -f "$wplist" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id.sandbox.widgets" "$wplist"
+fi
+# Inside out, so the extension keeps its sandbox (`--deep` would drop it).
+"$root/Scripts/sign-app.sh" "$app" - >/dev/null 2>&1
 
 # The binary, not `open`: LaunchServices would drop the variable, and launching it
 # directly also skips the Documents-access prompt a fresh copy in a new place gets.
