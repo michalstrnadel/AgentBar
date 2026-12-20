@@ -89,6 +89,8 @@ setTimeout(run, 1000); // never hang the host session
 
 function run() {
   if (done) return; done = true;
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture(AGENT, process.argv[2] || "", input); } catch {}
   // An unwritable state.d must not throw the hook out with a stack trace: report it
   // once and carry on, so the SessionEnd cleanup below still runs.
   try { fs.mkdirSync(stateDir, { recursive: true }); } catch (e) { warn("mkdir " + stateDir, e); }

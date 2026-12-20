@@ -25,6 +25,9 @@
 //                                   points of the project in the cwd and going back
 //                                   to one (engine: Scripts/hooks/snapshot.js)
 //   agentbar mcp                    read-only Model Context Protocol server on stdio
+//   agentbar fixtures record <agent> [--out DIR] [--for SECONDS]
+//                                   capture a harness's real hook payloads as fixtures
+//                                   (Scripts/hooks/capture.js); changes no agent config
 //   agentbar doctor [--json]        diagnose a silent integration: hooks wired?
 //   agentbar doctor --protection    per agent: what a stop, rewind and tripwires cover, where it fails open
 //                                   node path still there? dirs writable? when did
@@ -4860,6 +4863,149 @@ function policyCmd(args, json) {
   if (p.errors.length) process.exitCode = 1;
 }
 
+// MARK: - Fixtures
+
+// `agentbar fixtures record <agent> [--out DIR] [--for SECONDS]` — for a contributor
+// writing or fixing an adapter (docs/adding-an-agent.md): what the harness really
+// sends its hooks, as files a test can load. It changes no agent's configuration.
+// It switches on `<root>/capture` for the window, which the hooks AgentBar already
+// installed read (Scripts/hooks/capture.js) and, while it is there, append each
+// payload they see, redacted the way the rewind tape is, to `<root>/capture.d/`.
+// When the window ends (or on Ctrl-C) the flag goes, and the capture is turned into
+// one file per event and shape, then deleted. The flag carries its own end time, so
+// even a record that was killed cannot leave capture on.
+const CAPTURE_AGENTS = ["claude", "codex", "qwen", "copilot", "cursor", "gemini", "antigravity", "opencode", "cline", "goose"];
+const CAPTURE_MAX_SECONDS = 3600;
+const CAPTURE_PER_EVENT = 3;
+
+function captureEventName(e) {
+  const p = e && e.payload && typeof e.payload === "object" ? e.payload : {};
+  const name = [p.hook_event_name, p.hookEventName, p.hookName, p.event, e && e.event]
+    .find((v) => typeof v === "string" && v) || "event";
+  return name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60);
+}
+
+// The shape of a payload: its keys all the way down, and the tool it names. Two
+// payloads of one event with one shape are the same fixture twice.
+function captureShape(v) {
+  if (Array.isArray(v)) return "[" + (v.length ? captureShape(v[0]) : "") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => k + ":" + captureShape(v[k])).join(",") + "}";
+  return typeof v;
+}
+
+// Turn `<root>/capture.d/<agent>.jsonl` into fixture files under `out`; the capture
+// is deleted afterwards whatever happens, so prompts do not linger in the root.
+function writeCaptureFixtures(agent, capFile, out) {
+  const result = { agent, out, payloads: 0, events: {}, files: [] };
+  let text = "";
+  try { text = fs.readFileSync(capFile, "utf8"); } catch {}
+  try { fs.rmSync(capFile, { force: true }); } catch {}
+  const groups = new Map();
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (!e || e.agent !== agent) continue;
+    result.payloads++;
+    const name = captureEventName(e);
+    result.events[name] = (result.events[name] || 0) + 1;
+    const g = groups.get(name) || [];
+    const p = e.payload && typeof e.payload === "object" ? e.payload : {};
+    const key = captureShape(p) + "|" + (p.tool_name || p.toolName || "");
+    if (g.length < CAPTURE_PER_EVENT && !g.some((x) => x.key === key)) g.push({ key, e });
+    groups.set(name, g);
+  }
+  if (!result.payloads) return result;
+  fs.mkdirSync(out, { recursive: true });
+  for (const [name, g] of groups) {
+    g.forEach(({ e }, i) => {
+      const file = path.join(out, name + (i ? `-${i + 1}` : "") + ".json");
+      const doc = { agent, event: name, recorded: new Date(e.ts || Date.now()).toISOString().slice(0, 10) };
+      if (Array.isArray(e.argv) && e.argv.length) doc.argv = e.argv;
+      doc.payload = e.payload;
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
+      result.files.push(file);
+    });
+  }
+  return result;
+}
+
+function fixturesCmd(args, json) {
+  const usage = () => {
+    console.error(`usage: ${BRAND.cli} fixtures record <agent> [--out DIR] [--for SECONDS] | off | status\n`
+      + `  agents: ${CAPTURE_AGENTS.join(", ")}`);
+    process.exit(2);
+  };
+  const flag = path.join(base, "capture");
+  const current = () => { const f = readJSON(flag); return f && Number(f.until) > Date.now() ? f : null; };
+  const verb = args[0];
+  if (verb === "off") {
+    const was = current();
+    fs.rmSync(flag, { force: true });
+    if (json) return console.log(JSON.stringify({ wasOn: !!was }));
+    return console.log(was ? "Capture is off." : "Capture was not on.");
+  }
+  if (verb === "status") {
+    const f = current();
+    if (json) return console.log(JSON.stringify(f ? { on: true, agent: f.agent, until: new Date(f.until).toISOString() } : { on: false }));
+    return console.log(f ? `Capturing ${f.agent} until ${new Date(f.until).toLocaleTimeString()}.` : "Capture is off.");
+  }
+  if (verb !== "record") usage();
+  const agent = args[1];
+  if (!CAPTURE_AGENTS.includes(agent)) usage();
+  const opt = (name) => { const i = args.indexOf(name); return i > 0 ? args[i + 1] : undefined; };
+  const seconds = opt("--for") === undefined ? 120 : Number(opt("--for"));
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > CAPTURE_MAX_SECONDS) {
+    console.error(`${BRAND.cli} fixtures: --for takes 1 to ${CAPTURE_MAX_SECONDS} seconds`); process.exit(2);
+  }
+  if (args.includes("--out") && !opt("--out")) usage();
+  const repoFixtures = path.join(__dirname, "..", "..", "Tests", "Fixtures");
+  const out = path.resolve(opt("--out") || (fs.existsSync(repoFixtures)
+    ? path.join(repoFixtures, "hook-payloads", agent) : path.join(process.cwd(), "hook-payloads", agent)));
+  const busy = current();
+  if (busy) {
+    console.error(`${BRAND.cli} fixtures: already capturing ${busy.agent} until ${new Date(busy.until).toLocaleTimeString()} `
+      + `(\`${BRAND.cli} fixtures off\` ends it)`);
+    process.exit(1);
+  }
+  if (!fs.existsSync(path.join(base, "hooks", "capture.js"))) {
+    console.error(dim(`Note: ${shownBase}/hooks has no capture.js, so hooks installed from there predate this `
+      + `command and will record nothing. Reinstall them first (the app does on launch; elsewhere \`${BRAND.cli} install-hooks\`).`));
+  }
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const capFile = path.join(base, "capture.d", agent + ".jsonl");
+  fs.rmSync(capFile, { force: true });
+  writeAtomic(flag, { agent, until: Date.now() + Math.round(seconds * 1000), pid: process.pid, started: Date.now() });
+  try { fs.chmodSync(flag, 0o600); } catch {}
+  const off = () => {
+    try { const f = readJSON(flag); if (f && f.pid === process.pid) fs.rmSync(flag, { force: true }); } catch {}
+  };
+  process.on("exit", off);
+  const name = AGENT_NAMES[agent] || agent;
+  console.error(`Recording what ${name} sends AgentBar's hooks, for ${seconds} s. Use ${name} now: start a session, `
+    + `send a prompt, let it run a command, edit a file, ask for a permission. Ctrl-C ends early.`);
+  console.error(dim(`Nothing in ${name}'s settings changes; capture turns itself off at the end, even if this is killed.`));
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    off();
+    const r = writeCaptureFixtures(agent, capFile, out);
+    if (json) console.log(JSON.stringify(r, null, 2));
+    else if (!r.payloads) {
+      console.log(`Nothing arrived from ${name}. Is it wired (\`${BRAND.cli} doctor\`), and are the installed hooks current?`);
+    } else {
+      console.log(bold(`${r.payloads} payload${r.payloads === 1 ? "" : "s"}, ${Object.keys(r.events).length} event${Object.keys(r.events).length === 1 ? "" : "s"}`) + ` → ${r.out}`);
+      for (const f of r.files) console.log(`  ${path.basename(f)}`);
+      console.log(dim("Read them before you commit: secrets are masked and long text is cut, but prompts and tool output stay."));
+    }
+    process.exit(r.payloads ? 0 : 1);
+  };
+  process.on("SIGINT", finish);
+  process.on("SIGTERM", finish);
+  const timer = setTimeout(finish, Math.round(seconds * 1000));
+}
+
 // MARK: - MCP
 
 // `agentbar mcp` — a Model Context Protocol server on stdio (JSON-RPC 2.0, one
@@ -5531,6 +5677,7 @@ if (require.main !== module) {
   case "lane": laneCmd(argv.filter((a) => a !== "--json"), json); break;
   case "ports": portsCmd(json); break;
   case "focus": focusCmd(argv); break;
+  case "fixtures": fixturesCmd(argv.filter((a) => a !== "--json"), json); break;
   case "--help": case "help": default:
     console.log(`agentbar — AI coding agents' status & remote approval (file protocol: ${shownBase})
 
@@ -5572,6 +5719,12 @@ if (require.main !== module) {
                                   branch from the last commit beside the repo; dry run without --yes.
                                   Nothing in the checkout changes, and the session keeps running
   agentbar policy check [dir]     what this repo's .agentbar/policy.yml refuses or asks (it can never allow)
+  agentbar fixtures record <agent> [--out DIR] [--for SECONDS]
+                                  for contributors: record what an agent really sends AgentBar's installed
+                                  hooks (default 120 s), redacted like the rewind tape, into one fixture per
+                                  event (default Tests/Fixtures/hook-payloads/<agent>). Changes no agent
+                                  setting; capture turns itself off when the window ends, even if killed.
+                                  fixtures off ends one early, fixtures status says if one is on
   agentbar mcp                    a read-only MCP server on stdio: sessions, usage, decisions, rewind
                                   points, collisions, trips, whether stopped. It answers nothing
   agentbar usage [--json]         what's left of each provider's quota

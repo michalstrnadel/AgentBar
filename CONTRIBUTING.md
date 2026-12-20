@@ -22,6 +22,9 @@ Thanks for your interest! AgentBar is intentionally small — please keep it tha
    row in the `Diagnostics.integrations` table and the Linux `doctor`'s, or
    diagnostics reports a clean bill of health for an integration it never looked
    at (same checklist as `CLAUDE.md` rule 5). Nothing else should need touching.
+   [`docs/adding-an-agent.md`](docs/adding-an-agent.md) walks through every file,
+   how to record the agent's real hook payloads (`agentbar fixtures record`), and
+   which suites to run.
 5. Third-party marks belong in `THIRD_PARTY_NOTICES.md`.
 
 ## Developing
@@ -172,8 +175,13 @@ wrappers it uses, add a case to `Scripts/test/bridge-hooks-test.sh`, and open a 
 A native mark, an entry in `Agents.swift` and an installer step can come later —
 the list under **Adding an agent** above is what that takes.
 
+To see what stop, rewind and the canary catch for each harness, run
+`./bench/run.sh` ([`bench/README.md`](bench/README.md)): a scripted agent obeys an
+injection trap through the real hooks, in a temp dir, and prints a score table.
+
 Issues labelled [`good first issue`](https://github.com/michalstrnadel/AgentBar/labels/good%20first%20issue)
-are picked to be done in an evening.
+are picked to be done in an evening; [`docs/good-first-issues.md`](docs/good-first-issues.md)
+holds drafts of more, each with where to look and when it is done.
 
 ## Pull requests
 

@@ -92,6 +92,8 @@ process.stdin.on("end", () => {
   let p = {};
   try { p = JSON.parse(raw) || {}; } catch {}
   if (typeof p !== "object" || Array.isArray(p)) p = {};
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture("cline", p.hookName || "", raw); } catch {}
   const m = map(p);
   const task = str(p.taskId);
   const cli = m && task ? resolveCli() : null;

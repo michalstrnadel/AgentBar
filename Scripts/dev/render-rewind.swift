@@ -45,7 +45,7 @@ enum RenderRewind {
         let pane = RewindPane(frame: NSRect(x: 0, y: 0, width: 720, height: 600))
         let window = NSWindow(contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = pane
-        pane.load(session: s)
+        pane.load(target: Rewind.Target(id: s.id, cwd: s.cwd, project: s.project))
         let until = Date().addingTimeInterval(4)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         snap(pane, to: "\(out)/rewind-page.png")

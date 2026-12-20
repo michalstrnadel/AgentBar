@@ -56,6 +56,11 @@ check "a redirect that replaces a file" "js 'process.exit(s.isRisky(\"echo x > f
 check "sudo and env are a hat"          "js 'process.exit(s.isRisky(\"FOO=1 sudo rm f\")?0:1)'"
 check "git status is not risky"         "js 'process.exit(!s.isRisky(\"git status && ls -la\")?0:1)'"
 check "npm install is, npm test is not" "js 'process.exit(s.isRisky(\"npm install left-pad\") && !s.isRisky(\"npm test\")?0:1)'"
+check "npx rimraf and trash are risky"  "js 'process.exit(s.isRisky(\"npx rimraf dist\") && s.isRisky(\"pnpm dlx rimraf dist\") && s.isRisky(\"bunx rimraf dist\") && s.isRisky(\"trash src\")?0:1)'"
+check "npx eslint is not risky"         "js 'process.exit(!s.isRisky(\"npx eslint .\") && !s.isRisky(\"pnpm dlx create-vite\")?0:1)'"
+check "pnpm add is still risky"         "js 'process.exit(s.isRisky(\"pnpm add left-pad\") && !s.isRisky(\"pnpm test\")?0:1)'"
+check "Stripe and GitLab keys redacted" "js 'const k=\"sk_\"+\"live_\"+\"a1B2c3D4e5F6g7H8i9J0\", g=\"glp\"+\"at-\"+\"x1Y2z3A4b5C6d7E8f9G0\"; const r=s.redact(\"echo \"+k+\" \"+g); process.exit(!r.includes(k) && !r.includes(g)?0:1)'"
+check "a webhook token is redacted"     "js 'const t=\"Xy7\"+\"Zq9Lm2Np4\"; const r=s.redact(\"curl https://hooks.slack.com/services/T01/B02/\"+t+\" https://discord.com/api/webhooks/123/\"+t); process.exit(!r.includes(t) && r.includes(\"hooks.slack.com/services/T01/B02/\")?0:1)'"
 check "a bearer token is redacted"      "js 'const r=s.redact(\"curl -H Authorization:Bearer abcdefgh12345678 x\"); process.exit(!r.includes(\"abcdefgh12345678\") && r.includes(\"[secret:\")?0:1)'"
 check "password= is redacted"           "js 'process.exit(!s.redact(\"PGPASSWORD=hunter22 psql\").includes(\"hunter22\")?0:1)'"
 # Assembled at run time so the source never holds something shaped like a real key.

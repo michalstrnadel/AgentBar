@@ -88,6 +88,8 @@ setTimeout(run, 1000); // never hang the host
 function run() {
   if (done) return; done = true;
   let j = {}; try { j = JSON.parse(input); } catch {}
+  // Fixture capture (capture.js): nothing unless `agentbar fixtures record` is running.
+  try { require(path.join(__dirname, "..", "capture.js")).capture(AGENT, j.hook_event_name || "", input); } catch {}
   const event = j.hook_event_name || "";
   const state = STATE[event];
   if (!state) return process.exit(0);

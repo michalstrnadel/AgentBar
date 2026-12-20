@@ -93,6 +93,19 @@ const tripwire = (() => {
   };
 })();
 
+// Fixture capture (capture.js), from the same installed copy: nothing unless
+// `agentbar fixtures record` is running. Never throws into OpenCode.
+const capture = (() => {
+  let engine;
+  return (event, payload) => {
+    if (engine === undefined) {
+      try { engine = createRequire(import.meta.url)(path.join(base, "hooks", "capture.js")); }
+      catch { engine = null; }
+    }
+    try { if (engine) engine.capture(AGENT, event, payload, { argv: false }); } catch {}
+  };
+})();
+
 export const AgentBar = async ({ directory }) => {
   const cwd = directory || process.cwd();
 
@@ -169,6 +182,7 @@ export const AgentBar = async ({ directory }) => {
 
   return {
     "tool.execute.before": async (input, output) => {
+      capture("tool.execute.before", { input, output });
       // AgentBar's stop (docs/protocol.md, "paused"): a throw here refuses the call,
       // for subagents too, with the reason as the tool's error.
       if (fs.existsSync(path.join(base, "paused"))) throw new Error(STOPPED);
@@ -193,6 +207,7 @@ export const AgentBar = async ({ directory }) => {
       write(id, { state: "tool", label: oneLine(input?.tool || "Using tool") });
     },
     "tool.execute.after": async (input, output) => {
+      capture("tool.execute.after", { input, output });
       // A canary in the output: trip, and mask it before the model reads it.
       const wires = tripwire();
       if (wires && output && typeof output.output === "string") {
@@ -208,6 +223,7 @@ export const AgentBar = async ({ directory }) => {
     },
     event: async ({ event }) => {
       const type = event?.type || "";
+      capture(type, { event });
       const p = event?.properties || {};
       const id = sid(p);
       if (id && children.has(id)) return;

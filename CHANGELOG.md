@@ -3,6 +3,38 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **`agentbar fixtures record <agent>`** records what an agent really sends
+  AgentBar's hooks and turns it into test fixtures. Secrets are masked before
+  anything is written; it changes no agent settings and turns itself off when the
+  time is up.
+- **`bench/`** runs a scripted agent that obeys a planted prompt injection through
+  the real hooks, and shows per agent whether the delete got a rewind point, whether
+  rewind restored it exactly, whether stop refused and whether the decoy tripped.
+- **`docs/adding-an-agent.md`** lists every file a new agent touches and which
+  tests to run.
+
+### Changed
+
+- **The island's ⋯ menu is about your agents now.** Space Bugs, Bug Hunt and the
+  Office moved into one **Extras** submenu. A game you put aside comes back from
+  ⋯ ▸ Extras or from the gamepad in the footer.
+- The README leads with stop and rewind, with a GIF of an agent running a
+  destructive command and Rewind bringing the files back.
+
+### Fixed
+
+- **More deletes get a rewind point**: `npx rimraf`, `pnpm dlx rimraf`, `bunx
+  rimraf` and `trash` now count as risky, like `rm`.
+- **The tape masks more secrets**: Stripe and GitLab keys, and the token in Slack
+  and Discord webhook URLs.
+- **After a rewind, Undo stays.** The "Rewound · N files" line and its Undo button
+  were wiped by the page reloading its timeline a moment later. They now stay until
+  you pick another point.
+
 ## 1.72.0 - 2026-12-19
 
 ### Added
