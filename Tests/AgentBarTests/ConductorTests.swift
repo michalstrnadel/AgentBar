@@ -68,6 +68,14 @@ import Testing
         #expect(G.bandHeight == IslandController.pillHeight)
     }
 
+    @Test func theRestingPillHasNoTopInset() {
+        // 1.75.0 gave the closed pill the open panel's 10 pt and pushed its content out.
+        #expect(G.topInset(expanded: false, header: false) == 0)
+        #expect(G.topInset(expanded: false, header: true) == 0)
+        #expect(G.topInset(expanded: true, header: false) == G.plainInset)
+        #expect(G.topInset(expanded: true, header: true) == G.rowsGap)
+    }
+
     @Test func theBandIsTheNotchIslandsAlone() {
         #expect(G.shows(edge: false, game: false, enabled: true))
         #expect(!G.shows(edge: true, game: false, enabled: true))

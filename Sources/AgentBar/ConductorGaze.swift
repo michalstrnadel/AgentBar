@@ -30,6 +30,13 @@ enum ConductorGaze {
         header ? (bandHeight, rowsGap) : (0, plainInset)
     }
 
+    /// The content's top inset in each mode. The resting pill has none: its mark and
+    /// words sit on the pill's own centre line, and 1.75.0 pushed them 10 pt down and
+    /// out of the pill by giving it the open panel's inset.
+    static func topInset(expanded: Bool, header: Bool) -> CGFloat {
+        expanded ? layout(header: header).inset : 0
+    }
+
     /// Whether the open panel shows the band: the notch island (never an edge, which
     /// keeps its dot and its cards), not while a game or the Office has the panel,
     /// and only while the person has it switched on.

@@ -59,11 +59,11 @@ extension IslandController {
                 startConducting()
                 if travel { conductorHeader.travel(to: 0, duration: 0.4) } else { conductorHeader.place(offset: 0) }
             }
-            return ConductorGaze.layout(header: true).inset
+            return ConductorGaze.topInset(expanded: true, header: true)
         }
         guard conductorRun.up, !conductorRun.folding else {
             if !conductorRun.up { content.setHeader(nil, height: 0) }
-            return ConductorGaze.layout(header: false).inset
+            return ConductorGaze.topInset(expanded: expanded, header: false)
         }
         // Closing into a pill that shows the eyes: the band stays up while the panel
         // folds, the eyes travel to the pill's mark, and only then does the pill take
@@ -91,7 +91,7 @@ extension IslandController {
         }
         content.setHeader(nil, height: 0)
         stopConducting()
-        return ConductorGaze.layout(header: false).inset
+        return ConductorGaze.topInset(expanded: expanded, header: false)
     }
 
     /// The pill keeps its mark to itself while the band is folding into it.

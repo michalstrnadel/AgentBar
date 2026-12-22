@@ -27,7 +27,7 @@ for arg in "$@"; do
 done
 
 APP="build/AgentBar.app"
-VERSION="1.75.0"
+VERSION="1.75.1"
 BUNDLE_ID="com.michalstrnadel.agentbar"
 
 rm -rf "$APP"

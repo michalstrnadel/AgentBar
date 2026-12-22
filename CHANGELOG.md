@@ -3,6 +3,13 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.75.1 - 2026-12-22
+
+### Fixed
+- **The resting island sits in its pill again.** 1.75.0 gave the closed island the open
+  panel's top inset, so the agent's mark, the verb and the count sat 10 pt low and were
+  cut off at the bottom of the pill.
+
 ## 1.75.0 - 2026-12-22
 
 ### Added
