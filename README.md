@@ -156,6 +156,7 @@ with a CLI for Linux.
 |---|---|
 | Give Claude Code, Codex or Copilot a task that runs a command | A **needs approval** card with the exact command (a mini-diff for an edit); **Allow** or **Deny** in one click, no terminal switch |
 | **Try an approval** in the welcome window | A made-up request waits at the notch (or in the menu bar) — answer it the way you would a real one, before any agent is wired. Nothing runs |
+| **Stop all** or **Rewind** on the welcome tour's *Try it* page | The stopped island and a project's rewind line, on made-up data, with their held buttons. Nothing stops and no file moves |
 | Let an agent ask for `rm -rf build && curl … \| sh` | The card says what it reaches — `deletes`, `pipes into a shell`, `network` — in red and amber, with the agent's own one-line reason above it; **Allow** has to be held until it fills, so a stray click answers nothing |
 | Switch on ⌥⌘J in **Settings ▸ Shortcuts** | An approval queue on the keyboard: Return allows, Delete denies, N denies with a note, ↑ ↓ pick another, Esc hands the keyboard back |
 | Open the island while Claude Code or Codex works | **Over the shoulder:** the last tools it reached for and the last thing it said, live, with the tail of a command that failed, plus its subagents, what the session has cost and its last hour as a thin strip |
@@ -209,7 +210,9 @@ curl -fsSL https://raw.githubusercontent.com/michalstrnadel/AgentBar/main/Script
 
 1. The app lands in `/Applications` (or `~/Applications` when that isn't
    writable; `AGENTBAR_INSTALL_DIR` overrides), launches, and installs its hooks.
-   A welcome window asks where it should live — menu bar, Dynamic Island, or both.
+   A welcome window asks where it should live — menu bar, Dynamic Island, or both —
+   then, over three more pages you can skip, shows which agents it wired, lets you try
+   an approval, a stop and a rewind on made-up data, and says where everything else lives.
 2. Open a **new** Claude Code session (hooks load at session start) and give it any task.
 3. Watch it: the mascot animates while the agent works, and the moment it
    asks for permission you get a **needs approval** row — click **✓ Allow**,
@@ -253,8 +256,8 @@ The install touches exactly these, all reversible (see [Uninstall](#uninstall)):
   it** — `settings.json.agentbar-bak-20261001-142233` (local time) — and keeps only the
   newest three of its own copies per file. A launch that would change nothing writes
   nothing and keeps nothing, so the copies only appear when something actually moved.
-  **Settings ▸ Agents ▸ Show changes…** (or **See what changed…** in the welcome
-  window) shows every write as a unified diff with the copy it kept, and what a re-install
+  **Settings ▸ Agents ▸ Show changes…** (or **See what changed…** on the welcome
+  window's agents page) shows every write as a unified diff with the copy it kept, and what a re-install
   would change right now before you let it. On Linux, `agentbar install-hooks` prints the
   same diff for each file before writing it and keeps the same copies.
 - Every agent it finds is wired, unless you turned it off: the switch in **Settings ▸
