@@ -53,8 +53,19 @@ final class EventsIngest {
             done.append(url)
         }
         if !rows.isEmpty, !DecisionLedger.append(rows, to: ledgerURL) { return 0 }
+        if !rows.isEmpty { Self.announce(rows.map(\.event)) }
         for url in done { try? fm.removeItem(at: url) }
         return rows.count
+    }
+
+    /// Posted on the main queue with the kinds of the facts just written down
+    /// (`"kinds"`: rewind, stop, resume, trip, tamper) — the character reacts to them.
+    static let ingested = Notification.Name("AgentBarEventsIngested")
+
+    private static func announce(_ kinds: [String]) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: ingested, object: nil, userInfo: ["kinds": kinds])
+        }
     }
 
     // MARK: - Pure

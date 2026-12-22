@@ -73,10 +73,11 @@ final class IslandRowView: NSView {
             return []
         }
         hint.show("Drop to hand it to \(session.agent.name)", colour: dropColour, refused: false)
+        CharacterCues.drag(.entered)
         return .copy
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { hint.isHidden = true }
+    override func draggingExited(_ sender: NSDraggingInfo?) { hint.isHidden = true; CharacterCues.drag(.left) }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
         DropToAgent.refusal(for: session) == nil
@@ -85,6 +86,7 @@ final class IslandRowView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard DropToAgent.refusal(for: session) == nil, let onDrop else { return false }
         onDrop(session, sender.draggingPasteboard)
+        CharacterCues.drag(.dropped)
         return true
     }
 

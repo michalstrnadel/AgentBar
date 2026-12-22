@@ -10,10 +10,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = SessionStore()
     private let requestStore = RequestStore()
     private let mascot = MascotDriver()
+    /// AgentBar's own face, shown by both surfaces while no agent works or waits.
+    private let character = CharacterDriver()
+    /// What AgentBar does, as the character's face (`CharacterCues`): it reacts, never acts.
+    private var cues: CharacterCues?
     private let history = HistoryStore()
 
     private lazy var controller = StatusItemController(store: store, requestStore: requestStore,
-                                                       mascot: mascot)
+                                                       mascot: mascot, character: character)
     /// One per place the island sits (`IslandPlacement.chosen`), in that order; none
     /// while the menu bar is the whole surface.
     private var islands: [IslandController] = []
@@ -49,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // there is no session for `agentbar://focus` to find.
             defer { URLCommands.storesReady() }
             self.mascot.update(sessions: DemoApproval.shared.merged(sessions), systemColor: IconColor.system)
+            self.character.update(sessions: DemoApproval.shared.merged(sessions))
             LookingAt.shared.update(sessions)
             SessionTimeline.shared.observe(sessions)
             ContextTrend.shared.observe(sessions)
@@ -78,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let sessions = DemoApproval.shared.merged(self.sessions)
             self.mascot.update(sessions: sessions, systemColor: IconColor.system)
+            self.character.update(sessions: sessions)
             self.controller.apply(sessions)
             self.controller.requestsChanged()
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
@@ -95,6 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         IconColor.onChange = { [weak self] system in
             guard let self else { return }
             self.mascot.update(sessions: self.sessions, systemColor: system)
+        }
+        // The character's colour: the same repaint, which redraws whichever mark is up.
+        CharacterColor.onChange = { [weak self] in
+            guard let self else { return }
+            self.mascot.update(sessions: self.sessions, systemColor: IconColor.system)
         }
         // Before a pending request reaches any surface: a rule the human wrote may
         // already have an answer for it. The store publishes what is left, so a
@@ -129,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.controller.settingsChanged()
             self.islands.forEach { $0.usageChanged() }
             SettingsWindow.shared.refreshIfVisible()
+            self.cues?.keepAwakeChanged()
         }
         KeepAwake.shared.start()
 
@@ -154,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         ProviderStatus.shared.sync()
         UsageCenter.shared.start()
+        cues = CharacterCues(driver: character)
         // What the logs say was spent, day by day. Local files only; the first pass
         // reads weeks of transcripts on a background queue and is remembered.
         CostLedger.shared.onChange = {
@@ -255,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let requests = DemoApproval.shared.merged(requestStore.requests)
         islands = wanted.map { place in
             if let running = islands.first(where: { $0.placement == place }) { return running }
-            let island = IslandController(mascot: mascot, placement: place)
+            let island = IslandController(mascot: mascot, placement: place, character: character)
             island.start()
             island.apply(sessions: sessions, requests: requests)
             return island

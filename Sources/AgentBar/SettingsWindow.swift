@@ -128,6 +128,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var personalityBox: NSSwitch!
     private var screenshotBox: NSSwitch!
     private var quietPopup: NSPopUpButton!
+    private var characterColorPopup: NSPopUpButton!
+    private var characterPreview: NSImageView!
     private var budgetField: NSTextField!
     private var modBandBox: NSSwitch!
     private var diagnostics: DiagnosticsView!
@@ -387,6 +389,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         quietPopup.action = #selector(quietChanged)
         quietPopup.translatesAutoresizingMaskIntoConstraints = false
         quietPopup.widthAnchor.constraint(equalToConstant: 84).isActive = true
+        characterColorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        characterColorPopup.controlSize = .small
+        for c in CharacterColor.allCases { characterColorPopup.addItem(withTitle: c.title) }
+        characterColorPopup.target = self
+        characterColorPopup.action = #selector(characterColorChanged)
+        // The eyes as they rest on the island, in the colour picked.
+        characterPreview = NSImageView()
+        characterPreview.wantsLayer = true
+        characterPreview.layer?.backgroundColor = NSColor.black.cgColor
+        characterPreview.layer?.cornerRadius = 6
+        characterPreview.translatesAutoresizingMaskIntoConstraints = false
+        characterPreview.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        characterPreview.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        characterPreview.imageScaling = .scaleNone
         modBandBox = SettingsChrome.toggle(target: self, action: #selector(toggleModBand))
         budgetField = NSTextField(string: "")
         budgetField.controlSize = .small
@@ -631,6 +647,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        + "a row's mark pokes it instead of jumping to the "
                                        + "session. Never with Reduce Motion.",
                                        control: personalityBox),
+                    SettingsChrome.row("Character colour",
+                                       "AgentBar's own eyes on the island, and its body in "
+                                       + "the menu bar, while no agent is working.",
+                                       control: characterColorRow()),
                 ]),
                 SettingsChrome.card([
                     SettingsChrome.row("Your latest screenshot in the island",
@@ -997,6 +1017,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         personalityBox.state = MascotPersonality.Prefs.enabled ? .on : .off
         screenshotBox.state = ScreenshotShelf.enabled ? .on : .off
         quietPopup.selectItem(withTag: QuietWatch.minutes)
+        characterColorPopup.selectItem(at: CharacterColor.allCases.firstIndex(of: CharacterColor.chosen) ?? 0)
+        characterPreview.image = CharacterArt.islandEyes(CharacterFrame())
         budgetField.stringValue = CostBudget.limit.map { String(CostBudget.amount($0).dropFirst()) } ?? ""
         modBandBox.state = ModBandPrefs.isOn() ? .on : .off
         autoUpdateBox.state = UpdateChecker.shared.autoUpdate ? .on : .off
@@ -1577,6 +1599,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // click that asked for it rather than the island's next opening.
         if ScreenshotShelf.enabled { DispatchQueue.global(qos: .userInitiated).async { _ = ScreenshotShelf.latest() } }
         onChange?()
+    }
+
+    private func characterColorRow() -> NSView {
+        let row = NSStackView(views: [characterPreview, characterColorPopup])
+        row.orientation = .horizontal
+        row.spacing = 8
+        return row
+    }
+
+    @objc private func characterColorChanged() {
+        let i = characterColorPopup.indexOfSelectedItem
+        guard CharacterColor.allCases.indices.contains(i) else { return }
+        CharacterColor.chosen = CharacterColor.allCases[i]
+        characterPreview.image = CharacterArt.islandEyes(CharacterFrame())
     }
 
     @objc private func quietChanged() {

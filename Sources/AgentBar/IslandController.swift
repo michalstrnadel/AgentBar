@@ -26,6 +26,11 @@ final class IslandController: NSObject {
     /// The island's own touches on the mascot — gaze, pokes, the finish sparkle.
     /// Fed from here and drawn only here; the menu bar never sees them.
     let personality = IslandMascot()
+    /// AgentBar's own face: its eyes in the resting pill while nothing works or waits
+    /// (`CharacterDriver`). Never at an edge, where the island keeps its dot.
+    let character: CharacterDriver?
+    /// The character's frame while it has the pill's mark; nil hands it to the mascot.
+    var characterFrame: CharacterFrame?
 
     var sessions: [Session] = []
     var requests: [ApprovalRequest] = []
@@ -158,9 +163,10 @@ final class IslandController: NSObject {
     /// move should already respect it.
     var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(mascot: MascotDriver, placement: IslandPlacement = .top) {
+    init(mascot: MascotDriver, placement: IslandPlacement = .top, character: CharacterDriver? = nil) {
         self.mascot = mascot
         self.placement = placement
+        self.character = placement.isEdge ? nil : character
         super.init()
         panel.contentView = content
         content.autoresizingMask = [.width, .height]
@@ -245,7 +251,19 @@ final class IslandController: NSObject {
             // mascot look frozen; only the width can actually need revisiting.
             // While a flash is up the pill isn't the mascot's — leave it alone.
             if textChanged { self.layout(animated: true) }
-            else if self.flash == nil { self.pill.update(mark: self.personality.decorate(image)) }
+            else if self.flash == nil { self.pill.update(mark: self.pillMark) }
+        }
+        character?.sink(sinkName, shown: { [weak self] in self?.characterShown ?? false },
+                        anchor: { [weak self] in
+                            guard let self, self.characterShown else { return nil }
+                            return self.pill.markCenterOnScreen
+                        }) { [weak self] frame in
+            // Snapped to the pixel: a frame that would look the same is not drawn.
+            let snapped = frame.map(CharacterArt.islandFrame)
+            guard let self, snapped != self.characterFrame || snapped == nil else { return }
+            self.characterFrame = snapped
+            guard !self.atEdge, self.mode == .collapsed, self.flash == nil else { return }
+            self.pill.update(mark: self.pillMark)
         }
         if placement.isEdge { setUpEdge(placement) }
         rebuild()
@@ -266,13 +284,26 @@ final class IslandController: NSObject {
     /// Motion, and only from a pill that is up, collapsed and his. It changes the
     /// mark and nothing else: no sound, nothing opens, the pill stays click-through.
     private func sayHello() {
-        guard !atEdge else { return }
+        // The character has the resting pill; Clawd's hello is for when he does.
+        guard !atEdge, characterFrame == nil else { return }
         personality.greet(pillVisible: panel.isVisible && !hiding && !hidden,
                           collapsed: mode == .collapsed, flashing: flash != nil,
                           mark: mark) { [weak self] in
             guard let self, self.mode == .collapsed, self.flash == nil, !self.hidden else { return }
-            self.pill.update(mark: self.personality.decorate(self.mark))
+            self.pill.update(mark: self.pillMark)
         }
+    }
+
+    /// What the pill's mark shows: the character's eyes while it has the resting pill,
+    /// otherwise the mascot's frame with the island's own touches on it.
+    var pillMark: NSImage? {
+        if let characterFrame, !atEdge { return CharacterArt.islandEyes(characterFrame) }
+        return personality.decorate(mark)
+    }
+
+    /// The resting pill is up and could show the character.
+    var characterShown: Bool {
+        !atEdge && !hidden && !hiding && panel.isVisible && mode == .collapsed && flash == nil
     }
 
     /// What the pill says. The panel no longer opens by itself, so the pill is the
@@ -301,6 +332,7 @@ final class IslandController: NSObject {
         elapsedTimer?.invalidate()
         elapsedTimer = nil
         mascot.sink(sinkName, nil)
+        character?.sink(sinkName, draw: nil)
         personality.endGreeting()
         handoffWalk?.cancel()
         // Anything typed or played here belongs to a panel that is about to go.
