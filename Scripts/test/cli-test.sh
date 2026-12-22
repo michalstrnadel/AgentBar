@@ -280,7 +280,7 @@ printf '{"session_id":"s1","prompt_id":"p1","tool_name":"Bash","tool_input":{"co
 HOOKPID=$!
 REQ=""
 for _ in $(seq 50); do
-  REQ="$(ls "$HOME/.agentbar/requests.d/" 2>/dev/null | head -1)"
+  REQ="$(ls "$HOME/.agentbar/requests.d/" 2>/dev/null | grep '\.json$' | head -1)"
   [ -n "$REQ" ] && break
   sleep 0.1
 done
