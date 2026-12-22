@@ -254,10 +254,10 @@ struct SharedFixtureTests {
             try Data(row.utf8).write(to: url)
 
             // SessionStore.refresh, decision for decision: unreadable is skipped and
-            // left; not live is deleted; never started is left and not listed.
+            // left; not live is deleted; never started or hollow is left and not listed.
             let session = Session(fileURL: url)
             let kept = session.map(SessionStore.isLive) ?? true
-            let visible = kept && session?.started == true
+            let visible = kept && session?.started == true && !(session.map(SessionStore.isHollow) ?? false)
             #expect(kept == expect["kept"] as? Bool, "\(name): kept")
             #expect(visible == expect["visible"] as? Bool, "\(name): visible")
             #expect((session?.agentName ?? "") == expect["agentName"] as? String, "\(name): agentName")

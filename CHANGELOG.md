@@ -3,6 +3,15 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- A finished session that says nothing (no folder, no prompt, no name) no longer sits
+  in the menu for a day as a row called "session". An Antigravity CLI that started
+  logged out sent only its Stop, with no pid to prune the row by. The app and the CLI
+  both leave such a row on disk and out of the list; idle, working, waiting and
+  failed rows show as before.
+
 ## 1.75.0 - 2026-12-22
 
 ### Added

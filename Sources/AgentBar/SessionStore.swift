@@ -105,6 +105,7 @@ final class SessionStore {
                 continue
             }
             guard s.started else { continue } // opened but never used: stays out of the menu
+            guard !Self.isHollow(s) else { continue }
             var live = s
             // Antigravity emits no terminal event (2.3.1 fires only PostToolUse), so a
             // working session that has gone quiet decays to done instead of animating
@@ -222,6 +223,17 @@ final class SessionStore {
         let what = !h.command.isEmpty ? h.command : !h.filePath.isEmpty ? "\(h.tool) \(h.filePath)" : h.tool
         let cut = what.count > 80 ? String(what.prefix(79)) + "…" : what
         return "Held before it runs: \(cut)"
+    }
+
+    /// A finished row that says nothing: no folder, no project, no prompt, no label.
+    /// Seen from an Antigravity CLI that started logged out and fired only Stop: a
+    /// row named "session" that nothing could focus, kept for a day because it had
+    /// no pid to prune it by. It stays on disk (a later event may fill it in) and
+    /// stays out of the menu. Only `done`: an idle row is a bridge saying it is there,
+    /// a named one says who, and a failed row's red mark is the news.
+    static func isHollow(_ s: Session) -> Bool {
+        s.state == .done && s.agentName.isEmpty
+            && s.cwd.isEmpty && s.project.isEmpty && s.prompt.isEmpty && s.label.isEmpty
     }
 
     /// Prune rule: the owning agent process is gone, or the file is ancient (24h).
