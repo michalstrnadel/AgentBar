@@ -1,17 +1,20 @@
 // Renders the AgentBar app icon (1024x1024 master PNG).
-// Ivory squircle framing a "screen" washed in the four agent hues, and on it the
-// island as an object: a glossy charcoal slab with four glass lamps — one lit (the
-// session that needs you), three waiting.
+// A black macOS-grid tile with a lime character hanging from its top edge, the way
+// the island hangs under the notch: two pill eyes, rounded bottom corners. The
+// vector master is docs/assets/app-icon.svg; this draws the same shapes natively.
 //
 // Everything that shows the icon is derived from this master, so after a change:
 //   swift Scripts/appicon.swift /tmp/icon_1024.png
 //   Resources/AppIcon.icns      iconutil over a 16…512@2x iconset (sips -z)
 //   docs/assets/app-icon.png    256x256
+//   integrations/raycast/assets/icon.png   512x512
 //   docs/assets/social-preview.png, demo-claude-codex.gif, demo-island.gif
 //                               the generators in Scripts/demo/ (their headers)
 //   demo-claude-codex-x.gif, demo-claude-codex.mp4
 //                               ffmpeg from demo-claude-codex.gif at 1200x640
 //   docs/assets/welcome-appearance.png   a screenshot of WelcomeWindow
+// The icon this replaced on 2026-12-22 (the island as a slab of four glass lamps)
+// lives in git history and docs/archive/2026-09-23-app-icon-concepts/.
 import AppKit
 
 let S: CGFloat = 1024
@@ -19,102 +22,38 @@ let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon_102
 let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let ctx = CGContext(data: nil, width: Int(S), height: Int(S), bitsPerComponent: 8, bytesPerRow: 0,
                     space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-func rgb(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
+func rgb(_ hex: UInt32) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255, alpha: a)
+            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
-func rr(_ r: CGRect, _ c: CGFloat) -> CGPath { CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil) }
-func shadow(_ y: CGFloat, _ b: CGFloat, _ a: CGFloat) { ctx.setShadow(offset: CGSize(width: 0, height: y), blur: b, color: CGColor(srgbRed: 0.15, green: 0.12, blue: 0.10, alpha: a)) }
-let charcoal = rgb(0x262421)
-let brand: [UInt32] = [0xD97757, 0x10A37F, 0x8250DF, 0x4285F4]
+// Flip so every coordinate below reads top-down, exactly as in app-icon.svg.
+ctx.translateBy(x: 0, y: S)
+ctx.scaleBy(x: 1, y: -1)
 
-// Outer ivory base
-let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-ctx.saveGState(); shadow(-6, 18, 0.18)
-ctx.addPath(rr(body, 185)); ctx.setFillColor(rgb(0xFBF8F2)); ctx.fillPath(); ctx.restoreGState()
-ctx.saveGState(); ctx.addPath(rr(body, 185)); ctx.clip()
-let g0 = CGGradient(colorsSpace: srgb, colors: [rgb(0xFFFFFF), rgb(0xF1EBE0)] as CFArray, locations: [0, 1])!
-ctx.drawLinearGradient(g0, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-ctx.restoreGState()
+let tile = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824),
+                  cornerWidth: 186, cornerHeight: 186, transform: nil)
+// The body: starts above the tile (the tile clips it) and spans its straight top
+// edge, 286..738, down to y = 600 with r112 bottom corners.
+let body = CGMutablePath()
+body.move(to: CGPoint(x: 286, y: 40))
+body.addLine(to: CGPoint(x: 738, y: 40))
+body.addLine(to: CGPoint(x: 738, y: 488))
+body.addArc(tangent1End: CGPoint(x: 738, y: 600), tangent2End: CGPoint(x: 626, y: 600), radius: 112)
+body.addLine(to: CGPoint(x: 398, y: 600))
+body.addArc(tangent1End: CGPoint(x: 286, y: 600), tangent2End: CGPoint(x: 286, y: 488), radius: 112)
+body.closeSubpath()
 
-// Inner "screen": soft blend of the four agent hues
-let pad: CGFloat = 84
-let screen = body.insetBy(dx: pad, dy: pad)
-ctx.saveGState(); ctx.addPath(rr(screen, 130)); ctx.clip()
-ctx.setFillColor(rgb(0xF4B89A)); ctx.fill(screen)
-func blob(_ c: CGPoint, _ r: CGFloat, _ hex: UInt32, _ a: CGFloat) {
-    let g = CGGradient(colorsSpace: srgb, colors: [rgb(hex, a), rgb(hex, 0)] as CFArray, locations: [0, 1])!
-    ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
+ctx.addPath(tile); ctx.clip()
+// Black is the tile minus the body (even-odd), so no dark seam rims the lime.
+ctx.addRect(CGRect(x: 100, y: 100, width: 824, height: 824)); ctx.addPath(body)
+ctx.setFillColor(rgb(0x000000)); ctx.fillPath(using: .evenOdd)
+ctx.addPath(body); ctx.setFillColor(rgb(0xB7F34A)); ctx.fillPath()
+// Eyes: 88x132 pills.
+for x: CGFloat in [392, 544] {
+    ctx.addPath(CGPath(roundedRect: CGRect(x: x, y: 386, width: 88, height: 132),
+                       cornerWidth: 44, cornerHeight: 44, transform: nil))
 }
-blob(CGPoint(x: 200, y: 850), 620, 0xE8845F, 1)      // Claude orange, top-left
-blob(CGPoint(x: 880, y: 820), 520, 0xF2C98A, 0.9)    // warm sand, top-right
-blob(CGPoint(x: 820, y: 180), 620, 0x9A6FE6, 0.95)   // purple, bottom-right
-blob(CGPoint(x: 180, y: 180), 560, 0x5E93F0, 0.85)   // blue, bottom-left
-blob(CGPoint(x: 520, y: 420), 360, 0xFFF4EA, 0.55)   // light centre
-// top gloss
-let gl = CGGradient(colorsSpace: srgb, colors: [rgb(0xFFFFFF, 0.28), rgb(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-ctx.drawLinearGradient(gl, start: CGPoint(x: 512, y: screen.maxY), end: CGPoint(x: 512, y: screen.midY), options: [])
-
-func circle(_ c: CGPoint, _ r: CGFloat) -> CGRect { CGRect(x: c.x - r, y: c.y - r, width: 2*r, height: 2*r) }
-func radial(_ c: CGPoint, _ r: CGFloat, _ cols: [CGColor], _ locs: [CGFloat], focus: CGPoint? = nil) {
-    let g = CGGradient(colorsSpace: srgb, colors: cols as CFArray, locations: locs)!
-    ctx.drawRadialGradient(g, startCenter: focus ?? c, startRadius: 0, endCenter: c, endRadius: r, options: [.drawsAfterEndLocation])
-}
-func linear(_ from: CGPoint, _ to: CGPoint, _ cols: [CGColor], _ locs: [CGFloat]) {
-    let g = CGGradient(colorsSpace: srgb, colors: cols as CFArray, locations: locs)!
-    ctx.drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-}
-// A glossy charcoal slab: soft drop shadow, vertical sheen, top rim light, bottom inner shade.
-func slab(_ r: CGRect, _ radius: CGFloat) {
-    let p = rr(r, radius)
-    ctx.saveGState(); ctx.setShadow(offset: CGSize(width: 0, height: -28), blur: 60, color: CGColor(srgbRed: 0.18, green: 0.08, blue: 0.2, alpha: 0.45))
-    ctx.addPath(p); ctx.setFillColor(charcoal); ctx.fillPath(); ctx.restoreGState()
-    ctx.saveGState(); ctx.addPath(p); ctx.clip()
-    linear(CGPoint(x: 0, y: r.maxY), CGPoint(x: 0, y: r.minY), [rgb(0x44403B), rgb(0x2A2724), rgb(0x171513)], [0, 0.45, 1])
-    ctx.restoreGState()
-    // rim light
-    ctx.saveGState(); ctx.addPath(rr(r.insetBy(dx: 3, dy: 3), radius - 3)); ctx.setLineWidth(5)
-    ctx.replacePathWithStrokedPath(); ctx.clip()
-    linear(CGPoint(x: 0, y: r.maxY), CGPoint(x: 0, y: r.midY), [rgb(0xFFFFFF, 0.35), rgb(0xFFFFFF, 0)], [0, 1])
-    ctx.restoreGState()
-}
-// A glass lamp set into the slab.
-func lamp(_ c: CGPoint, _ r: CGFloat, _ hex: UInt32, lit: Bool) {
-    // socket
-    ctx.saveGState(); ctx.addEllipse(in: circle(c, r + 12)); ctx.clip()
-    linear(CGPoint(x: 0, y: c.y + r), CGPoint(x: 0, y: c.y - r), [rgb(0x0E0D0C), rgb(0x3A3632)], [0, 1])
-    ctx.restoreGState()
-    ctx.saveGState(); ctx.addEllipse(in: circle(c, r)); ctx.clip()
-    if lit {
-        radial(c, r, [rgb(0xFFE2C8), rgb(0xF59A70), rgb(hex), rgb(0x9C4127)], [0, 0.25, 0.7, 1], focus: CGPoint(x: c.x - r*0.2, y: c.y + r*0.25))
-    } else {
-        radial(c, r, [rgb(hex, 0.85), rgb(hex, 0.45), rgb(0x0E0D0C, 0.9)], [0, 0.6, 1], focus: CGPoint(x: c.x - r*0.2, y: c.y + r*0.3))
-        ctx.setFillColor(rgb(0x000000, 0.35)); ctx.fill(circle(c, r))
-    }
-    // specular
-    ctx.saveGState(); ctx.addEllipse(in: CGRect(x: c.x - r*0.62, y: c.y + r*0.05, width: r*1.24, height: r*0.85)); ctx.clip()
-    linear(CGPoint(x: 0, y: c.y + r*0.9), CGPoint(x: 0, y: c.y + r*0.05), [rgb(0xFFFFFF, lit ? 0.7 : 0.32), rgb(0xFFFFFF, 0)], [0, 1])
-    ctx.restoreGState()
-    ctx.restoreGState()
-}
-func bloom(_ c: CGPoint, _ r: CGFloat, _ hex: UInt32, _ a: CGFloat) {
-    ctx.saveGState(); ctx.setBlendMode(.screen)
-    radial(c, r, [rgb(hex, a), rgb(hex, a * 0.35), rgb(hex, 0)], [0, 0.4, 1]); ctx.restoreGState()
-}
-
-// The island as an object: a glossy slab with four glass lamps, one burning.
-let slabR = CGRect(x: 512 - 300, y: 512 - 118, width: 600, height: 236)
-slab(slabR, 118)
-let step: CGFloat = 132, r: CGFloat = 46
-var x = slabR.midX - step * 1.5
-for (i, h) in brand.enumerated() {
-    let c = CGPoint(x: x, y: slabR.midY)
-    if i == 0 { ctx.saveGState(); ctx.addPath(rr(slabR, 118)); ctx.clip(); bloom(c, 105, 0xF08A5E, 0.35); ctx.restoreGState() }
-    lamp(c, i == 0 ? r + 6 : r, h, lit: i == 0); x += step
-}
-// glow spilling onto the screen below the slab
-bloom(CGPoint(x: slabR.minX + 102, y: slabR.minY - 20), 220, 0xF6A27E, 0.35)
-ctx.restoreGState() // ends the screen clip
+ctx.setFillColor(rgb(0x000000)); ctx.fillPath()
 
 // ---- Write PNG ----
 let img = ctx.makeImage()!

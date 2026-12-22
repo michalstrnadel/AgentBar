@@ -3,6 +3,14 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- New app icon: a lime character that hangs from the top edge of a black tile, the
+  way the island hangs under the notch. The Dock, Finder, the DMG, the README and the
+  Raycast extension all show it; `Scripts/appicon.swift` draws it from the same
+  shapes as the vector master, `docs/assets/app-icon.svg`.
+
 ## 1.74.1 - 2026-12-22
 
 ### Fixed
