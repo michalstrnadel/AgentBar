@@ -50,6 +50,24 @@ put you, says when you will run out at this rate, and who spent the window.
 </tr>
 </table>
 
+### New in 1.75: a face of its own
+
+<p align="center">
+  <img src="docs/assets/conductor.png" width="62%" alt="The open island under the notch with the character's two lime eyes in a slim band over the rows, looking at a Codex row that needs approval, above a Claude row working and a Copilot row idle">
+  <img src="docs/assets/character-faces.png" width="34%" alt="Twenty faces of the character in white and lime: idle, attentive, a short exclamation mark for a request, a nod for a finished turn, a squint for a failed one, startled at a tripwire, flat lines for Stop all, a look back for a rewind, tired lids near a usage limit, proud for Your Day, sleepy, asleep">
+</p>
+
+- **When nothing runs, AgentBar's own character keeps watch.** It sits in the menu bar
+  item and the resting island, blinks, follows the pointer, and gets sleepy after a
+  long quiet. Pick white, lime or your system accent in Settings ▸ General.
+- **Open the island and it conducts.** A slim band over the rows holds its eyes. They
+  point at the request waiting on you, else at the row under the pointer, and its face
+  reacts to what just happened: a nod when a turn ends, a squint when one fails, a
+  short "!" for a new request, flat lines for Stop all. It is a picture only: clicking
+  it does nothing.
+- **The island on a screen edge** shows the same eyes in its resting dot, at the dot's
+  size.
+
 ### New in 1.72
 
 - **Session Details…** — right-click a session for what it changed file by file,
