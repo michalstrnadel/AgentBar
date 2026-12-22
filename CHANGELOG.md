@@ -3,7 +3,7 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.74.1 - 2026-12-22
 
 ### Fixed
 - The desktop widgets now appear in the widget gallery. In 1.74.0 the widget extension
