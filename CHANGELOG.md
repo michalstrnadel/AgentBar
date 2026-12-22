@@ -3,7 +3,7 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.75.0 - 2026-12-22
 
 ### Added
 - **AgentBar has a face of its own.** When no agent is working or waiting, the menu bar
