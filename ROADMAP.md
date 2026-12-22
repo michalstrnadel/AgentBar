@@ -64,11 +64,14 @@ stars.
 ### Delivery — keeping up with the agents
 
 - Each agent's release can add a hook event AgentBar does not hear yet. Checked
-  on 2026-12-02 against Claude Code 2.1.334 and codex-cli 0.173.0 (Gemini CLI
-  0.50.0 and Copilot CLI 1.0.85 as installed; 0.72.0 and 1.0.119 are out and not
-  yet checked). Claude Code 2.1.332's `PreSkillShellCommand` and codex-cli's
-  `PreModelRequest` are deliberately unwired; Codex still lists all seven of
-  AgentBar's events, timeouts as written.
+  on 2026-12-02 against Claude Code 2.1.334 and codex-cli 0.173.0, and on
+  2026-12-22 against Gemini CLI 0.74.1 and Copilot CLI 1.0.129 (source and
+  changelogs read, not run; nothing to rewire —
+  [#33](https://github.com/michalstrnadel/AgentBar/issues/33)). Claude Code
+  2.1.332's `PreSkillShellCommand` and codex-cli's `PreModelRequest` are
+  deliberately unwired; Codex still lists all seven of AgentBar's events, timeouts
+  as written. Copilot's `permissionRequest` input is still undocumented, so its
+  payload stands as logged off 1.0.85.
 
 ### Done this cycle
 
