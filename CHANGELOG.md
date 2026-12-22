@@ -3,37 +3,6 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
-
-### Added
-- **The character conducts the open island.** Open the island under the notch and
-  AgentBar's eyes sit in a slim band over the rows (22 points taller, nothing else
-  moves), in the colour picked in Settings ▸ General. They point at what matters: the
-  first request waiting on you beats everything, otherwise the row under the pointer,
-  and with three or more agents busy an occasional look along them. Each thing that
-  happens in the rows gets a short face: an agent starting gets an attentive look, a
-  request a "!" for under a second (its amber row is still the signal), a finished turn
-  a glance and a small nod, a failed one a squint, a tripwire a startled widen and then
-  a hard look at the row it came from. Everything the resting character already reacts
-  to plays here too: Stop all's flat lines and the blink when it lifts, a rewind's look
-  back, Keep Mac Awake, tired lids near a usage limit, a file dragged in, Your Day, the
-  menu, and sleepy lids after a long quiet. Opening the panel out of the pill carries
-  the same face up into the band; closing carries it back. It is only a picture: a click
-  on it does nothing, and it answers nothing. Reduce Motion cuts between faces and keeps
-  the eyes still; nothing moves once it settles, and nothing runs with the panel closed.
-  Off in Settings ▸ General ▸ Character in the open island. Not in games or the Office.
-- **The edge island has the character too.** At rest, with nothing working or waiting,
-  the island on a screen edge shows the character's eyes in place of its grey dot, at
-  the dot's size, in the chosen colour; an agent starting brings the agents' dots back,
-  and a waiting request swells into the nub as before.
-
-### Fixed
-- A finished session that says nothing (no folder, no prompt, no name) no longer sits
-  in the menu for a day as a row called "session". An Antigravity CLI that started
-  logged out sent only its Stop, with no pid to prune the row by. The app and the CLI
-  both leave such a row on disk and out of the list; idle, working, waiting and
-  failed rows show as before.
-
 ## 1.75.0 - 2026-12-22
 
 ### Added
@@ -62,12 +31,39 @@ All notable changes to AgentBar are documented here. This project follows
   your macOS accent colour. It colours the eyes on the island and the body in the menu
   bar; White keeps the menu bar mark monochrome. The "!" and a waiting request's amber
   keep their own colours.
+- **The character conducts the open island.** Open the island under the notch and
+  AgentBar's eyes sit in a slim band over the rows (22 points taller, nothing else
+  moves), in the colour picked in Settings ▸ General. They point at what matters: the
+  first request waiting on you beats everything, otherwise the row under the pointer,
+  and with three or more agents busy an occasional look along them. Each thing that
+  happens in the rows gets a short face: an agent starting gets an attentive look, a
+  request a "!" for under a second (its amber row is still the signal), a finished turn
+  a glance and a small nod, a failed one a squint, a tripwire a startled widen and then
+  a hard look at the row it came from. Everything the resting character already reacts
+  to plays here too: Stop all's flat lines and the blink when it lifts, a rewind's look
+  back, Keep Mac Awake, tired lids near a usage limit, a file dragged in, Your Day, the
+  menu, and sleepy lids after a long quiet. Opening the panel out of the pill carries
+  the same face up into the band; closing carries it back. It is only a picture: a click
+  on it does nothing, and it answers nothing. Reduce Motion cuts between faces and keeps
+  the eyes still; nothing moves once it settles, and nothing runs with the panel closed.
+  Off in Settings ▸ General ▸ Character in the open island. Not in games or the Office.
+- **The edge island has the character too.** At rest, with nothing working or waiting,
+  the island on a screen edge shows the character's eyes in place of its grey dot, at
+  the dot's size, in the chosen colour; an agent starting brings the agents' dots back,
+  and a waiting request swells into the nub as before.
 
 ### Changed
 - New app icon: a lime character that hangs from the top edge of a black tile, the
   way the island hangs under the notch. The Dock, Finder, the DMG, the README and the
   Raycast extension all show it; `Scripts/appicon.swift` draws it from the same
   shapes as the vector master, `docs/assets/app-icon.svg`.
+
+### Fixed
+- A finished session that says nothing (no folder, no prompt, no name) no longer sits
+  in the menu for a day as a row called "session". An Antigravity CLI that started
+  logged out sent only its Stop, with no pid to prune the row by. The app and the CLI
+  both leave such a row on disk and out of the list; idle, working, waiting and
+  failed rows show as before.
 
 ## 1.74.1 - 2026-12-22
 
