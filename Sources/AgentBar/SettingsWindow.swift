@@ -126,6 +126,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var liveFeedBox: NSSwitch!
     private var collisionBox: NSSwitch!
     private var personalityBox: NSSwitch!
+    private var conductorBox: NSSwitch!
     private var screenshotBox: NSSwitch!
     private var quietPopup: NSPopUpButton!
     private var characterColorPopup: NSPopUpButton!
@@ -378,6 +379,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         liveFeedBox = SettingsChrome.toggle(target: self, action: #selector(toggleLiveFeed))
         collisionBox = SettingsChrome.toggle(target: self, action: #selector(toggleCollisions))
         personalityBox = SettingsChrome.toggle(target: self, action: #selector(togglePersonality))
+        conductorBox = SettingsChrome.toggle(target: self, action: #selector(toggleConductor))
         screenshotBox = SettingsChrome.toggle(target: self, action: #selector(toggleScreenshot))
         quietPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         quietPopup.controlSize = .small
@@ -651,6 +653,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        "AgentBar's own eyes on the island, and its body in "
                                        + "the menu bar, while no agent is working.",
                                        control: characterColorRow()),
+                    SettingsChrome.row("Character in the open island",
+                                       "Its eyes in a band over the rows, looking at the one "
+                                       + "that waits on you, or the one under the pointer. "
+                                       + "Only a picture: it never answers anything.",
+                                       control: conductorBox),
                 ]),
                 SettingsChrome.card([
                     SettingsChrome.row("Your latest screenshot in the island",
@@ -1015,6 +1022,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         liveFeedBox.state = LiveFeedView.enabled ? .on : .off
         collisionBox.state = Collisions.enabled ? .on : .off
         personalityBox.state = MascotPersonality.Prefs.enabled ? .on : .off
+        conductorBox.state = ConductorGaze.Prefs.enabled ? .on : .off
         screenshotBox.state = ScreenshotShelf.enabled ? .on : .off
         quietPopup.selectItem(withTag: QuietWatch.minutes)
         characterColorPopup.selectItem(at: CharacterColor.allCases.firstIndex(of: CharacterColor.chosen) ?? 0)
@@ -1660,6 +1668,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     @objc private func toggleModBand() {
         do { try ModBandPrefs.set(modBandBox.state == .on) }
         catch { modBandBox.state = ModBandPrefs.isOn() ? .on : .off }
+    }
+
+    @objc private func toggleConductor() {
+        ConductorGaze.Prefs.enabled = conductorBox.state == .on
+        onChange?()
     }
 
     @objc private func togglePersonality() {

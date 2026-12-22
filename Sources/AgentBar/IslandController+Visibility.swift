@@ -54,6 +54,7 @@ extension IslandController {
             pill.update(mark: pillMark)
         }
         if atEdge { checkEdgePointer(mouse); return }
+        conductorPointer(mouse)
         let inside = NSMouseInRect(mouse, IslandGeometry.hoverZone(on: screen), false)
             || (shown && NSMouseInRect(mouse, panel.frame, false))
         if !inside { lastAway = Date() }

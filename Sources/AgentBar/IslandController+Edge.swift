@@ -176,6 +176,7 @@ extension IslandController {
             panel.alphaValue = 1
         }
         watchPointer(stage != .dot && stage != .nub)
+        character?.surfacesChanged()
     }
 
     /// The nub's mascot, or the answer just given in its place for a beat.

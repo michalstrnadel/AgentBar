@@ -62,7 +62,7 @@ extension IslandController {
         let target: NSRect
         switch mode {
         case .collapsed:
-            content.topInset = 0
+            content.topInset = layoutConductor(expanded: false, animated: animated)
             // The pill is the notch's chin: one fixed width, always. Sizing it to
             // the content made it resize with every rotating verb and every
             // working↔done flip — a constant wobble in the corner of the eye that
@@ -79,7 +79,8 @@ extension IslandController {
             content.setRows([pill], resetScroll: true)
             target = IslandGeometry.frame(width: w, height: Self.pillHeight, on: screen)
         case .expanded:
-            content.topInset = 10
+            // The conductor's band, when it is up, takes the usual top inset's place.
+            content.topInset = layoutConductor(expanded: true, animated: animated)
             // The footer is pinned, not stacked: with the panel clamped at the
             // screen edge the way into Settings and Quit has to stay reachable.
             if breakShown, let game = breakGame {

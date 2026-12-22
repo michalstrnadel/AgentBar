@@ -27,10 +27,14 @@ final class IslandController: NSObject {
     /// Fed from here and drawn only here; the menu bar never sees them.
     let personality = IslandMascot()
     /// AgentBar's own face: its eyes in the resting pill while nothing works or waits
-    /// (`CharacterDriver`). Never at an edge, where the island keeps its dot.
+    /// (`CharacterDriver`), and at an edge in the resting dot, at the dot's size.
     let character: CharacterDriver?
     /// The character's frame while it has the pill's mark; nil hands it to the mascot.
     var characterFrame: CharacterFrame?
+    /// The conductor: the character in a band over the open panel's rows
+    /// (`IslandController+Conductor`, `ConductorGaze`).
+    let conductorHeader = ConductorHeaderView()
+    var conductorRun = ConductorRun()
 
     var sessions: [Session] = []
     var requests: [ApprovalRequest] = []
@@ -166,7 +170,7 @@ final class IslandController: NSObject {
     init(mascot: MascotDriver, placement: IslandPlacement = .top, character: CharacterDriver? = nil) {
         self.mascot = mascot
         self.placement = placement
-        self.character = placement.isEdge ? nil : character
+        self.character = character
         super.init()
         panel.contentView = content
         content.autoresizingMask = [.width, .height]
@@ -222,6 +226,12 @@ final class IslandController: NSObject {
             guard let self, self.mode == .expanded, self.flash == nil else { return }
             self.layout(animated: false)
         }
+        // A tripwire: the open island's conductor looks at the row it came from.
+        NotificationCenter.default.addObserver(forName: EventsIngest.ingested, object: nil, queue: .main) {
+            [weak self] note in
+            guard let kinds = note.userInfo?["kinds"] as? [String], kinds.contains("trip") else { return }
+            self?.conductorTripped(tops: note.userInfo?["tripTops"] as? [String] ?? [])
+        }
         NotificationCenter.default.addObserver(forName: Handoff.didContinue, object: nil, queue: .main) {
             [weak self] note in
             guard let source = note.userInfo?[Handoff.sessionKey] as? String,
@@ -256,13 +266,20 @@ final class IslandController: NSObject {
         character?.sink(sinkName, shown: { [weak self] in self?.characterShown ?? false },
                         anchor: { [weak self] in
                             guard let self, self.characterShown else { return nil }
+                            if let e = self.edge { return e.view.restingDotCentreOnScreen }
                             return self.pill.markCenterOnScreen
                         }) { [weak self] frame in
+            guard let self else { return }
             // Snapped to the pixel: a frame that would look the same is not drawn.
-            let snapped = frame.map(CharacterArt.islandFrame)
-            guard let self, snapped != self.characterFrame || snapped == nil else { return }
+            let snapped = frame.map(self.atEdge ? CharacterArt.edgeFrame : CharacterArt.islandFrame)
+            guard snapped != self.characterFrame || snapped == nil else { return }
             self.characterFrame = snapped
-            guard !self.atEdge, self.mode == .collapsed, self.flash == nil else { return }
+            if let e = self.edge {
+                // The resting dot's eyes; the dot itself is the same size either way.
+                e.view.setCharacter(snapped.map { CharacterArt.edgeEyes($0) })
+                return
+            }
+            guard self.mode == .collapsed, self.flash == nil else { return }
             self.pill.update(mark: self.pillMark)
         }
         if placement.isEdge { setUpEdge(placement) }
@@ -297,13 +314,17 @@ final class IslandController: NSObject {
     /// What the pill's mark shows: the character's eyes while it has the resting pill,
     /// otherwise the mascot's frame with the island's own touches on it.
     var pillMark: NSImage? {
+        // The band is folding into the pill with the eyes in it: one pair at a time.
+        if characterFrame != nil, conductorHoldsPillMark { return nil }
         if let characterFrame, !atEdge { return CharacterArt.islandEyes(characterFrame) }
         return personality.decorate(mark)
     }
 
-    /// The resting pill is up and could show the character.
+    /// The resting pill is up and could show the character — or at an edge, the
+    /// resting dot.
     var characterShown: Bool {
-        !atEdge && !hidden && !hiding && panel.isVisible && mode == .collapsed && flash == nil
+        if let e = edge { return !hidden && !hiding && panel.isVisible && e.view.stage == .dot && flash == nil }
+        return !hidden && !hiding && panel.isVisible && mode == .collapsed && flash == nil
     }
 
     /// What the pill says. The panel no longer opens by itself, so the pill is the
@@ -333,6 +354,8 @@ final class IslandController: NSObject {
         elapsedTimer = nil
         mascot.sink(sinkName, nil)
         character?.sink(sinkName, draw: nil)
+        stopConducting()
+        content.setHeader(nil, height: 0)
         personality.endGreeting()
         handoffWalk?.cancel()
         // Anything typed or played here belongs to a panel that is about to go.
@@ -397,6 +420,7 @@ final class IslandController: NSObject {
         updateOffice()
         checkBreakYield()
         rebuild(animated: true)
+        conductorObserve()
         checkQueue()
         // Inside the pill or not at all: an open panel, a flash or a pill on its
         // way out lets the finish pass unmarked.

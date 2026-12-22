@@ -42,6 +42,10 @@ final class EdgeRailView: NSView {
     private let inside = NSView()
     private let outline = CAShapeLayer()
     private let dotsLayer = CALayer()
+    /// AgentBar's own eyes in place of the grey dot while nothing works or waits
+    /// (`CharacterDriver`). The dot's size, never a point more.
+    private let characterLayer = CALayer()
+    private var characterImage: NSImage?
     let nubLayer = EdgeNubLayer()
     private let menuButton = EdgeMenuButton()
     private var buttons: [EdgeRingButton] = []
@@ -85,6 +89,9 @@ final class EdgeRailView: NSView {
         inside.wantsLayer = true
         inside.layer?.mask = outline
         inside.layer?.addSublayer(dotsLayer)
+        characterLayer.bounds = CGRect(origin: .zero, size: CharacterArt.edgeCanvas)
+        characterLayer.contentsGravity = .center
+        inside.layer?.addSublayer(characterLayer)
         inside.layer?.addSublayer(nubLayer)
         addSubview(inside)
         menuButton.target = self
@@ -121,6 +128,21 @@ final class EdgeRailView: NSView {
         geometry.dots = max(1, colours.count)
         paintDots()
         reaim()
+    }
+
+    /// The character's eyes for the resting dot, or nil to give it back to the dots.
+    /// Shown only in place of the grey dot of nobody running: an agent's coloured dot
+    /// always wins.
+    func setCharacter(_ image: NSImage?) {
+        guard image !== characterImage else { return }
+        let had = characterImage != nil
+        characterImage = image
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        characterLayer.contentsScale = scale
+        characterLayer.contents = image?.layerContents(forContentsScale: scale)
+        CATransaction.commit()
+        if had != (image != nil) { paintDots() }
     }
 
     /// Called for every sprite frame. Away from the nub it only remembers.
@@ -223,6 +245,12 @@ final class EdgeRailView: NSView {
     // MARK: - Geometry
 
     var restingDotRect: NSRect { rect(geometry.dotPose) }
+    /// The resting dot's middle on screen: where the character's eyes look from.
+    var restingDotCentreOnScreen: NSPoint? {
+        guard let window else { return nil }
+        let r = restingDotRect
+        return window.convertPoint(toScreen: convert(NSPoint(x: r.midX, y: r.midY), to: nil))
+    }
     var restingNubRect: NSRect { rect(geometry.nubPose) }
 
     private func rect(_ pose: EdgePose) -> NSRect {
@@ -397,7 +425,11 @@ final class EdgeRailView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let colours = dotColours.isEmpty ? [NSColor.white.withAlphaComponent(0.45)] : dotColours
+        // The character stands in for the grey dot of nobody running.
+        let colours = dotColours.isEmpty
+            ? (characterImage == nil ? [NSColor.white.withAlphaComponent(0.45)] : [])
+            : dotColours
+        characterLayer.isHidden = !dotColours.isEmpty || characterImage == nil
         let size = EdgeLayout.dotSize
         dotsLayer.sublayers = colours.enumerated().map { i, colour in
             let dot = CAShapeLayer()
@@ -432,6 +464,8 @@ final class EdgeRailView: NSView {
         // The dots are gone before the mascot comes, and the mascot before the rings.
         dotsLayer.position = CGPoint(x: x, y: mid)
         dotsLayer.opacity = Float(1 - EdgePose.part(pose.swell, from: 0, to: 0.35))
+        characterLayer.position = CGPoint(x: x, y: mid)
+        characterLayer.opacity = dotsLayer.opacity
         nubLayer.position = CGPoint(x: x, y: mid)
         nubLayer.opacity = !mascotShows ? 0 : Float(EdgePose.part(pose.swell, from: 0.45, to: 0.9)
                                  * (1 - EdgePose.part(pose.unfold, from: 0, to: 0.3)))
