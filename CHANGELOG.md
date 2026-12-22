@@ -3,6 +3,14 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- The desktop widgets now appear in the widget gallery. In 1.74.0 the widget extension
+  crashed the moment macOS started it, so searching for AgentBar found nothing: it was
+  linked with Swift's own entry point instead of the one app extensions start from. The
+  build now refuses a widget binary without it.
+
 ## 1.74.0 - 2026-12-20
 
 ### Added

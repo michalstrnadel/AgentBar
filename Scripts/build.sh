@@ -114,7 +114,10 @@ cp CHANGELOG.md "$APP/Contents/Resources/CHANGELOG.md"
 # An app extension is a bundle of its own: an XPC! package with an NSExtension
 # point, a binary that is application-extension safe, and — at signing time — the
 # sandbox (Scripts/widgets/AgentBarWidgets.entitlements). Its id must start with the
-# app's. WidgetKit's @main WidgetBundle supplies the entry point.
+# app's. The entry point is Foundation's _NSExtensionMain, as Xcode links it: with
+# swiftc's own main (from @main WidgetBundle) the binary starts, but ExtensionFoundation
+# traps in _EXRunningExtension._shared at launch, so the widgets never reach the
+# gallery (1.74.0). The @main bundle is still how WidgetKit finds the widgets.
 build_widgets() {
   local appex="$APP/Contents/PlugIns/AgentBarWidgets.appex"
   local wbin="$appex/Contents/MacOS/AgentBarWidgets"
@@ -122,7 +125,8 @@ build_widgets() {
   local files
   files=$(find Sources/AgentBarWidgets -name "*.swift")
   mkdir -p "$appex/Contents/MacOS"
-  local flags=(-O -parse-as-library -application-extension -framework SwiftUI -framework WidgetKit)
+  local flags=(-O -parse-as-library -application-extension -framework SwiftUI -framework WidgetKit
+                -Xlinker -e -Xlinker _NSExtensionMain)
   if [ "$NATIVE" = 1 ]; then
     swiftc "${flags[@]}" -target "$(uname -m)-apple-macos12.0" $files -o "$wbin" || return 1
   else
@@ -131,6 +135,8 @@ build_widgets() {
     lipo -create "$wbin.arm64" "$wbin.x86_64" -output "$wbin" || return 1
     rm -f "$wbin.arm64" "$wbin.x86_64"
   fi
+  # A widget binary on swiftc's own main traps at launch (see above): refuse it.
+  nm -u "$wbin" | grep -q '_NSExtensionMain' || { echo "widget binary lacks _NSExtensionMain" >&2; return 1; }
   cat > "$appex/Contents/Info.plist" <<WPLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
