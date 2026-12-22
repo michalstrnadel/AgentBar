@@ -1458,7 +1458,7 @@ ROOT="$TESTROOT/root.$$.$HOME_SEQ"
 AGENTBAR_HOME="$ROOT/" AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 REQ=""
-for _ in $(seq 100); do REQ="$(ls "$ROOT/requests.d/" 2>/dev/null | head -1)"; [ -n "$REQ" ] && break; sleep 0.1; done
+for _ in $(seq 100); do REQ="$(ls "$ROOT/requests.d/" 2>/dev/null | grep '\.json$' | head -1)"; [ -n "$REQ" ] && break; sleep 0.1; done
 check "AGENTBAR_HOME: request written under the root" '[ -n "$REQ" ]'
 [ -n "$REQ" ] && printf '{"behavior":"allow"}' > "$ROOT/answers.d/$REQ"
 wait "$hookpid"
