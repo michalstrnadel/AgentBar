@@ -5,6 +5,33 @@ All notable changes to AgentBar are documented here. This project follows
 
 ## Unreleased
 
+### Added
+- **AgentBar has a face of its own.** When no agent is working or waiting, the menu bar
+  item shows AgentBar's character, and its two eyes look out of the resting island under
+  the notch. It blinks, glances about now and then, and when the pointer comes close it
+  perks up curious and follows it. After ten quiet minutes its lids come half down; after
+  half an hour it sleeps, breathing slowly. When an agent starts, its eyes look up, go
+  round and slide out of the way so the agent's own mascot takes over; a couple of seconds
+  after the last one finishes they drop back in, and if the turn went well they land as
+  happy ^ ^ arcs. A request waiting on you gets a quick "!" and then the agent's mascot and
+  amber as before; a failed turn gets a squint and then the red mark. Every expression
+  morphs into the next. It is only a picture: a click does what it always did. In Color
+  mode its menu bar body is lime. Reduce Motion switches expressions without movement and
+  keeps the blinks, and it does nothing while the display sleeps or the screen is locked.
+- **The character reacts to what AgentBar does.** It wakes with the app and looks
+  around with a wink; its eyes go wide while Keep Mac Awake is on and it never dozes
+  off; Stop all turns them to calm flat lines until you resume; a rewind gets a look
+  back and a relieved slow blink; a tripwire or a decoy gets a suspicious squint once
+  the agents are idle; a file dragged over the island is followed and the drop gets a
+  nod; with the menu open it looks down into it; near a usage limit its lids hang a
+  little and it perks up when the limit resets; at night it gets sleepy sooner; after
+  eight hours of agent time in a day it stretches once; opening Your Day makes it
+  proud. Each moment plays at most once a minute and never over a waiting request.
+- **Pick the character's colour** in Settings ▸ General: White (the default), Lime, or
+  your macOS accent colour. It colours the eyes on the island and the body in the menu
+  bar; White keeps the menu bar mark monochrome. The "!" and a waiting request's amber
+  keep their own colours.
+
 ### Changed
 - New app icon: a lime character that hangs from the top edge of a black tile, the
   way the island hangs under the notch. The Dock, Finder, the DMG, the README and the

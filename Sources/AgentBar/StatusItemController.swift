@@ -9,6 +9,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let store: SessionStore
     private let requestStore: RequestStore
     private let mascot: MascotDriver
+    /// AgentBar's own face, drawn in place of the mascot while nothing works or waits.
+    private let character: CharacterDriver?
+    /// The mascot's last frame, kept while the character has the mark, and the
+    /// character's frame while it does (nil hands the mark back).
+    private var mascotFrame: (image: NSImage, word: String)?
+    private var characterFrame: CharacterFrame?
+    /// When the character's last frame went up, and the frame held back since — see
+    /// `CharacterArt.menuBarFrameInterval`.
+    private var characterDrawnAt: CFTimeInterval = 0
+    private var characterFrameDue: DispatchWorkItem?
 
     private var sessions: [Session] = []
     /// The pending requests as the menu shows them: the store's, plus the "Try an
@@ -17,10 +27,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     /// Stores and mascot are owned by the app so both surfaces share one poll and
     /// one animation timer.
-    init(store: SessionStore, requestStore: RequestStore, mascot: MascotDriver) {
+    init(store: SessionStore, requestStore: RequestStore, mascot: MascotDriver,
+         character: CharacterDriver? = nil) {
         self.store = store
         self.requestStore = requestStore
         self.mascot = mascot
+        self.character = character
         super.init()
     }
 
@@ -44,12 +56,59 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         UpdateChecker.shared.startPeriodicChecks()
         applyHotKeyState()
         mascot.sink("statusItem") { [weak self] image, word in
-            guard let button = self?.statusItem.button else { return }
-            button.image = image
-            button.title = word.isEmpty ? "" : " \(word)…"
-            if !word.isEmpty { button.imagePosition = .imageLeft }
+            self?.mascotFrame = (image, word)
+            self?.drawMark()
+        }
+        character?.sink("statusItem", shown: { [weak self] in self?.statusItem.isVisible == true },
+                        anchor: { [weak self] in
+                            guard let self, self.statusItem.isVisible,
+                                  let frame = self.statusItem.button?.window?.frame else { return nil }
+                            return NSPoint(x: frame.midX, y: frame.midY)
+                        }) { [weak self] frame in
+            // Snapped to the pixel: a frame that would look the same is not drawn.
+            let snapped = frame.map(CharacterArt.menuBarFrame)
+            guard let self, snapped != self.characterFrame || snapped == nil else { return }
+            self.characterFrame = snapped
+            self.drawCharacterFrame()
         }
         applyPresentation()
+    }
+
+    /// Paced: a frame that comes too soon after the last waits for its turn, and the
+    /// latest frame is what goes up then, so a move always ends where it should. The
+    /// mark handed back to the mascot goes at once.
+    private func drawCharacterFrame() {
+        let now = CACurrentMediaTime()
+        let wait = characterDrawnAt + CharacterArt.menuBarFrameInterval - now
+        guard characterFrame != nil, wait > 0 else {
+            characterFrameDue?.cancel()
+            characterFrameDue = nil
+            drawMark()
+            return
+        }
+        guard characterFrameDue == nil else { return }
+        let due = DispatchWorkItem { [weak self] in
+            self?.characterFrameDue = nil
+            self?.drawMark()
+        }
+        characterFrameDue = due
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: due)
+    }
+
+    /// The character while it has the mark, the mascot's frame otherwise. Only the
+    /// image changes: the button, its menu and its click are the same either way.
+    private func drawMark() {
+        guard let button = statusItem.button else { return }
+        if let characterFrame {
+            button.image = CharacterArt.menuBarImage(characterFrame, color: !IconColor.system)
+            if !button.title.isEmpty { button.title = "" }
+            characterDrawnAt = CACurrentMediaTime()
+            return
+        }
+        guard let frame = mascotFrame else { return }
+        button.image = frame.image
+        button.title = frame.word.isEmpty ? "" : " \(frame.word)…"
+        if !frame.word.isEmpty { button.imagePosition = .imageLeft }
     }
 
     /// A new session snapshot. Drawing the mark is the mascot's job; this only has
@@ -89,6 +148,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             d.set(slot, forKey: positionKey)
         }
         statusItem.isVisible = show
+        character?.surfacesChanged()
     }
 
     // MARK: - Global Allow/Deny shortcut (opt-in)

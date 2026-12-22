@@ -41,7 +41,8 @@ extension IslandController {
         let mouse = NSEvent.mouseLocation
         // The eyes ride this same poll rather than a loop of their own, and only
         // look from a pill that is on screen and showing its mark.
-        let looking = shown && !atEdge && mode == .collapsed && !hidden
+        // Not while the character has the pill: its eyes are its own (`CharacterDriver`).
+        let looking = shown && !atEdge && mode == .collapsed && !hidden && characterFrame == nil
         // A session waiting on the person is worth a look of its own: its app's
         // window, when the window server says where that is (`SessionWindow`).
         let target = looking
@@ -50,7 +51,7 @@ extension IslandController {
             : nil
         if personality.look(pointer: mouse, from: looking ? pill.markCenterOnScreen : nil, target: target),
            mode == .collapsed {
-            pill.update(mark: personality.decorate(mark))
+            pill.update(mark: pillMark)
         }
         if atEdge { checkEdgePointer(mouse); return }
         let inside = NSMouseInRect(mouse, IslandGeometry.hoverZone(on: screen), false)
@@ -112,6 +113,7 @@ extension IslandController {
             }
             hidden = true
             hide(animated: animated, after: fold ? Self.closeDuration : 0)
+            character?.surfacesChanged()
             return
         }
         hidden = false

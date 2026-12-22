@@ -71,7 +71,7 @@ extension IslandController {
             // inward, and a pill matching it to the point leaves little ears
             // sticking past the curve on the real screen.
             let w = IslandGeometry.notch(on: screen).map { $0.width - 10 } ?? 200
-            pill.configure(mark: flash == nil ? personality.decorate(mark) : nil, text: pillText,
+            pill.configure(mark: flash == nil ? pillMark : nil, text: pillText,
                            count: flash == nil ? visibleSessions.count : 0,
                            height: Self.pillHeight,
                            width: w - IslandContentView.hPad * 2, tint: flash?.tint)
@@ -175,5 +175,6 @@ extension IslandController {
         content.alphaValue = 1
         panel.orderFront(nil)
         content.needsDisplay = true
+        character?.surfacesChanged()
     }
 }

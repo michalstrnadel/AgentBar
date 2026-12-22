@@ -120,6 +120,16 @@ open "build/AgentBar.app"
    (`~/.agentbar/widget/`, nothing else), and a tap only opens an `agentbar://`
    link that shows something. No widget may approve, deny, answer, defer or run
    anything, and the app asks WidgetKit for a reload only when what they show changed.
+   **The character** (`CharacterState`, `CharacterMotion`, `CharacterDriver`, `CharacterArt`, `CharacterCues`) is AgentBar's own
+   face, not a surface: it is drawn only in the menu bar item and in the resting island
+   under the notch, and only while nothing works or waits. It never grows the island by a
+   point, never stands in for a waiting request (it may announce one with a "!" for under
+   a second; the request is the agent's own mark and amber), and never opens, answers or
+   takes focus — a click on it is a click on the item it is drawn in. An agent starting
+   sends it out of the way; edge islands keep their dot. `CharacterCues` lets it react
+   to what AgentBar does (Keep Mac Awake, Stop all, a rewind, a tripwire, a drop, the
+   menu, usage, Your Day): it reacts, never acts — every cue is something that already
+   happened, and its only output is a face.
    `RuleSheet` is a sheet on Settings, not a fourth surface: it is modal to a window
    the user already opened and it closes when it is answered.
    **Keep Mac Awake** (`KeepAwake`) is the cup in the island's footer and a row in
