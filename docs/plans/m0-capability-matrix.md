@@ -21,7 +21,7 @@ Last updated: 2026-12-19 (M1).
 | OpenCode | user `message.updated` | `tool.execute.before` `bash` (in-process, ≤ 300 ms) | yes | wired (`opencode/agentbar.js`, loads the installed engine) |
 | Antigravity, Aider, Amp, Cline, goose | — | — | — | no pre-tool hook AgentBar uses yet; the work tree is still covered by another harness's points in the same repo |
 | Cloud agents (Cursor cloud, Devin, Codex cloud) | — | — | — | not on this Mac |
-| Raycast Agents | expected via the CLIs it runs (Claude Code, Codex) | expected | expected | **to measure in M6** |
+| Raycast Agents | unknown: its docs don't say whether it runs the CLIs with the user's settings | unknown | unknown | **to measure** (needs the Raycast Agents app and an account) |
 
 Performance (incremental point, `Scripts/test/rewind-perf.sh`, M-series Mac,
 2026-12-19): 546 files p50/p95 61/68 ms · 10k files 95/109 ms · 50k files 149/170 ms.
