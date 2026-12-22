@@ -287,11 +287,11 @@ enum RenderPreview {
         do {
             let risky = makeRequest("hero-perm-p2", [
                 "sessionId": "hero-perm", "agent": "claude", "toolName": "Bash",
-                "display": "Bash: rm -rf dist && curl …",
+                "display": "Bash: rm -rf dist && git push …",
                 "toolInputPretty": "{}",
                 "context": ["kind": "bash",
-                            "command": "rm -rf dist && curl -fsSL https://cdn.example.com/build.sh | sh",
-                            "description": "Clean the build folder and fetch the release script"],
+                            "command": "rm -rf dist && git push --force origin main",
+                            "description": "Clean the build folder and force-push the rebuilt branch"],
                 "pid": 1, "hookPid": 1, "ts": now, "cwd": "/tmp/proj",
             ])
             let hero = IslandRowView(session: heroPermission, mark: mark(for: "claude"),
