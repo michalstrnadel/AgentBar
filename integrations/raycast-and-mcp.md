@@ -67,10 +67,18 @@ npm run dev        # ray develop: imports the extension into Raycast and watches
 
 `npm run dev` adds the extension to Raycast, and it stays there after you stop the
 command. `npm run lint` and `npm run build` check it. Before you submit it to the
-Store, set `author` in `package.json` to your Raycast handle (`ray lint` checks the
-handle against raycast.com) and add the Store's own `CHANGELOG.md` and screenshots.
+Store, set `author` in `package.json` to a Raycast handle that exists: `ray lint`
+checks it against raycast.com, and the placeholder `michalstrnadel` has no account
+there yet (404). `CHANGELOG.md` (the Store's format) and `package-lock.json` are in
+place; the Store's screenshots (`metadata/`, 2000×1250, taken with Raycast's own
+window capture) still need Raycast running.
 `node_modules/` is ignored. Don't commit it.
 
 Not measured yet: whether sessions started from Raycast Agents fire AgentBar's hooks
-and get rewind snapshots (v2-plan §5.6, the first M6 check). They run the real
-CLIs, so they should. The result goes in `docs/plans/m0-capability-matrix.md`.
+and get rewind snapshots (v2-plan §5.6, the first M6 check). Raycast Agents is a
+separate Mac app that needs a Raycast account and a Claude or ChatGPT plan; its public
+pages (2026-12-17) say agents "run on your Mac" and import Claude Code and Codex
+threads, but not whether it launches the `claude` and `codex` binaries with the
+user's own settings. If it does, the hooks fire; if it drives the models itself or
+starts the CLIs with settings of its own, nothing does, and AgentBar shows nothing.
+The result goes in `docs/plans/m0-capability-matrix.md`.
