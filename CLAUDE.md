@@ -174,7 +174,10 @@ open "build/AgentBar.app"
    **Allow all N** (`ApprovalBatch`) is a click, not a rule: it answers only the
    identical requests on screen when it was drawn, each as the person's own row.
    **Try an approval** (`DemoApproval`) is a request on screen only — it answers
-   nothing because nothing waits on it.
+   nothing because nothing waits on it. The welcome tour's Stop and Rewind demos
+   (`TourDemo`, `WelcomeTryPageView`) are drawn in the welcome window from made-up
+   data: they never ask `PauseSwitch`, write the `paused` file or run the snapshot
+   engine, and the tour's pages turn inside that one window.
    A rule has three modes and the middle one is the point: **watching** matches,
    works out the answer, writes it down and answers nothing, so an approving rule
    can be judged on a week of what it *would* have done before it speaks. New rules

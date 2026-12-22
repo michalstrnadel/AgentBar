@@ -3,6 +3,25 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.76.0 - 2026-12-22
+
+### Added
+- **The welcome window is a short tour.** It still opens once on a fresh install and
+  afterwards only from the menu's Appearance…, but it now turns over four pages in the
+  same window: where AgentBar shows itself (what the window held before), which agents
+  it found and whether their hooks are wired, with a **Wire…** that opens the same
+  changes sheet as the switch in Settings ▸ Agents, three things to try, and six more
+  things it does with where to find each. Back and Next move between them, "2 of 4"
+  says where you are, and Skip, Done or Esc close it from any page.
+- **Try it, safely.** Besides Try an approval, the third page shows Stop all and
+  Rewind. Both play in the window, on made-up data: the stopped island and its held
+  resume, and a project's rewind line with a held rewind button. Nothing stops, no
+  stop file is written, no file moves and no snapshot is read.
+- **The character guides the tour.** It sits at the top of every page, looks at the
+  pointer, and reacts to what you do there: a hello when the window opens, a perk at
+  each page, a nod when you allow the demo request, flat lines while the demo stop
+  holds, and the rewind look after the demo rewind. It does nothing by itself.
+
 ## 1.75.1 - 2026-12-22
 
 ### Fixed

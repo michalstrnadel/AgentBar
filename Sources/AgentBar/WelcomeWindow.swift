@@ -1,8 +1,13 @@
 import Cocoa
 
-/// First-run window: says where AgentBar lives, lets the user pick the surface it
-/// shows itself on, and names the agents whose hooks were wired. Shown on the
-/// first launch, on later ones only if the user ticks the box, and from the menu.
+/// First-run window: a short tour of four pages in one window (`WelcomePage`) — where
+/// AgentBar shows itself, which agents it is wired into, three demos to try, and what
+/// else it does. Shown on the first launch, on later ones only if the user ticks the
+/// box, and from the menu. The pages turn over inside this window; nothing opens a
+/// second one, and Skip, Done or Esc close it from anywhere.
+///
+/// The character is the guide (`WelcomeGuideView`): a driver of the window's own,
+/// which reacts to what the person does on the pages and never does anything itself.
 final class WelcomeWindow: NSObject, NSWindowDelegate {
     static let shared = WelcomeWindow()
 
@@ -63,28 +68,37 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     private var todayCaption: NSTextField!
     private var displayCaption: NSTextField!
     private var modeCaption: NSTextField!
-    private var wiredLabel: NSTextField!
-    private var changesButton: NSButton!
-    private var showBox: NSButton!
     private var headline: NSTextField!
+    private var blurb: NSTextField!
     private var quitButton: NSButton!
-    private var tryButton: NSButton!
-    private var tryCaption: NSTextField!
-    /// What **Try an approval** has on screen, so its directions follow the island
-    /// when the island is moved while the request waits.
-    private var trying: Trial?
+    private var skipButton: NSButton!
+    private var backButton: NSButton!
+    private var nextButton: NSButton!
+    private var indicator: NSTextField!
+    private var pageHost: NSView!
+    private var pageViews: [WelcomePage: NSView] = [:]
+    private var agentsPage: WelcomeAgentsPageView!
+    private var tryPage: WelcomeTryPageView!
+    private var morePage: WelcomeMorePageView!
+    private var guideView: WelcomeGuideView!
+    private(set) var page: WelcomePage = .appearance
+    private var firstRun = false
     /// A driver of its own, fed a canned session, so the preview animates whether
     /// or not anything real is running.
     private let mascot = MascotDriver()
+    /// The guide's own copy of the character: never fed a session, so it is always
+    /// present, and moved only by `react`.
+    private let guide = CharacterDriver()
 
     /// `firstRun` is the launch that greets a new install. From the menu or a link
     /// the same window is the Appearance window, and greeting someone who has used
-    /// the app for months as if they had just installed it reads as a bug.
+    /// the app for months as if they had just installed it reads as a bug. Either way
+    /// it opens on the first page.
     func show(firstRun: Bool = false) {
         if window == nil { build() }
-        window?.title = firstRun ? "Welcome to AgentBar" : "AgentBar Appearance"
-        headline.stringValue = firstRun ? "AgentBar is running." : "Where AgentBar shows itself"
+        self.firstRun = firstRun
         quitButton.isHidden = !firstRun
+        turn(to: .appearance, animated: false)
         reload()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -92,11 +106,35 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             self?.preview.set(image: image, word: word)
         }
         updatePreviewMascot()
+        guide.sink("welcome-guide", shown: { [weak self] in self?.window?.isVisible == true },
+                   anchor: { [weak self] in self?.guideView.eyesOnScreen },
+                   draw: { [weak self] f in self?.guideView.pose = f })
+        react(.hello)
     }
 
     private func updatePreviewMascot() {
         mascot.update(sessions: [Session(preview: .thinking, project: "AgentBar", label: "Thinking…")],
                       systemColor: IconColor.system)
+    }
+
+    // MARK: - The guide
+
+    /// What the person just did, for the guide's face. Each is something that already
+    /// happened on these pages; the only thing that follows is an expression.
+    enum Reaction { case hello, turned, arrivedLast, nod, stopped, resumed, rewound }
+
+    func react(_ r: Reaction) {
+        guide.cue { state, now in
+            switch r {
+            case .hello: state.cue(.hello, now: now)
+            case .turned: state.cue(.perk, now: now)
+            case .arrivedLast: state.cue(.proud, now: now)
+            case .nod: state.cue(.nod, now: now)
+            case .stopped: state.paused(true, now: now)
+            case .resumed: state.paused(false, now: now)
+            case .rewound: state.cue(.rewound, now: now)
+            }
+        }
     }
 
     // MARK: - Build
@@ -114,14 +152,28 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         w.isReleasedWhenClosed = false
         w.delegate = self
         w.center()
+        window = w
 
-        let stack = NSStackView(views: [header(), previewBox(), picker(), placementPicker(),
-                                        displayPickerRow(), todayStripRow(), colorPicker(), footer()])
+        agentsPage = WelcomeAgentsPageView(width: Self.rowWidth)
+        agentsPage.onWire = { [weak self] row in self?.wire(row) }
+        agentsPage.onShowChanges = { [weak self] in
+            guard let window = self?.window else { return }
+            ConfigChangesSheet.present(on: window)
+        }
+        tryPage = WelcomeTryPageView(width: Self.rowWidth)
+        tryPage.onReact = { [weak self] r in self?.react(r) }
+        tryPage.onResize = { [weak self] in self?.refit() }
+        morePage = WelcomeMorePageView(width: Self.rowWidth)
+        pageViews = [.appearance: appearancePage(), .agents: agentsPage, .tryIt: tryPage, .more: morePage]
+
+        pageHost = NSView()
+        pageHost.translatesAutoresizingMaskIntoConstraints = false
+        pageHost.widthAnchor.constraint(equalToConstant: Self.rowWidth).isActive = true
+
+        let stack = NSStackView(views: [header(), pageHost, footer()])
         stack.orientation = .vertical
         stack.alignment = .leading
-        // Tight on purpose: with the island on this is seven groups, and all of them
-        // have to clear the menu bar and the Dock of a 13-inch display.
-        stack.spacing = 12
+        stack.spacing = 14
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -134,9 +186,21 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: w.contentView!.bottomAnchor),
             stack.widthAnchor.constraint(equalToConstant: Self.contentWidth),
         ])
-        window = w
-        refit()
+        turn(to: .appearance, animated: false)
         w.center()
+    }
+
+    /// The first page: what today's window was — the mode, where the island sits,
+    /// which display, the day along its bottom, the icon colour.
+    private func appearancePage() -> NSView {
+        let col = NSStackView(views: [previewBox(), picker(), placementPicker(),
+                                      displayPickerRow(), todayStripRow(), colorPicker()])
+        col.orientation = .vertical
+        col.alignment = .leading
+        // Tight on purpose: with the island on this is six groups, and all of them
+        // have to clear the menu bar and the Dock of a 13-inch display.
+        col.spacing = 12
+        return col
     }
 
     /// Sizes the window to what it holds, growing down from its title bar — and back
@@ -151,32 +215,28 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     }
 
     private func header() -> NSView {
-        let icon = NSImageView()
-        icon.image = NSApp.applicationIconImage
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.translatesAutoresizingMaskIntoConstraints = false
+        guideView = WelcomeGuideView(frame: NSRect(origin: .zero, size: WelcomeGuideView.size))
+        guideView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 64),
-            icon.heightAnchor.constraint(equalToConstant: 64),
+            guideView.widthAnchor.constraint(equalToConstant: WelcomeGuideView.size.width),
+            guideView.heightAnchor.constraint(equalToConstant: WelcomeGuideView.size.height),
         ])
 
-        let title = NSTextField(labelWithString: "AgentBar is running.")
+        let title = NSTextField(labelWithString: "AgentBar is running")
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         headline = title
-        let body = NSTextField(wrappingLabelWithString:
-            "It watches your AI coding sessions and tells you the moment one needs "
-            + "you. Pick where it should show them — you can change this any time "
-            + "from the menu.")
+        let body = NSTextField(wrappingLabelWithString: WelcomePage.appearance.blurb)
         body.font = .systemFont(ofSize: NSFont.systemFontSize)
         body.textColor = .secondaryLabelColor
-        body.preferredMaxLayoutWidth = Self.rowWidth - 78 // icon + spacing
+        body.preferredMaxLayoutWidth = Self.rowWidth - 78 // guide + spacing
+        blurb = body
 
         let text = NSStackView(views: [title, body])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 4
 
-        let row = NSStackView(views: [icon, text])
+        let row = NSStackView(views: [guideView, text])
         row.orientation = .horizontal
         row.alignment = .top
         row.spacing = 14
@@ -345,58 +405,107 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         return row
     }
 
+    /// Quit (first run only) and Skip on the left; where you are, Back and Next on
+    /// the right. Return is Next, and Done on the last page.
     private func footer() -> NSView {
-        wiredLabel = NSTextField(wrappingLabelWithString: " ")
-        wiredLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        wiredLabel.textColor = .secondaryLabelColor
-        wiredLabel.preferredMaxLayoutWidth = Self.rowWidth
-
-        // The install that just ran edited files of the user's. Saying which agents
-        // it wired is half of being honest about that; the other half is one click
-        // to the exact lines, and where the originals went.
-        changesButton = SettingsChrome.smallButton("See what changed…", target: self,
-                                                   action: #selector(showChanges))
-        changesButton.isHidden = true
-
-        // One request, answered the way every one is — through the installed hook
-        // once it is in (`ApprovalSelfTest`), a made-up one before (`DemoApproval`).
-        // It opens nothing: it waits where a real one would.
-        tryButton = SettingsChrome.smallButton("Try an approval", target: self, action: #selector(tryApproval))
-        tryCaption = NSTextField(wrappingLabelWithString: "A request to answer before any agent asks. Nothing runs.")
-        tryCaption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        tryCaption.textColor = .secondaryLabelColor
-        tryCaption.preferredMaxLayoutWidth = Self.rowWidth - 140
-        let tryRow = NSStackView(views: [tryButton, tryCaption])
-        tryRow.orientation = .horizontal
-        tryRow.alignment = .firstBaseline
-        tryRow.spacing = 10
-        DemoApproval.shared.onFinish = { [weak self] how in self?.demoFinished(how) }
-
-        showBox = NSButton(checkboxWithTitle: "Show this window on launch",
-                           target: self, action: #selector(toggleShowOnLaunch))
-
         let quit = NSButton(title: "Quit", target: NSApp, action: #selector(NSApplication.terminate(_:)))
         quit.bezelStyle = .rounded
         quitButton = quit
-        let close = NSButton(title: "Close", target: self, action: #selector(closeClicked))
-        close.bezelStyle = .rounded
-        close.keyEquivalent = "\r"
+        skipButton = NSButton(title: "Skip", target: self, action: #selector(closeClicked))
+        skipButton.bezelStyle = .rounded
+        skipButton.toolTip = "Close the tour. It is in the menu under Appearance… whenever you want it."
+
+        indicator = NSTextField(labelWithString: "")
+        indicator.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        indicator.textColor = .secondaryLabelColor
+
+        backButton = NSButton(title: "Back", target: self, action: #selector(backClicked))
+        backButton.bezelStyle = .rounded
+        nextButton = NSButton(title: "Next", target: self, action: #selector(nextClicked))
+        nextButton.bezelStyle = .rounded
+        nextButton.keyEquivalent = "\r"
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [quit, showBox, spacer, close])
+        let buttons = NSStackView(views: [quit, skipButton, spacer, indicator, backButton, nextButton])
         buttons.orientation = .horizontal
+        buttons.alignment = .centerY
         buttons.spacing = 10
+        buttons.setCustomSpacing(14, after: indicator)
         buttons.translatesAutoresizingMaskIntoConstraints = false
         buttons.widthAnchor.constraint(equalToConstant: Self.rowWidth).isActive = true
+        return buttons
+    }
 
-        let col = NSStackView(views: [wiredLabel, changesButton, tryRow, buttons])
-        col.orientation = .vertical
-        col.alignment = .leading
-        col.spacing = 10
-        col.setCustomSpacing(6, after: wiredLabel)
-        col.setCustomSpacing(14, after: tryRow)
-        return col
+    // MARK: - Pages
+
+    @objc private func nextClicked() {
+        guard let next = page.advanced() else { return closeClicked() }
+        turn(to: next, animated: true)
+    }
+
+    @objc private func backClicked() {
+        turn(to: page.retreated(), animated: true)
+    }
+
+    /// One page out, the next in. A fade, and nothing else: no slide, so Reduce Motion
+    /// has nothing to take away but the fade's length.
+    private func turn(to next: WelcomePage, animated: Bool) {
+        guard let host = pageHost, let view = pageViews[next] else { return }
+        let changed = next != page || host.subviews.isEmpty
+        // A demo stop or rewind belongs to the page it was started on.
+        if next != .tryIt, page == .tryIt { tryPage.leave() }
+        page = next
+        if changed {
+            host.subviews.forEach { $0.removeFromSuperview() }
+            view.translatesAutoresizingMaskIntoConstraints = false
+            host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: host.topAnchor),
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            ])
+        }
+        headline.stringValue = next == .appearance
+            ? (firstRun ? "AgentBar is running" : "Where AgentBar shows itself")
+            : next.title
+        blurb.stringValue = next.blurb
+        window?.title = firstRun ? "Welcome to AgentBar"
+            : next == .appearance ? "AgentBar Appearance" : "AgentBar · \(next.title)"
+        indicator.stringValue = next.indicator
+        backButton.isHidden = next.isFirst
+        skipButton.isHidden = !next.showsSkip
+        nextButton.title = next.primaryTitle
+        switch next {
+        case .appearance: reload()
+        case .agents: agentsPage.reload()
+        case .tryIt: tryPage.reload()
+        case .more: morePage.reload()
+        }
+        refit()
+        guard changed, animated else { return }
+        react(next.isLast ? .arrivedLast : .turned)
+        view.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.12 : 0.2
+            view.animator().alphaValue = 1
+        }
+    }
+
+    /// One click on an agent's **Wire…**: the same sheet Settings ▸ Agents opens on
+    /// its switch, which shows what would change and writes only on Apply.
+    private func wire(_ row: WelcomeAgents.Row) {
+        guard let window else { return }
+        ConfigChangesSheet.present(on: window, agent: row.id, name: row.name, wire: true) { [weak self] applied in
+            guard let self else { return }
+            self.agentsPage.reload()
+            self.refit()
+            if applied {
+                self.react(.nod)
+                Diagnostics.runInBackground()
+            }
+        }
     }
 
     // MARK: - State
@@ -411,7 +520,6 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         }
         preview.mode = mode
         modeCaption.stringValue = Self.modeCaption(mode)
-        showBox.state = Self.showOnLaunch ? .on : .off
         // Same rule as the display picker: no island, nothing to decorate.
         todayRow.isHidden = !mode.showsIsland
         todayTotalBox.state = TodayStripView.showsTotal ? .on : .off
@@ -419,8 +527,8 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         todayCaption.stringValue = todayCaptionText()
         reloadPlacementRow(mode: mode, placements: IslandPlacement.chosen)
         reloadDisplayRow(mode: mode)
-        if let trying { tryCaption.stringValue = Self.waitingCaption(trying) }
-        refreshWired()
+        tryPage?.reload()
+        morePage?.reload()
     }
 
     /// The island's own line says only what the choice is; where it sits and what
@@ -469,21 +577,11 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     }
 
     /// The install pass runs off the main queue and usually finishes after this
-    /// window is up, so the line fills in when it reports done.
+    /// window is up, so the agents page fills in when it reports done.
     func refreshWired() {
-        guard wiredLabel != nil else { return }
-        let names = HookInstaller.wired.map { Agent.byID($0).name }
-        wiredLabel.stringValue = names.isEmpty
-            ? (HookInstaller.finished
-                ? "No agents wired yet. Install Claude Code, Codex, Gemini CLI or another supported "
-                  + "agent and relaunch AgentBar; Settings ▸ Diagnostics shows what it looked for."
-                : "Setting up hooks…")
-            : "Hooks wired up for: " + names.joined(separator: ", ")
-                + ". New sessions show up from now on; ones already open started before the hooks."
-        // Only once there is something to show: a machine where every file was
-        // already wired has no diff, and a button that opens an empty sheet is noise.
-        changesButton.isHidden = !FileManager.default.fileExists(atPath: ConfigBackup.defaultLog.path)
-        // The line can grow after the window is up (the install pass reports late),
+        guard agentsPage != nil else { return }
+        agentsPage.reload()
+        // The list can grow after the window is up (the install pass reports late),
         // so the window re-fits rather than clipping it.
         refit()
     }
@@ -514,10 +612,6 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         updatePreviewMascot()
     }
 
-    @objc private func toggleShowOnLaunch() {
-        Self.showOnLaunch = showBox.state == .on
-    }
-
     /// Which request **Try an approval** raised.
     enum Trial { case real, demo }
 
@@ -533,65 +627,6 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// A real one when the hooks are in: the installed permission hook raises a
-    /// request exactly as an agent's would, the card is the real card, and your
-    /// answer goes back through the real path — to a command nobody runs. Until
-    /// the hooks are in, the demo stands in, and says it is one.
-    @objc private func tryApproval() {
-        if HookInstaller.finished, HookInstaller.resolvedNode != nil,
-           FileManager.default.fileExists(atPath: HookInstaller.installedHooks
-               .appendingPathComponent("claude/permission.js").path) {
-            tryButton.isEnabled = false
-            trying = .real
-            sayTry(Self.waitingCaption(.real))
-            ApprovalSelfTest.run(timeout: 120) { [weak self] outcome in
-                self?.trying = nil
-                self?.tryButton?.isEnabled = true
-                switch outcome {
-                case .answered(let how):
-                    self?.sayTry((how == "allow" ? "✓ Allowed" : "✕ Denied")
-                        + " — through the same hook every agent uses. Nothing ran: the command "
-                        + "had no agent behind it.")
-                default:
-                    self?.sayTry(outcome.line)
-                }
-            }
-            return
-        }
-        DemoApproval.shared.start()
-        guard DemoApproval.shared.isActive else { return }
-        tryButton.isEnabled = false
-        trying = .demo
-        sayTry(Self.waitingCaption(.demo))
-    }
-
-    private func demoFinished(_ how: String) {
-        // The window may be closed by now; the demo ended all the same.
-        trying = nil
-        tryButton?.isEnabled = true
-        let what: String
-        switch how {
-        case "allow", "always": what = "✓ Allowed."
-        case "deny": what = "✕ Denied."
-        case "defer": what = "Handed back to the terminal."
-        default: what = "The demo timed out, the way a real request does."
-        }
-        sayTry(how == "expired" ? what
-            : what + " That's the whole thing — and nothing ran: it was a demo.")
-    }
-
-    /// The line beside the button runs to two rows once it has something to say, and
-    /// the window makes room for it.
-    private func sayTry(_ line: String) {
-        tryCaption?.stringValue = line
-        refit()
-    }
-
-    @objc private func showChanges() {
-        guard let window else { return }
-        ConfigChangesSheet.present(on: window)
-    }
-
     @objc private func closeClicked() {
         window?.performClose(nil)
     }
@@ -603,6 +638,9 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         // timer would keep ticking at 12.5 fps forever, rendering frames for zero
         // sinks. An empty session set stops every timer; show() re-seeds it.
         mascot.update(sessions: [], systemColor: IconColor.system)
+        // A demo stop or rewind ends with the window; a demo approval runs out on its own.
+        tryPage.leave()
+        guide.sink("welcome-guide", draw: nil)
     }
 }
 
@@ -819,27 +857,24 @@ final class PresentationPreview: NSView {
     }
 }
 
+
 extension WelcomeWindow {
-    /// The window as it looks in `mode`, drawn to an image without opening it and
-    /// **without saving the choice** — the radios, preview and captions are set
-    /// for the picture only, and neither `Presentation.current` nor
+    /// The window's first page as it looks in `mode`, drawn to an image without
+    /// opening it and **without saving the choice** — the radios, preview and captions
+    /// are set for the picture only, and neither `Presentation.current` nor
     /// `IslandPlacement.chosen` is ever written. What the
     /// demo generator (`Scripts/demo/feature-gifs.swift`) draws the appearance
     /// scene from; `radioFrames` says where each choice sits, so a pointer can land
     /// on it. Frames are in the image's own coordinates, bottom-left origin, points.
-    /// `wired` stands in for what the installer reports: a process that never ran
-    /// the install pass would otherwise draw "Setting up hooks…".
+    /// `wired` is accepted for the callers that pass it; the agents it names live on
+    /// the second page, which is not in this picture.
     func renderForVerification(mode: Presentation, mark: NSImage?, word: String,
                                wired: [String] = [],
                                placements: [IslandPlacement] = IslandPlacement.chosen)
         -> (image: NSBitmapImageRep, radioFrames: [NSRect])? {
         if window == nil { build() }
+        turn(to: .appearance, animated: false)
         reload()
-        if !wired.isEmpty {
-            wiredLabel.stringValue = "Hooks wired up for: "
-                + wired.map { Agent.byID($0).name }.joined(separator: ", ")
-                + ". New sessions show up from now on; ones already open started before the hooks."
-        }
         for (i, b) in radios.enumerated() { b.state = Presentation.allCases[i] == mode ? .on : .off }
         preview.mode = mode
         if let mark { preview.set(image: mark, word: word) }
@@ -847,16 +882,29 @@ extension WelcomeWindow {
         todayRow.isHidden = !mode.showsIsland
         reloadPlacementRow(mode: mode, placements: placements)
         reloadDisplayRow(mode: mode)
-        guard let root = window?.contentView?.superview ?? window?.contentView else { return nil }
-        root.layoutSubtreeIfNeeded()
-        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return nil }
-        root.cacheDisplay(in: root.bounds, to: rep)
+        guard let (rep, root) = snapshot() else { return nil }
         let frames = radios.map { b -> NSRect in
             var r = b.convert(b.bounds, to: root)
             if root.isFlipped { r.origin.y = root.bounds.height - r.maxY }
             return r
         }
         return (rep, frames)
+    }
+
+    /// Any page, drawn without opening the window — for the test that every page
+    /// clears a 13-inch display.
+    func renderPage(_ p: WelcomePage) -> NSBitmapImageRep? {
+        if window == nil { build() }
+        turn(to: p, animated: false)
+        return snapshot()?.0
+    }
+
+    private func snapshot() -> (NSBitmapImageRep, NSView)? {
+        guard let root = window?.contentView?.superview ?? window?.contentView else { return nil }
+        root.layoutSubtreeIfNeeded()
+        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return nil }
+        root.cacheDisplay(in: root.bounds, to: rep)
+        return (rep, root)
     }
 }
 
