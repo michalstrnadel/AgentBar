@@ -200,6 +200,9 @@ function sessions({ prune = true } = {}) {
     // that never heard of the field is showing a live session, and the app has
     // always shown it — this CLI hid it, so the two halves disagreed about one file.
     if (s.started === false) continue;
+    // SessionStore.isHollow: a finished row with no folder, project, prompt or
+    // label says nothing and focuses nothing, so neither half shows it.
+    if (s.state === "done" && !displayName(s.agent_name) && !s.cwd && !s.project && !s.prompt && !s.label) continue;
     s.id = f.slice(0, -".json".length);
     // Session.displayName: the name a writer chose, cleaned before anything prints
     // it — raw, an ESC in `agent_name` reached the terminal through `status`.
