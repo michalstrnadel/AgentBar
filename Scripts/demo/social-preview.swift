@@ -65,11 +65,11 @@ func text(_ s: String, _ font: NSFont, _ c: NSColor, x: CGFloat, baseline: CGFlo
     attr.draw(at: NSPoint(x: x, y: baseline - font.ascender))
 }
 text("AgentBar", .systemFont(ofSize: 194, weight: .bold), color(0x262421), x: 170, baseline: 860, kern: -5.5)
-text("One approval queue for every", .systemFont(ofSize: 64, weight: .regular),
+text("Stop and rewind your coding agents,", .systemFont(ofSize: 64, weight: .regular),
      color(0x6D655C), x: 178, baseline: 975, kern: -0.8)
-text("AI coding agent.", .systemFont(ofSize: 64, weight: .regular),
+text("wherever they run.", .systemFont(ofSize: 64, weight: .regular),
      color(0x6D655C), x: 178, baseline: 1055, kern: -0.8)
-text("Menu bar or notch · Allow/Deny in one click · Your Day", .monospacedSystemFont(ofSize: 34, weight: .regular),
+text("Stop all · Rewind any turn · Answer from one place", .monospacedSystemFont(ofSize: 34, weight: .regular),
      color(0x998C80), x: 182, baseline: 1160)
 
 // Four agent dots beside the icon: Claude, Codex, Copilot, Antigravity.

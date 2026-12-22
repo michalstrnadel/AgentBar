@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- AgentBar app icon: a character hanging from the top edge, the way the island hangs under the notch.
+       Tile 100..924 (macOS icon grid), corner radius 186; the body spans the tile's straight top edge (286..738).
+       The black is the tile minus the body (mask), so no seam where the two meet. -->
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <mask id="cut"><rect width="1024" height="1024" fill="#fff"/>
+      <path d="M286,40 H738 V488 a112,112 0 0 1 -112,112 H398 a112,112 0 0 1 -112,-112 Z" fill="#000"/></mask>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="#000000" mask="url(#cut)"/>
+    <path d="M286,40 H738 V488 a112,112 0 0 1 -112,112 H398 a112,112 0 0 1 -112,-112 Z" fill="#B7F34A"/>
+    <rect x="392" y="386" width="88" height="132" rx="44" fill="#000000"/>
+    <rect x="544" y="386" width="88" height="132" rx="44" fill="#000000"/>
+  </g>
+</svg>

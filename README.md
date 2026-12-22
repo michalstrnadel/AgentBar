@@ -1,4 +1,4 @@
-# <img src="docs/assets/app-icon.png?v=2026-09-23" width="42" alt="" align="top"> AgentBar
+# <img src="docs/assets/app-icon.png?v=2026-12-22" width="42" alt="" align="top"> AgentBar
 
 ![Notarized by Apple](https://img.shields.io/badge/notarized-by%20Apple-black?logo=apple)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -1085,7 +1085,7 @@ you get on first launch. The preview above the buttons is the real mascot driven
 through the real code, not a picture of one, so it animates exactly as the bar will.
 
 <p align="center">
-  <img src="docs/assets/welcome-appearance.png?v=2026-12-16" width="430" alt="AgentBar's Welcome window, which is also its Appearance window: a live mascot preview, the Menu bar / Dynamic Island / Both picker with Dynamic Island chosen, 'Island sits:' with Under the notch and Right edge ticked, an 'Island on:' row of drawn displays with 'Follow pointer' selected, the 'Today, along the bottom' switches, the Colorful / Monochrome icon colour choice, the list of agents whose hooks are wired up, and a 'Try an approval' button">
+  <img src="docs/assets/welcome-appearance.png?v=2026-12-22" width="430" alt="AgentBar's Welcome window, which is also its Appearance window: a live mascot preview, the Menu bar / Dynamic Island / Both picker with Dynamic Island chosen, 'Island sits:' with Under the notch and Right edge ticked, an 'Island on:' row of drawn displays with 'Follow pointer' selected, the 'Today, along the bottom' switches, the Colorful / Monochrome icon colour choice, the list of agents whose hooks are wired up, and a 'Try an approval' button">
 </p>
 
 **Island sits:** is where on the screen: under the notch, the right edge, the left
