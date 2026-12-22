@@ -136,7 +136,12 @@ build_widgets() {
     rm -f "$wbin.arm64" "$wbin.x86_64"
   fi
   # A widget binary on swiftc's own main traps at launch (see above): refuse it.
-  nm -u "$wbin" | grep -q '_NSExtensionMain' || { echo "widget binary lacks _NSExtensionMain" >&2; return 1; }
+  # nm's output is taken whole first: piped into `grep -q`, nm is cut off by
+  # SIGPIPE when grep stops early, and pipefail reports a symbol that is there
+  # as missing (it failed CI for 1.74.1).
+  local undefined
+  undefined="$(nm -u "$wbin")"
+  grep -q '_NSExtensionMain' <<<"$undefined" || { echo "widget binary lacks _NSExtensionMain" >&2; return 1; }
   cat > "$appex/Contents/Info.plist" <<WPLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
