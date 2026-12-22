@@ -126,7 +126,9 @@ final class CharacterCues {
 
     private func ingested(_ kinds: [String]) {
         for m in Self.moments(forEventKinds: kinds) {
-            driver.cue { $0.cue(m, now: $1) }
+            // The open island's header plays a tripwire its own way, at the row that
+            // set it off (`ConductorGaze.Cue.tripped`).
+            driver.cue(conductor: m != .suspicious) { $0.cue(m, now: $1) }
         }
     }
 

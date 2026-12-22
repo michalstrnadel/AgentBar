@@ -50,6 +50,15 @@ final class IslandPillView: NSView {
         return window.convertPoint(toScreen: markView.convert(local, to: nil))
     }
 
+    /// How far the mark's centre sits from the pill's, across: where the conductor's
+    /// eyes travel to and from as the panel folds into the pill and opens out of it.
+    var markOffsetX: CGFloat? {
+        guard !markView.isHidden else { return nil }
+        layoutSubtreeIfNeeded()
+        let c = markView.convert(NSPoint(x: markView.bounds.midX, y: 0), to: self)
+        return (c.x - bounds.midX).rounded()
+    }
+
     /// A request just arrived (`IslandMascotView.carryIn`).
     func carryIn() {
         guard !markView.isHidden else { return }

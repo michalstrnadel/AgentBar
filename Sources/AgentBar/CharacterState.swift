@@ -41,6 +41,9 @@ struct CharacterState {
         /// How far the eyes go toward a pointer that is near, in glyph units.
         static let lookReachX = 8.0
         static let lookReachY = 5.0
+        /// The conductor's nod at a finished row: this far down, this quickly, and back.
+        static let conductNodDip = 3.0
+        static let conductNodDown = 0.14
         /// Points from the mark within which a pointer is noticed (`CharacterDriver`).
         static let noticeRadius = 120.0
         /// A pointer arriving: the eyes widen, curious, for this long, then just track.
@@ -153,6 +156,9 @@ struct CharacterState {
     private var slide: Tween
     private var looking = false
     private var lookTarget: (x: Double, y: Double) = (0, 0)
+    /// The conductor's held face, and the end of its nod's dip.
+    private var conductFace: CharacterExpression?
+    private var nodBackAt: Double?
     /// The last time something happened: an agent, or the pointer nearby.
     private var lastStir: Double
 
@@ -257,13 +263,19 @@ struct CharacterState {
     /// Where the pointer is, as a direction from the mark: each axis in -1…1, nil
     /// when it is not within `Timing.noticeRadius`.
     mutating func pointer(_ look: (x: Double, y: Double)?, now: Double) {
+        track(look, curious: true, now: now)
+    }
+
+    /// The eyes toward a direction (each axis in -1…1), or home with nil. The pointer
+    /// arriving widens them for a beat; the conductor's aim (`conduct`) does not.
+    private mutating func track(_ look: (x: Double, y: Double)?, curious: Bool, now: Double) {
         advance(to: now)
         if let look {
             let arriving = !looking
             stir(now: now)
             looking = true
             stopGlance(now: now)
-            if arriving, phase == .present, happyUntil == nil, moments.current == nil, !moments.paused {
+            if curious, arriving, phase == .present, happyUntil == nil, moments.current == nil, !moments.paused {
                 curiousUntil = now + Timing.curiousFor
             }
             guard !reduceMotion, visible else { return }
@@ -273,15 +285,66 @@ struct CharacterState {
             if abs(target.x - lookTarget.x) + abs(target.y - lookTarget.y) < 0.75,
                gaze.target == (lookTarget.x, lookTarget.y) { return }
             lookTarget = target
+            nodBackAt = nil
             gaze = Tween(from: gazeValue(now), to: target, start: now,
                          duration: Timing.gazeMove, curve: Curve.gaze)
         } else if looking {
             looking = false
             lastStir = now
             lookTarget = (0, 0)
+            nodBackAt = nil
             if !reduceMotion {
                 gaze = Tween(from: gazeValue(now), to: (0, 0), start: now,
                              duration: Timing.gazeReturn, curve: Curve.gaze)
+            }
+        }
+    }
+
+    // MARK: - Conducting
+
+    /// The open island's header (`ConductorGaze`): where to look, as a direction from
+    /// the eyes, and a face to hold meanwhile (a squint at a failed turn), nil for none.
+    /// Only a picture of what already happened; it never moves anything but the eyes.
+    mutating func conduct(look: (x: Double, y: Double)?, expression: CharacterExpression?, now: Double) {
+        if expression != conductFace {
+            advance(to: now)
+            conductFace = expression
+            if expression != nil { stir(now: now); stopGlance(now: now) }
+        }
+        track(look, curious: false, now: now)
+    }
+
+    /// A small nod where the eyes are looking: down a little and back.
+    mutating func conductNod(now: Double) {
+        advance(to: now)
+        guard !reduceMotion, phase == .present, !moments.paused else { return }
+        let at: (x: Double, y: Double) = looking ? lookTarget : (0, 0)
+        gaze = Tween(from: gazeValue(now), to: (at.x, at.y - Timing.conductNodDip), start: now,
+                     duration: Timing.conductNodDown, curve: Curve.gaze)
+        nodBackAt = now + Timing.conductNodDown
+    }
+
+    /// The header came up: the face is put on screen however it was — dropped in from
+    /// the top when it was away, kept as it is when it was already there.
+    mutating func summon(now: Double) {
+        advance(to: now)
+        workedClean = false
+        earnedHappy = false
+        switch phase {
+        case .present, .entering:
+            break
+        case .announcing:
+            phase = .present
+            announcement = nil
+            restartSchedules(now: now)
+        case .leaving, .hidden, .settling:
+            let from = phase == .leaving ? slideValue(now) : 1
+            if reduceMotion {
+                phase = .present
+                slide = Tween(at: (0, 0))
+                restartSchedules(now: now)
+            } else {
+                enter(from: from, at: now)
             }
         }
     }
@@ -413,6 +476,14 @@ struct CharacterState {
         }
         if case .announcing = phase { return }
 
+        if let n = nodBackAt, now >= n {
+            nodBackAt = nil
+            if !reduceMotion {
+                gaze = Tween(from: gazeValue(now), to: looking ? lookTarget : (0, 0), start: now,
+                             duration: Timing.gazeMove, curve: Curve.gaze)
+            }
+        }
+
         // The happy landing ends with a double blink, back to idle.
         if let h = happyUntil, now >= h {
             happyUntil = nil
@@ -514,6 +585,7 @@ struct CharacterState {
         case .present:
             if moments.paused { return .onHold }
             if let e = moments.overlay(at: now, reduceMotion: reduceMotion)?.expression { return e }
+            if let e = conductFace { return e }
             if let h = happyUntil, now < h { return .happy }
             if moments.dragging { return .wide }
             if now < curiousUntil { return .curious }
@@ -548,6 +620,7 @@ struct CharacterState {
         var next = [nextBlinkAt]
         if phase == .present, let m = moments.nextWake(after: now, reduceMotion: reduceMotion) { next.append(m) }
         if let q = queuedBlinkAt { next.append(q) }
+        if let n = nodBackAt { next.append(n) }
         if phase == .leaving || phase == .entering { next.append(slide.end) }
         if phase == .present {
             if let back = glanceBackAt { next.append(back) } else if glancesAllowed(now) { next.append(nextGlanceAt) }

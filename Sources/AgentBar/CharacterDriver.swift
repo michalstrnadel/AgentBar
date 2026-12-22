@@ -14,6 +14,10 @@ import Cocoa
 /// while the character is on screen. Nothing runs while the display sleeps, the
 /// screen is locked, or no surface showing it is up.
 ///
+/// The open island's header (`ConductorGaze`) runs a second copy of the same motion,
+/// started from the resting face, on the same terms: frames only while it moves,
+/// nothing while no header is up or nobody could see it.
+///
 /// It draws, and that is all: it takes no click, opens nothing and answers nothing.
 final class CharacterDriver {
     typealias Sink = (CharacterFrame?) -> Void
@@ -29,8 +33,14 @@ final class CharacterDriver {
     private var surfaces: [String: Surface] = [:]
     private var motion: CharacterMotion
     private var published: CharacterFrame??
-    private var eventTimer: Timer?
-    private var eventFireAt: Double?
+    private let wake = Wake()
+    /// The conductor (`ConductorGaze`): the same face in the open island's header,
+    /// run as a second copy of the motion so it can stay while agents work, when the
+    /// resting face has handed the mark over. Nil while no header is up.
+    private var conductor: CharacterMotion?
+    private var headers: [String: Sink] = [:]
+    private var conductorPublished: CharacterFrame??
+    private let conductorWake = Wake()
     private var pollTimer: Timer?
     /// The next pointer read's wait: fast while the pointer is near a mark.
     private var pollInterval = CharacterDriver.farPoll
@@ -71,7 +81,8 @@ final class CharacterDriver {
     }
 
     deinit {
-        eventTimer?.invalidate()
+        wake.cancel()
+        conductorWake.cancel()
         pollTimer?.invalidate()
         for (center, token) in observers { center.removeObserver(token) }
     }
@@ -123,9 +134,56 @@ final class CharacterDriver {
     /// What the agents are doing changed (`CharacterCues` keeps the day's agent time).
     var onActivity: ((CharacterState.Activity) -> Void)?
 
-    /// A cue (`CharacterCues`): applied to the state now, then drawn.
-    func cue(_ apply: (inout CharacterState, Double) -> Void) {
-        apply(&motion.state, Self.now)
+    /// A cue (`CharacterCues`): applied to the state now, then drawn — to the
+    /// conductor's too, while one is up, unless `conductor` is false (a cue the open
+    /// island plays its own way).
+    func cue(conductor alsoConductor: Bool = true, _ apply: (inout CharacterState, Double) -> Void) {
+        let now = Self.now
+        apply(&motion.state, now)
+        if alsoConductor, conductor != nil { apply(&conductor!.state, now) }
+        tick()
+    }
+
+    // MARK: - Conductor
+
+    /// Put up the open island's header, or take it down with nil. Up, it starts from
+    /// the resting face exactly as it is — the same blink, the same gaze — so opening
+    /// the panel carries the face over rather than starting a new one; a face that was
+    /// away (an agent had the mark) drops in from the top. Down, a resting face that is
+    /// on screen takes the conductor's back, so closing carries it over too.
+    func conduct(_ name: String, draw: Sink?) {
+        let now = Self.now
+        let wasUp = !headers.isEmpty
+        headers[name] = draw
+        if !wasUp, !headers.isEmpty {
+            var c = motion
+            c.state.conduct(look: nil, expression: nil, now: now)
+            c.state.summon(now: now)
+            conductor = c
+            conductorPublished = nil
+        } else if wasUp, headers.isEmpty, var c = conductor {
+            c.state.conduct(look: nil, expression: nil, now: now)
+            if activity == .idle, motion.state.phase == .present, c.state.phase == .present {
+                motion = c
+            }
+            conductor = nil
+            conductorPublished = nil
+        }
+        if let draw, let f = conductorPublished { draw(f) }
+        tick()
+    }
+
+    /// Where the conductor looks and the face it holds (`ConductorGaze`).
+    func aim(_ look: (x: Double, y: Double)?, expression: CharacterExpression?) {
+        guard conductor != nil else { return }
+        conductor!.state.conduct(look: look, expression: expression, now: Self.now)
+        tick()
+    }
+
+    /// The conductor's nod, where it is looking.
+    func nod() {
+        guard conductor != nil else { return }
+        conductor!.state.conductNod(now: Self.now)
         tick()
     }
 
@@ -136,6 +194,11 @@ final class CharacterDriver {
         !displayAsleep && !ScreenLock.shared.isLocked && surfaces.values.contains { $0.shown() }
     }
 
+    /// Whether the conductor should move: a header is up and someone could see it.
+    private var conductorActive: Bool {
+        !displayAsleep && !ScreenLock.shared.isLocked && !headers.isEmpty
+    }
+
     private func tick() {
         let now = Self.now
         let rm = Self.reduceMotion
@@ -143,8 +206,18 @@ final class CharacterDriver {
         publish(motion.frame(at: now))
         let on = active
         lastActive = on
-        scheduleEvent(on ? motion.nextWake(after: now) : nil, now: now)
+        wake.schedule(on ? motion.nextWake(after: now) : nil, now: now) { [weak self] in self?.tick() }
         schedulePoll(on && motion.visible)
+        if conductor != nil {
+            if rm != conductor!.state.reduceMotion { conductor!.state.reduceMotion = rm }
+            let frame = conductor!.frame(at: now)
+            if conductorPublished == nil || conductorPublished! != frame {
+                conductorPublished = .some(frame)
+                for draw in headers.values { draw(frame) }
+            }
+        }
+        let next = conductor != nil && conductorActive ? conductor!.nextWake(after: now) : nil
+        conductorWake.schedule(next, now: now) { [weak self] in self?.tick() }
     }
 
     private func publish(_ frame: CharacterFrame?) {
@@ -155,25 +228,29 @@ final class CharacterDriver {
 
     /// One timer for the next thing due. Kept when the time it is set for has not
     /// moved, so a burst of store ticks does not churn it.
-    private func scheduleEvent(_ at: Double?, now: Double) {
-        guard let at else {
-            eventTimer?.invalidate(); eventTimer = nil; eventFireAt = nil
-            return
+    private final class Wake {
+        private var timer: Timer?
+        private var fireAt: Double?
+
+        func cancel() { timer?.invalidate(); timer = nil; fireAt = nil }
+
+        func schedule(_ at: Double?, now: Double, fire: @escaping () -> Void) {
+            guard let at else { cancel(); return }
+            if timer != nil, let f = fireAt, abs(f - at) < 0.002 { return }
+            timer?.invalidate()
+            fireAt = at
+            let wait = max(0.001, at - now)
+            let t = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+                self?.timer = nil
+                self?.fireAt = nil
+                fire()
+            }
+            // Frames want to land on time; the slow events can drift a little and
+            // share a wake with whatever else the system has.
+            t.tolerance = wait > 0.5 ? 0.1 : 0.004
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
         }
-        if eventTimer != nil, let fire = eventFireAt, abs(fire - at) < 0.002 { return }
-        eventTimer?.invalidate()
-        eventFireAt = at
-        let wait = max(0.001, at - now)
-        let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
-            self?.eventTimer = nil
-            self?.eventFireAt = nil
-            self?.tick()
-        }
-        // Frames want to land on time; the slow events can drift a little and share
-        // a wake with whatever else the system has.
-        timer.tolerance = wait > 0.5 ? 0.1 : 0.004
-        RunLoop.main.add(timer, forMode: .common)
-        eventTimer = timer
     }
 
     private func schedulePoll(_ on: Bool) {

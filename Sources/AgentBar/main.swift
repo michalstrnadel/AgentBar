@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CharacterColor.onChange = { [weak self] in
             guard let self else { return }
             self.mascot.update(sessions: self.sessions, systemColor: IconColor.system)
+            self.islands.forEach { $0.conductorRecolour() }
         }
         // Before a pending request reaches any surface: a rule the human wrote may
         // already have an answer for it. The store publishes what is left, so a

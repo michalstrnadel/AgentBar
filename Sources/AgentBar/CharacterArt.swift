@@ -42,6 +42,11 @@ enum CharacterArt {
     /// body in the menu bar, out of the top of the pill (a point to spare) in the island.
     static let menuBarSlide: CGFloat = 46 + 16 + 6
     static var islandSlide: CGFloat { (islandCanvas.height / 2) / islandScale + 16 + 2 }
+    /// The island on a screen edge: the eyes fill its resting dot (`EdgeLayout`, 15 × 22
+    /// points) and grow it by nothing — smaller than under the notch, the same face.
+    static let edgeCanvas = NSSize(width: 15, height: 22)
+    static let edgeScale: CGFloat = 0.27
+    static var edgeSlide: CGFloat { (edgeCanvas.height / 2) / edgeScale + 16 + 2 }
 
     // MARK: - Pixels
 
@@ -80,6 +85,10 @@ enum CharacterArt {
 
     static func islandFrame(_ frame: CharacterFrame) -> CharacterFrame {
         snapped(frame, scale: islandScale, slideDistance: islandSlide)
+    }
+
+    static func edgeFrame(_ frame: CharacterFrame) -> CharacterFrame {
+        snapped(frame, scale: edgeScale, slideDistance: edgeSlide)
     }
 
     // MARK: - Menu bar
@@ -139,11 +148,19 @@ enum CharacterArt {
 
     /// The two eyes alone, in the pill's ink on clear, centred in the pill's height.
     static func islandEyes(_ frame: CharacterFrame, ink: CharacterColor = CharacterColor.chosen) -> NSImage {
-        let key = IslandKey(frame: frame, ink: ink.cacheKey)
+        eyes(frame, ink: ink, scale: islandScale, canvas: islandCanvas, slide: islandSlide)
+    }
+
+    /// The eyes in the edge island's resting dot, a slide carrying them out of its top.
+    static func edgeEyes(_ frame: CharacterFrame, ink: CharacterColor = CharacterColor.chosen) -> NSImage {
+        eyes(frame, ink: ink, scale: edgeScale, canvas: edgeCanvas, slide: edgeSlide)
+    }
+
+    private static func eyes(_ frame: CharacterFrame, ink: CharacterColor, scale s: CGFloat,
+                             canvas size: NSSize, slide: CGFloat) -> NSImage {
+        let key = IslandKey(frame: frame, ink: ink.cacheKey, scale: s)
         if let hit = islandCache[key] { return hit }
         let colour = ink.ink
-        let s = islandScale
-        let size = islandCanvas
         let face = frame.face.sanitized
         let image = NSImage(size: size, flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -151,7 +168,7 @@ enum CharacterArt {
             ctx.translateBy(x: size.width / 2 - 50 * s, y: size.height / 2 - 46 * s)
             ctx.scaleBy(x: s, y: s)
             ctx.setFillColor(colour.cgColor)
-            drawEyes(face, openness: frame.openness, lift: CGFloat(frame.slide) * islandSlide, in: ctx)
+            drawEyes(face, openness: frame.openness, lift: CGFloat(frame.slide) * slide, in: ctx)
             return true
         }
         image.accessibilityDescription = "AgentBar"
@@ -167,7 +184,7 @@ enum CharacterArt {
     /// rendered rather than drawing the paths again. Main thread only.
     /// `body` nil is the template image; otherwise which colour the body was filled with.
     private struct MenuKey: Hashable { let frame: CharacterFrame; let body: String? }
-    private struct IslandKey: Hashable { let frame: CharacterFrame; let ink: String }
+    private struct IslandKey: Hashable { let frame: CharacterFrame; let ink: String; let scale: CGFloat }
     private static var menuBarCache: [MenuKey: NSImage] = [:]
     private static var islandCache: [IslandKey: NSImage] = [:]
     private static let cacheLimit = 256

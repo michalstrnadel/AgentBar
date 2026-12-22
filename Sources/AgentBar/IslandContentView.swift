@@ -14,6 +14,10 @@ final class IslandContentView: NSView {
     /// Pinned strip along the bottom edge — the way into Settings and Quit must
     /// not scroll away under a panel full of cards.
     private let footerHost = NSView()
+    /// Pinned strip along the top edge: the conductor's band (`ConductorGaze`), above
+    /// the rows and outside their scroll, so it never scrolls away or fades with them.
+    private let headerHost = NSView()
+    private var headerHeight: NSLayoutConstraint!
     /// Soft edges instead of a ruled line: each shows only while rows sit past it,
     /// so a panel that fits shows neither and an overflowing one says "more this
     /// way" without drawing anything new. See `OverflowFade`.
@@ -70,6 +74,9 @@ final class IslandContentView: NSView {
 
         footerHost.translatesAutoresizingMaskIntoConstraints = false
         addSubview(footerHost)
+        headerHost.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(headerHost)
+        headerHeight = headerHost.heightAnchor.constraint(equalToConstant: 0)
         footerHeight = footerHost.heightAnchor.constraint(equalToConstant: 0)
         for fade in [topFade, bottomFade] {
             fade.translatesAutoresizingMaskIntoConstraints = false
@@ -90,9 +97,13 @@ final class IslandContentView: NSView {
             topFade.trailingAnchor.constraint(equalTo: trailingAnchor),
             bottomFade.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottomFade.trailingAnchor.constraint(equalTo: trailingAnchor),
+            headerHost.leadingAnchor.constraint(equalTo: leadingAnchor),
+            headerHost.trailingAnchor.constraint(equalTo: trailingAnchor),
         ]
         NSLayoutConstraint.activate(sideInsets + [
-            scroll.topAnchor.constraint(equalTo: topAnchor),
+            headerHost.topAnchor.constraint(equalTo: topAnchor),
+            headerHeight,
+            scroll.topAnchor.constraint(equalTo: headerHost.bottomAnchor),
             scroll.bottomAnchor.constraint(equalTo: footerHost.topAnchor),
             footerHost.bottomAnchor.constraint(equalTo: bottomAnchor),
             footerHeight,
@@ -173,7 +184,30 @@ final class IslandContentView: NSView {
     /// Height the panel needs for the current rows plus the pinned footer.
     /// Measured from the stack rather than the view: the view's own size is
     /// whatever the panel last gave it.
-    var contentHeight: CGFloat { topInset + stack.fittingSize.height + 12 + footerHeight.constant }
+    var contentHeight: CGFloat {
+        headerHeight.constant + topInset + stack.fittingSize.height + 12 + footerHeight.constant
+    }
+
+    /// The band pinned along the top (nil for none), `height` tall, filling the width.
+    func setHeader(_ view: NSView?, height: CGFloat) {
+        if let view {
+            if view.superview !== headerHost {
+                for v in headerHost.subviews { v.removeFromSuperview() }
+                view.translatesAutoresizingMaskIntoConstraints = false
+                headerHost.addSubview(view)
+                NSLayoutConstraint.activate([
+                    view.leadingAnchor.constraint(equalTo: headerHost.leadingAnchor),
+                    view.trailingAnchor.constraint(equalTo: headerHost.trailingAnchor),
+                    view.topAnchor.constraint(equalTo: headerHost.topAnchor),
+                    view.bottomAnchor.constraint(equalTo: headerHost.bottomAnchor),
+                ])
+            }
+        } else {
+            for v in headerHost.subviews { v.removeFromSuperview() }
+        }
+        let h = view == nil ? 0 : height
+        if headerHeight.constant != h { headerHeight.constant = h }
+    }
 
     /// The strip pinned along the bottom edge (nil while collapsed). It lives
     /// outside the scroll view, so a panel full of cards still shows the way
