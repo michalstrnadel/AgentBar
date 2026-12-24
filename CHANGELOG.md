@@ -3,7 +3,7 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.77.0 - 2026-12-24
 
 ### Added
 - **Share a local page for a while.** Right-click the session that serves it, **Share
