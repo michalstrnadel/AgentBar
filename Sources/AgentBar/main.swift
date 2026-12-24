@@ -3,6 +3,10 @@ import Cocoa
 // AgentBar — menu bar status for AI coding agents.
 // Copyright (c) 2026 Michal Strnadel. MIT licensed.
 
+// The same binary under its other name holds a background session, or shows one in a
+// terminal (`DeskTool`). Before anything of the app: it must never be a second copy.
+if let code = DeskTool.run(CommandLine.arguments) { exit(code) }
+
 /// App wiring. Owns the two stores and the mascot so every surface reads one poll
 /// and one animation timer, then fans each change out to whichever surfaces the
 /// chosen presentation has on screen.
@@ -69,6 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The real sessions, before any demo is merged: a made-up request must
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)
+            // Which row is which background session, before anything asks.
+            Desks.shared.observe(sessions, self.requestStore.requests)
+            PhoneHub.shared.changed()
             // Which dev servers the sessions started; scans only while there are any.
             AgentPortsCache.shared.observe(sessions)
             // The real sessions too: a widget is a glance at what is actually waiting.
@@ -120,6 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.controller.requestsChanged()
             Notifier.shared.requestsChanged(self.requestStore.requests, sessions: self.sessions)
             PhoneRelay.shared.requestsChanged()
+            Desks.shared.observe(self.sessions, self.requestStore.requests)
+            PhoneHub.shared.changed()
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
             self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(self.sessions), requests: requests) }
         }
@@ -134,6 +143,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Settings ▸ Phone switches it on, and silent while off.
         PhoneRelay.shared.requests = { [weak self] in self?.requestStore.requests ?? [] }
         PhoneRelay.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        PhoneHub.shared.requests = { [weak self] in self?.requestStore.requests ?? [] }
+        PhoneHub.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        PhoneHub.shared.start()
+        // `agentbar show`: kept and offered, never opened. And an end to whatever a crash left shared.
+        ShowInbox.shared.start()
+        PageShare.shared.start()
+        // The background sessions that ran on while AgentBar was gone.
+        Desks.shared.onChange = { PhoneHub.shared.changed() }
+        Desks.shared.start()
+        // One-use computers: closes what outlived its use, and answers `agentbar computer`.
+        Computers.shared.onChange = { [weak self] in
+            self?.controller.computersChanged()
+            ComputerSettings.shared.reload()
+            PhoneHub.shared.changed()
+        }
+        ComputerSettings.shared.begin()
 
         // Keep Mac Awake reaches both surfaces the way a setting does.
         KeepAwake.shared.onChange = { [weak self] in
@@ -142,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.islands.forEach { $0.usageChanged() }
             SettingsWindow.shared.refreshIfVisible()
             self.cues?.keepAwakeChanged()
+            PhoneHub.shared.changed()
         }
         KeepAwake.shared.start()
 
@@ -159,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
             Notifier.shared.usageChanged(UsageCenter.shared.readings)
+            PhoneHub.shared.push.usageChanged(UsageCenter.shared.readings)
             NotificationCenter.default.post(name: UsagePane.changed, object: nil)
             WidgetFeedWriter.shared.usageChanged()
         }

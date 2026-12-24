@@ -128,7 +128,8 @@ function stop({ via = "cli", hard = true } = {}) {
   }
   const record = { since: before.since || Date.now(), via, frozen };
   writeAtomic(PAUSED, record);
-  if (!before.paused || freeze.length) {
+  // `fresh`: the app wrote the file a moment ago and leaves the fact to us.
+  if (!before.paused || before.fresh || freeze.length) {
     writeEvent({ kind: "stop", via, soft: live.length, hard: freeze.length, unstoppable: unstoppable.length });
   }
   return Object.assign({ ok: true, alreadyPaused: before.paused, sessions: live.length, unstoppable }, record);

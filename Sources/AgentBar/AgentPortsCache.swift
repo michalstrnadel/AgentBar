@@ -10,6 +10,7 @@ final class AgentPortsCache {
     static let every: TimeInterval = 10
 
     private var ports: [String: [Int]] = [:]
+    private var started: Set<Int> = []
     private var scannedAt = Date.distantPast
     private var inFlight = false
     private let lock = NSLock()
@@ -38,6 +39,10 @@ final class AgentPortsCache {
         return ports[s.id] ?? []
     }
 
+    /// Whether an agent's own process, or one under it, listens there: more than running
+    /// in its project, which a server the person started does too.
+    func startedByAgent(_ port: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return started.contains(port) }
+
     /// Called with every change of the session set and every tick of the timer.
     /// Starts a scan when one is due.
     func observe(_ sessions: [Session], now: Date = Date()) {
@@ -47,6 +52,7 @@ final class AgentPortsCache {
             // Nothing to match, so nothing to read; forget what ended.
             let had = !ports.isEmpty
             ports = [:]
+            started = []
             lock.unlock()
             if had { Self.post() }
             return
@@ -58,13 +64,15 @@ final class AgentPortsCache {
         let me = getpid()
         queue.async { [weak self] in
             let parents = ListeningSockets.parentTable()
-            let fresh = AgentPorts.match(listeners: ListeningSockets.scan(), owners: owners,
-                                         parent: { parents[$0] }, exclude: [me])
+            let open = ListeningSockets.scan()
+            let fresh = AgentPorts.match(listeners: open, owners: owners, parent: { parents[$0] }, exclude: [me])
+            let own = AgentPorts.match(listeners: open, owners: owners, parent: { parents[$0] }, exclude: [me], byFolder: false)
             guard let self else { return }
             self.lock.lock()
             self.inFlight = false
             let changed = fresh != self.ports
             self.ports = fresh
+            self.started = Set(own.values.joined())
             self.lock.unlock()
             if changed { Self.post() }
         }

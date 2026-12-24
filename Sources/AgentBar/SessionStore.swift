@@ -197,6 +197,7 @@ final class SessionStore {
             guard let r = reports[s.id] else { return s }
             var out = s
             out.modSeen = true
+            out.takesPrompts = r.prompts
             out.contextPercent = r.context?.percent
             out.subagents = r.subagents
             out.subagentDetails = r.agents

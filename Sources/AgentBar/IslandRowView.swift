@@ -556,14 +556,17 @@ final class IslandRowView: NSView {
     /// Right-click or control-click: carry this session's work over to another
     /// agent, watch its last turn played back (`ReplayMenu`), go back to an
     /// earlier point of its project (`RewindMenu`), read it at length
-    /// (`SessionMenu`, the Session page) — and, while it collides with another
-    /// session, move it to a worktree of its own (`LaneMenu`).
+    /// (`SessionMenu`, the Session page), open the last picture it showed
+    /// (`ShowMenu`), share the page it serves (`PageShareMenu`) — and, while it collides with another
+    /// session, move it to a worktree of its own (`LaneMenu`). One that runs in the
+    /// background can be ended (`DeskMenu`).
     override func menu(for event: NSEvent) -> NSMenu? {
         let handoff = HandoffMenu.shared.menu(for: session,
                                               runningOut: Handoff.runningOut(session, readings: UsageCenter.shared.readings))
         let menu = RewindMenu.shared.adding(to: ReplayMenu.shared.adding(to: handoff, for: session), for: session)
         // A colliding row can be moved out of the shared checkout (`Lanes`).
-        return LaneMenu.shared.adding(to: SessionMenu.adding(to: menu, for: session), for: session)
+        let more = PageShareMenu.adding(to: ShowMenu.adding(to: menu, for: session), for: session, ports: AgentPortsCache.shared.ports(for: session))
+        return DeskMenu.shared.adding(to: LaneMenu.shared.adding(to: SessionMenu.adding(to: more, for: session), for: session), for: session)
     }
 
     override func accessibilityPerformPress() -> Bool {

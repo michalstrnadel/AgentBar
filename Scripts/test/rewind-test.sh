@@ -111,6 +111,7 @@ check "a dry run changes nothing"       "[ -f \"$P/junk.txt\" ] && [ ! -d \"$P/s
 check "a dry run lists what it would do" "echo '$DRY' | grep -q 'junk.txt'"
 check "a dry run flags the curl"        "echo '$DRY' | grep -q 'Talked to a server'"
 printf '{"agent":"claude","state":"working","cwd":"%s"}' "$P" > "$AGENTBAR_HOME/state.d/s1.json"
+check "refused while a tool runs"       "printf '{\"agent\":\"claude\",\"state\":\"tool\",\"cwd\":\"%s\"}' \"$P\" > \"$AGENTBAR_HOME/state.d/s1.json\"; snap restore \"$P\" '{\"to\":\"$PRE\"}' | grep -q 'still working'"
 check "refused while an agent works"    "snap restore \"$P\" '{\"to\":\"$PRE\"}' | grep -q 'still working'"
 nuke "$AGENTBAR_HOME/state.d/s1.json"
 OUT=$(snap restore "$P" "{\"to\":\"$PRE\"}")

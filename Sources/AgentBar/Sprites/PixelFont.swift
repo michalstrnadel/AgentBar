@@ -1,4 +1,8 @@
-import Cocoa
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The island games' lettering: `BreakGameArt.glyphs`, three by five, drawn as
 /// filled cells so it stays pixels at any scale. Shared by both games' views.

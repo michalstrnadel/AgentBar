@@ -1,4 +1,8 @@
-import Cocoa
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The break game's pictures, drawn the way Clawd's scenes are (`ClawdSceneArt`):
 /// text art, one character per pixel, edited by editing the picture. Rendered once

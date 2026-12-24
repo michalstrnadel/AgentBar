@@ -24,6 +24,8 @@ measures itself. Contract: [`docs/protocol.md`, "mods.d"](../../../docs/protocol
 - Optionally (off unless `~/.agentbar/mods/config.json` says `{"band": true}`)
   draws one line above the prompt when *another* session waits on you, with a Jump
   button that opens `agentbar://focus?session=<id>`.
+- Optionally (off unless the same file says `{"prompts": true}`) submits a prompt you
+  typed and confirmed in the AgentBar iPhone app, in the session you picked.
 
 ## What it never does
 

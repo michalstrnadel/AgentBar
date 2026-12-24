@@ -27,6 +27,8 @@ extension IslandController {
         items.append(MenuBuilder.yourDayRow())
         items.append(MenuBuilder.usageReportRow())
         items.append(MenuBuilder.awayReportRow())
+        // Open one-use computers, only while there are any.
+        items += ComputerMenu.shared.items()
         // The launcher, for the same reason: without this row an Island-only user
         // reached it only by a chord that is off by default, or by a link.
         let newTask = NSMenuItem(title: "New Task…", action: #selector(openLauncher(_:)),
@@ -38,6 +40,7 @@ extension IslandController {
         // Island only: the menu bar has nowhere to play them.
         items.append(extrasMenuItem())
         items.append(.separator())
+        items += AppMenuRenderer.items(AppMenuModel.shareSection(PageShare.shared.shares), target: self, action: Self.appMenuAction)
         items += AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
                                        target: self, action: Self.appMenuAction)
         items += Self.appSection(.current, target: self)

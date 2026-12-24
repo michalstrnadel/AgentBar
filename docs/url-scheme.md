@@ -44,7 +44,7 @@ may be allowed to do:
 | `agentbar://focus?session=<id>` | Jumps to that session (the id is its file name in `~/.agentbar/state.d/`, without `.json`). An id that is not on screen does nothing. |
 | `agentbar://new-task?cwd=<path>&agent=<id>&prompt=<text>` | Opens the launcher with that project, agent and prompt chosen. Every parameter is optional. Return twice to start (once if you edit the prompt). |
 | `agentbar://settings` | Opens Settings. |
-| `agentbar://settings/<page>` | Opens Settings on a page: `general`, `keep-awake`, `awake-triggers`, `agents`, `notifications`, `shortcuts`, `usage`, `approvals`, `rules`, `claude-code`, `diagnostics`, `whats-new`. |
+| `agentbar://settings/<page>` | Opens Settings on a page: `general`, `keep-awake`, `awake-triggers`, `agents`, `notifications`, `shortcuts`, `usage`, `approvals`, `rules`, `protection`, `phone`, `iphone-app`, `sharing`, `claude-code`, `diagnostics`, `whats-new`. |
 | `agentbar://day`, `agentbar://week`, `agentbar://month` | Opens Your Day — the recap of today, the last seven days or the last thirty. Nothing is exported or shared. |
 | `agentbar://year` | Opens Your Day on AgentBar Wrapped — this year, from where AgentBar's record begins — and plays its slides once inside that window. Nothing is exported or shared. |
 | `agentbar://appearance` (or `agentbar://welcome`) | Opens the Appearance window — the one a new install greets you with. |

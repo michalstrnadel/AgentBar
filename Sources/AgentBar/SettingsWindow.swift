@@ -27,6 +27,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case keepAwake = "keep-awake"
         case awakeTriggers = "awake-triggers"
         case agents, notifications, shortcuts, usage, approvals, rules, protection, phone
+        case phoneApp = "iphone-app"
+        case sharing
         // Spelled the way `agentbar://settings/claude-code` reads: links are lowercase.
         case claudeCode = "claude-code"
         case diagnostics
@@ -45,6 +47,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .rules:       return "Rules"
             case .protection:  return "Protection"
             case .phone:       return "Phone"
+            case .phoneApp:    return "iPhone App"
+            case .sharing:     return "Sharing & Computers"
             case .claudeCode:  return "Claude Code"
             case .diagnostics: return "Diagnostics"
             case .whatsNew:    return "What's New"
@@ -73,6 +77,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .protection:    return .systemMint
             // The one page that sends anything off the Mac.
             case .phone:         return .systemPurple
+            case .phoneApp:      return .systemPurple
+            case .sharing:       return .systemCyan
             // Claude's own colour: the one page about one vendor says whose it is.
             case .claudeCode:    return Agent.byID("claude").brand
             case .diagnostics:   return .systemOrange
@@ -92,7 +98,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .approvals:   return "checkmark.shield"
             case .rules:       return "list.bullet.rectangle"
             case .protection:  return "lock.shield"
-            case .phone:       return "iphone"
+            case .phone:       return "bell.badge"
+            case .phoneApp:    return "iphone"
+            case .sharing:     return "macwindow.on.rectangle"
             case .claudeCode:  return "sparkle"
             case .diagnostics: return "stethoscope"
             case .whatsNew:    return "sparkles"
@@ -194,6 +202,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let keepAwake = KeepAwakeSettingsPage()
     private let awakeTriggers = KeepAwakeTriggersPage()
     private let phone = PhonePage()
+    private let phoneApp = PhoneAppPage()
+    private let sharing = SharingPage()
     private let toolQuotas = ToolQuotaSettings()
     private var decisionWeek: DecisionWeekView!
     private var notifySettingsButton: NSButton!
@@ -265,7 +275,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let list = NSStackView(views: sidebarItems)
         list.orientation = .vertical
         list.alignment = .leading
-        list.spacing = 4
+        // Sixteen pages have to fit the window at its tallest.
+        list.spacing = 2
         list.translatesAutoresizingMaskIntoConstraints = false
         for item in sidebarItems {
             item.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
@@ -523,6 +534,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.onChange = { [weak self] in self?.onChange?() }
         awakeTriggers.onChange = { [weak self] in self?.onChange?() }
         phone.onChange = { [weak self] in self?.onChange?() }
+        phoneApp.onOpenPhone = { [weak self] in self?.select(.phone) }
         toolQuotas.onChange = { [weak self] in self?.onChange?() }
         rulesView = RulesView()
         // A rule changed on the Rules page is a rule the week reads, so the week
@@ -827,6 +839,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             add(awakeTriggers.views)
         case .phone:
             add(phone.views)
+        case .phoneApp:
+            add(phoneApp.views)
+        case .sharing:
+            add(sharing.views)
         case .rules:
             add([
                 SettingsChrome.card([
@@ -1040,6 +1056,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.reload()
         awakeTriggers.reload()
         phone.reload()
+        phoneApp.reload()
+        sharing.reload()
         toolQuotas.reload()
         notifyApprovalsBox.state = Notifier.Prefs.approvals ? .on : .off
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
@@ -1713,6 +1731,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Back from Finder with a file dropped in: say what it did.
     func windowDidBecomeKey(_ notification: Notification) {
         syncSoundPack()
+        sharing.reload()   // back from installing what it asked for
     }
 
     private func speakerGlyph(_ symbol: String) -> NSImageView {

@@ -47,10 +47,10 @@ enum Launcher {
     /// `["claude", "fix the auth bug"]` — the tool and, when the agent documents
     /// one, the prompt as a single argument.
     ///
-    /// Only agents whose CLI actually takes a positional prompt get one. `copilot`
-    /// and `opencode` document a prompt flag for their *non-interactive* modes,
-    /// which is a different thing entirely, and guessing would start a session that
-    /// exits immediately with the work undone.
+    /// Only agents whose CLI takes a first prompt and stays open get one, as a plain
+    /// argument or behind the option they have for it (`promptOption`). A flag for a
+    /// *non-interactive* mode is a different thing entirely: it would start a session
+    /// that exits with the work undone.
     ///
     /// `using` is how the tool is found, injectable so the shape of the command can
     /// be tested on a machine that has none of these agents installed — which is
@@ -60,6 +60,7 @@ enum Launcher {
         guard let cli = task.agent.cli, let tool = find(cli) else { return nil }
         let prompt = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard task.agent.takesPrompt, !prompt.isEmpty else { return [tool] }
+        if let option = task.agent.promptOption { return [tool, option + "=" + prompt] }
         // A prompt starting with `-` is read as an option by the agent's own parser,
         // and every one of these CLIs has an option that widens what it may do. One
         // space in front keeps it a prompt to all of them; `--` is not read the same
@@ -72,7 +73,11 @@ enum Launcher {
     static func shellCommand(for task: Task,
                              using find: (String) -> String? = { resolve($0) }) -> String? {
         guard let argv = argv(for: task, using: find) else { return nil }
-        return "cd " + quote(task.cwd) + " && " + argv.map(quote).joined(separator: " ")
+        return line(argv, cwd: task.cwd)
+    }
+
+    static func line(_ argv: [String], cwd: String) -> String {
+        "cd " + quote(cwd) + " && " + argv.map(quote).joined(separator: " ")
     }
 
     /// POSIX single-quoting: everything between the quotes is literal, and the only
@@ -104,9 +109,7 @@ enum Launcher {
         guard let argv = argv(for: task), let shell = shellCommand(for: task) else {
             return .noCLI
         }
-        if spawn(argv: argv, shell: shell, cwd: task.cwd, terminal: terminal) {
-            return .started
-        }
+        if hand(argv, cwd: task.cwd, to: terminal) { return .started }
         // The honest fallback: the terminal opens where the work is, the command is
         // on the clipboard, and the caller says so out loud.
         NSPasteboard.general.clearContents()
@@ -115,21 +118,42 @@ enum Launcher {
         return .copied(shell)
     }
 
+    /// Whether `hand` has a way in to this terminal at all.
+    static func takesCommand(_ terminal: TerminalApp) -> Bool {
+        ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
+         "net.kovidgoyal.kitty", "org.alacritty"].contains(terminal.bundleID)
+    }
+
+    /// Terminal types `do script` into a shell that may still be starting, and a line
+    /// over the tty's 1024 bytes loses its end there, closing quote and all. A longer
+    /// one goes through a file only this user can read, which removes itself first.
+    static func typed(_ shell: String, limit: Int = 900) -> (line: String, file: String?)? {
+        guard shell.utf8.count > limit else { return (shell, nil) }
+        let file = NSTemporaryDirectory() + "agentbar-\(UUID().uuidString).sh"
+        guard FileManager.default.createFile(atPath: file, contents: Data("rm -f \(quote(file))\n\(shell)\n".utf8),
+                                             attributes: [.posixPermissions: 0o600]) else { return nil }
+        return ("/bin/sh " + quote(file), file)
+    }
+
     /// True when the terminal was asked to run the command and did not refuse.
     /// Every branch here is one terminal's own documented way in; anything else —
-    /// and anything that fails — falls through to the clipboard.
-    private static func spawn(argv: [String], shell: String, cwd: String,
-                              terminal: TerminalApp) -> Bool {
+    /// and anything that fails — is the caller's to say (`start` uses the clipboard).
+    /// Off the main queue: the first one may wait on macOS's consent dialog.
+    static func hand(_ argv: [String], cwd: String, to terminal: TerminalApp) -> Bool {
+        let shell = line(argv, cwd: cwd)
         switch terminal.bundleID {
         case "com.apple.Terminal":
             // `do script` needs Automation consent, which macOS asks for once. A
             // refusal comes back as a non-zero exit and lands on the clipboard.
-            return osascript("""
+            guard let typed = typed(shell) else { return false }
+            let ok = osascript("""
                 tell application "Terminal"
                     activate
-                    do script \(appleScriptString(shell))
+                    do script \(appleScriptString(typed.line))
                 end tell
                 """)
+            if !ok, let f = typed.file { try? FileManager.default.removeItem(atPath: f) }
+            return ok
         case "com.googlecode.iterm2":
             return osascript("""
                 tell application "iTerm"

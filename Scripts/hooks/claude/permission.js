@@ -126,6 +126,8 @@ function buildContext(tool, input) {
     // Every occurrence, not one: the card has to say so, or a one-line diff
     // approves a rename across the whole file.
     if (i.replace_all === true) c.all = true;
+    const at = editLines(i.file_path, [i]);
+    if (at) c.at = at;
     return c;
   }
   if (t === "MultiEdit") {
@@ -138,6 +140,8 @@ function buildContext(tool, input) {
     const rest = edits.slice(1, 5).map((e) => ({ old: cap(e.old_string, 600), new: cap(e.new_string, 600) }));
     if (rest.length) c.rest = rest;
     if (edits.some((e) => e.replace_all === true)) c.all = true;
+    const at = editLines(i.file_path, edits.slice(0, 5));
+    if (at) c.at = at;
     return c;
   }
   if (t === "Write") return { kind: "write", preview: cap(i.content, 1200), ...writeTarget(i) };
@@ -146,6 +150,23 @@ function buildContext(tool, input) {
   // island can show the full text. Allow approves the plan; deny keeps planning.
   if (t === "ExitPlanMode") return { kind: "plan", plan: cap(i.plan, 8000) };
   return null;
+}
+
+// The line each edit begins on, so a frontend can number them; 0 for one that is not
+// found in the file as it is (a later edit may build on an earlier one). The same
+// bounds as writeTarget: a regular file under 2 MB, anything else is left unsaid.
+function editLines(file, edits) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) return null;
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 2 * 1024 * 1024) return null;
+    const text = fs.readFileSync(file, "utf8");
+    return edits.map((e) => {
+      const old = typeof e.old_string === "string" ? e.old_string : "";
+      const k = old ? text.indexOf(old) : -1;
+      return k < 0 ? 0 : text.slice(0, k).split("\n").length;
+    });
+  } catch { return null; }
 }
 
 // Whether a Write makes a file or replaces one, and how long each is: "new file ·
@@ -196,12 +217,17 @@ function cappedQuestions(input) {
 // An answer may only say things the request itself offered — same forgery posture
 // as the "always" rule check. One array of chosen labels per question; single-select
 // questions take exactly one. Anything off-shape degrades to defer (terminal wizard).
-function validAnswers(answers, questions) {
+// `words` is the wizard's "Other": what the human typed instead of (or, where several
+// may be picked, beside) the options, one string per question, "" for none.
+function validAnswers(answers, questions, words) {
+  if (words !== undefined && (!Array.isArray(words) || words.length !== questions.length ||
+      !words.every((w) => typeof w === "string"))) return false;
   if (!Array.isArray(answers) || answers.length !== questions.length) return false;
   return questions.every((q, i) => {
     const a = answers[i];
-    if (!Array.isArray(a) || a.length === 0) return false;
-    if (!q.multiSelect && a.length !== 1) return false;
+    const own = words && cleanNote(words[i]) ? 1 : 0;
+    if (!Array.isArray(a) || a.length + own === 0) return false;
+    if (!q.multiSelect && a.length + own !== 1) return false;
     const labels = q.options.map((o) => o.label);
     return a.every((s) => typeof s === "string" && labels.includes(s)) &&
            new Set(a).size === a.length;
@@ -239,12 +265,13 @@ function planMessage(note) {
   return note ? base + ' Their feedback: "' + note + '"' : base;
 }
 
-function answerMessage(questions, answers) {
+function answerMessage(questions, answers, words = []) {
+  const said = answers.map((a, i) => [...a, cleanNote(words[i])].filter(Boolean));
   if (questions.length === 1)
-    return 'User answered "' + answers[0].join('", "') + '" (via AgentBar). ' +
+    return 'User answered "' + said[0].join('", "') + '" (via AgentBar). ' +
            "Proceed with this answer; do not ask again.";
   return "User answered (via AgentBar):\n" +
-    questions.map((q, i) => "- " + (q.header || q.question) + ": " + answers[i].join(", ")).join("\n") +
+    questions.map((q, i) => "- " + (q.header || q.question) + ": " + said[i].join(", ")).join("\n") +
     "\nProceed with these answers; do not ask again.";
 }
 
@@ -572,8 +599,8 @@ function run() {
           if (isQuestion) {
             // Only a well-formed answer speaks for the user; anything else exits
             // silently and the wizard (already on screen) stays the way to answer.
-            if (b === "answer" && validAnswers(a.answers, questions)) {
-              respond({ behavior: "deny", message: answerMessage(questions, a.answers) });
+            if (b === "answer" && validAnswers(a.answers, questions, a.words)) {
+              respond({ behavior: "deny", message: answerMessage(questions, a.answers, a.words) });
               // A denied tool fires no PostToolUse, so nothing else would clear
               // the question state until the next event — flip it here. Only
               // while it still IS "question": if the wizard won the race a beat

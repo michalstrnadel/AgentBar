@@ -87,8 +87,8 @@ enum Rewind {
     }
 
     static func restore(cwd: String, to: String, dryRun: Bool, onlySession: String? = nil,
-                        force: Bool = false) -> Outcome {
-        var opts: [String: Any] = ["to": to, "dryRun": dryRun, "force": force, "via": "app"]
+                        force: Bool = false, via: String = "app") -> Outcome {
+        var opts: [String: Any] = ["to": to, "dryRun": dryRun, "force": force, "via": via]
         if let onlySession { opts["onlySession"] = onlySession }
         guard let json = try? JSONSerialization.data(withJSONObject: opts),
               let o = call(["restore", cwd, String(decoding: json, as: UTF8.self)], timeout: 120)

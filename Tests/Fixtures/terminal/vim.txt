@@ -1,0 +1,41 @@
+  1 žluťoučký kůň
+  2 日本語のテキスト wide 👍🏽 ok
+  3 | a table | of 漢字 |
+  4
+  5 Copyright (c) 2026 Michal Strnadel
+  6
+  7
+  8 Permission is hereby granted, free of charge, to any per
+    son obtaining a copy
+  9 hello žluťoučký 日本 👍🏽 done
+ 10 of this software and associated documentation files (the
+     "Software"), to deal
+ 11 in the Software without restriction, including without l
+    imitation the rights
+ 12 to use, copy, modify, merge, publish, distribute, sublic
+    ense, and/or sell
+ 13 copies of the Software, and to permit persons to whom th
+    e Software is
+ 14 furnished to do so, subject to the following conditions:
+ 15
+ 16 The above copyright notice and this permission notice sh
+    all be included in all
+ 17 copies or substantial portions of the Software.
+ 18
+ 19 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF AN
+    Y KIND, EXPRESS OR
+ 20 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY,
+ 21 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+     NO EVENT SHALL THE
+ 22 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DA
+    MAGES OR OTHER
+ 23 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTH
+    ERWISE, ARISING FROM,
+ 24 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+    OTHER DEALINGS IN THE
+ 25 SOFTWARE. end
+~
+~
+                                          25,13         All
+@16,36

@@ -24,6 +24,12 @@ how to add to it.
 | `Scripts/test/antigravity-watcher-test.sh` | `AntigravityWatcher` against a staged `brain/` transcript: thinking → permission → done | — | macOS, app running, `AGENTBAR_LIVE_TESTS=1` |
 | `Scripts/test/cowork-watcher-test.sh` | `CoworkWatcher` against a staged audit log | — | macOS, app + Claude.app running, `AGENTBAR_LIVE_TESTS=1` |
 
+`IdleTests` starts the real iPhone link, sharing, background sessions and one-use computers with
+everything off and checks that nothing listens, ticks or is written. Run it by hand, alone:
+`AGENTBAR_IDLE_TEST=1 AGENTBAR_HOME=<an empty folder> swift test --filter IdleTests`.
+`Scripts/computer-test.sh` does the same job for a real one-use computer and needs OrbStack or
+Docker.
+
 Counts are as of this writing; each suite prints its own `N passed, M failed`
 line and exits non-zero on any failure. The two live-app suites skip cleanly
 ("skip: AgentBar app not running") when their preconditions are missing.

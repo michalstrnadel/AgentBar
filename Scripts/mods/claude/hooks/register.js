@@ -15,6 +15,10 @@
 // window. The optional band (off unless `<root>/mods/config.json` says
 // `{"band": true}`) only *reads* `state.d/` and offers a Jump link.
 //
+// One thing it does say, and only the person's own words: with `{"prompts": true}`
+// (Settings ▸ iPhone App) it hands a prompt typed on the paired phone to this session
+// (`prompts.d/<session_id>.json`, docs/protocol.md), once, and reports its id back.
+//
 // The host reads `on(...)` and `$.noun.method(...)` from this source to list what
 // the module hooks and calls (`claude plugin validate`), so every call on `$` is
 // spelled literally inside a top-level function whose parameter is `$`.
@@ -45,6 +49,8 @@ const HOLD_MS = 3000;
 const CONFIG_EVERY_MS = 30000;
 const POLL_EVERY_MS = 2000;
 const STALE_S = 600;              // a state.d row older than this is not "waiting" any more
+const PROMPT_TTL_S = 60;          // a prompt not picked up by then is not sent at all
+const PROMPT_CHARS = 4000;
 const MAX_ROWS = 64;              // state.d files read per poll
 // The waiting-on-the-person states of state.d (docs/protocol.md, "state.d").
 const WAITING = { permission: "needs your approval", question: "has a question" };
@@ -80,6 +86,10 @@ const S = {
   writing: false,
   dirty: false,
   band: false,
+  prompts: false,      // config.json `prompts`: the phone's prompts are taken here
+  promptAck: "",       // the last prompt handed over
+  promptTimer: null,
+  promptBusy: false,
   isMac: false,
   waiting: [],         // [{ id, agent, name, project, state, ts }]
   waitingKey: "",
@@ -225,6 +235,8 @@ export const snapshot = (now) => {
   if (S.held) {
     body.held = { tool: S.held.tool, input: S.held.input, since: Math.floor(S.held.since / 1000) };
   }
+  if (S.prompts) body.prompts = true;
+  if (S.promptAck) body.prompt_ack = S.promptAck;
   body.decisions = S.decisions;
   return JSON.stringify(body, paired);
 };
@@ -244,6 +256,7 @@ const resetSession = () => {
   S.finished = new Set();
   S.costUsd = null;
   S.failedAgents = 0;
+  S.promptAck = "";
   S.dirty = false;
 };
 
@@ -306,13 +319,49 @@ function schedule($) {
 // ---- Band -------------------------------------------------------------------
 
 async function readConfig($) {
-  if (!S.root) return false;
+  const off = { band: false, prompts: false };
+  if (!S.root) return off;
   try {
-    const text = await $.fs.read(`${S.root}/mods/config.json`);
-    const cfg = JSON.parse(text);
-    return !!(cfg && cfg.band === true);
+    const cfg = JSON.parse(await $.fs.read(`${S.root}/mods/config.json`));
+    return { band: !!(cfg && cfg.band === true), prompts: !!(cfg && cfg.prompts === true) };
   } catch {
-    return false;
+    return off;
+  }
+}
+
+// ---- A prompt from the phone ------------------------------------------------
+
+// The text to submit, or null: only this session's, only fresh, only once, and
+// never a line Claude Code's own composer would run as a command.
+export const promptOf = (raw, { sessionId, ack, now }) => {
+  let p;
+  try { p = JSON.parse(raw); } catch { return null; }
+  if (!p || typeof p !== "object" || p.session !== sessionId) return null;
+  if (typeof p.id !== "string" || !p.id || p.id === ack) return null;
+  if (!finite(p.ts) || Math.abs(now / 1000 - p.ts) > PROMPT_TTL_S) return null;
+  if (typeof p.text !== "string" || p.text.length > PROMPT_CHARS) return null;
+  const text = p.text.trim();
+  if (!text || /^[!/]/.test(text) || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return null;
+  return { id: p.id, text };
+};
+
+async function takePrompt($) {
+  if (!S.prompts || S.promptBusy || !S.root || !S.sessionId || S.ended.has(S.sessionId)) return;
+  S.promptBusy = true;
+  try {
+    let raw;
+    try { raw = await $.fs.read(`${S.root}/prompts.d/${S.sessionId}.json`); } catch { return; }
+    const p = promptOf(raw, { sessionId: S.sessionId, ack: S.promptAck, now: await $.clock.now() });
+    if (!p) return;
+    // The receipt is on disk before the prompt goes in: a crash between the two
+    // loses a prompt the phone can send again, never sends one twice.
+    S.promptAck = p.id;
+    await writeFile($);
+    // A write already under way may carry the snapshot from before the receipt.
+    schedule($);
+    $.prompt.submit({ text: p.text, asUser: true }).catch(() => {});
+  } finally {
+    S.promptBusy = false;
   }
 }
 
@@ -370,7 +419,13 @@ async function tick($) {
 }
 
 async function refreshBand($) {
-  const on = await readConfig($);
+  const { band: on, prompts } = await readConfig($);
+  if (prompts !== S.prompts) {
+    S.prompts = prompts;
+    if (S.promptTimer) S.promptTimer.cancel();
+    S.promptTimer = prompts ? $.clock.every(POLL_EVERY_MS, () => { takePrompt($).catch(() => {}); }) : null;
+    schedule($);
+  }
   if (on === S.band) return;
   S.band = on;
   if (on) {
@@ -627,6 +682,8 @@ async function onEnd($, e) {
   resetSession();
   if (S.pollTimer) { S.pollTimer.cancel(); S.pollTimer = null; }
   if (S.configTimer) { S.configTimer.cancel(); S.configTimer = null; }
+  if (S.promptTimer) { S.promptTimer.cancel(); S.promptTimer = null; }
+  S.prompts = false;
   S.band = false;
   S.waiting = [];
   S.waitingKey = "";

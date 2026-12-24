@@ -50,11 +50,6 @@ final class MascotDriver {
         for t in [animationTimer, wordTimer, hopTimer, sleepTimer, sadTimer] { t?.invalidate() }
     }
 
-    private static let thinkingWords = [
-        "Thinking", "Brewing", "Pondering", "Tinkering", "Cooking",
-        "Weaving", "Scheming", "Crunching", "Sketching", "Mulling",
-    ]
-
     /// Register (or, with nil, drop) a surface. A new sink is handed the current
     /// frame immediately so a just-shown island isn't blank until the next tick.
     func sink(_ name: String, _ body: Sink?) {
@@ -333,7 +328,7 @@ final class MascotDriver {
     }
 
     private func rotateWord() {
-        currentWord = Self.thinkingWords.filter { $0 != currentWord }.randomElement() ?? "Thinking"
+        currentWord = ClawdScene.thinkingWords.filter { $0 != currentWord }.randomElement() ?? "Thinking"
         word = currentWord
     }
 

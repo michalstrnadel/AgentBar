@@ -240,7 +240,7 @@ enum Diagnostics {
         var out: [Check] = []
         out += nodeChecks(home: home)
         out += directoryChecks(base: base)
-        out += [diskCheck(free: freeBytes(at: base))]
+        out += [diskCheck(free: freeBytes(at: base)), PhoneTally.check()]
         out += hookScriptChecks(base: base, home: home, off: off)
         out += integrations.flatMap { i -> [Check] in
             i.id == ClaudeModWiring.id

@@ -69,6 +69,16 @@ check "agentbar resume removes it" "[ ! -f \"$AGENTBAR_HOME/paused\" ]"
 check "claude silent again"      "[ -z \"\$(claude_pre)\" ]"
 check "stop and resume left facts" "grep -l '\"kind\":\"stop\"' \"$AGENTBAR_HOME\"/events.d/*.json >/dev/null && grep -l '\"kind\":\"resume\"' \"$AGENTBAR_HOME\"/events.d/*.json >/dev/null"
 
+# The app writes the file itself, so that the refusal holds at once, and then calls the
+# engine: that stop is one fact, and asking again is none.
+facts() { cat "$AGENTBAR_HOME"/events.d/*.json 2>/dev/null | grep -c '"kind":"stop"'; }
+n0="$(facts)"
+printf '{"since":1,"via":"app","frozen":[],"fresh":true}\n' > "$AGENTBAR_HOME/paused"
+node "$HOOKS/stop.js" stop --via=app >/dev/null; n1="$(facts)"
+node "$HOOKS/stop.js" stop --via=app >/dev/null; n2="$(facts)"
+node "$HOOKS/stop.js" resume --via=app >/dev/null
+check "a stop from the app leaves one fact" "[ $((n1 - n0)) = 1 ] && [ $((n2 - n1)) = 0 ]"
+
 echo "== hard stop"
 # A command-line agent (node) running a shell, and a non-agent (perl, standing in for
 # an editor) running one too. Only the first may be frozen.

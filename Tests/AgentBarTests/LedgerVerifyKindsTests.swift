@@ -41,6 +41,12 @@ import Testing
         ["kind": "resume", "ts": 1_789_646_402_000, "via": "app", "thawed": 1, "pausedFor": 1000],
         ["kind": "trip", "ts": 1_789_646_403_000, "wire": "loop", "action": "paused", "session": "s1"],
         ["kind": "tamper", "ts": 1_789_646_404_000, "file": "~/.claude/settings.json", "agent": "claude", "change": "removed"],
+        ["kind": "prompt", "ts": 1_789_646_405_000, "via": "phone", "session": "s1", "text": "go on"],
+        ["kind": "awake", "ts": 1_789_646_406_000, "via": "phone", "change": "off"],
+        ["kind": "memory", "ts": 1_789_646_407_000, "via": "phone", "file": "~/.claude/CLAUDE.md", "change": "edited"],
+        ["kind": "share", "ts": 1_789_646_408_000, "via": "phone", "change": "started", "port": 3000, "minutes": 60],
+        ["kind": "desk", "ts": 1_789_646_409_000, "via": "phone", "change": "ended", "desk": "abcd2345", "session": "s1"],
+        ["kind": "computer", "ts": 1_789_646_410_000, "via": "phone", "change": "opened"],
     ]
 
     @Test func everyV2KindVerifiesAndIsCounted() throws {
@@ -53,10 +59,10 @@ import Testing
         seal.flush()
         let r = seal.verify(url: url)
         #expect(r.status == .intact)
-        #expect(r.rows == 7)
-        #expect(r.kinds == ["decision": 2, "rewind": 1, "stop": 1, "resume": 1, "trip": 1, "tamper": 1])
-        #expect(r.events == 5)
-        #expect(r.summary.hasPrefix("Intact: 7 rows (2 decisions, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change), 7 sealed"))
+        #expect(r.rows == 13)
+        #expect(r.kinds == ["decision": 2, "rewind": 1, "stop": 1, "resume": 1, "trip": 1, "tamper": 1, "prompt": 1, "awake": 1, "memory": 1, "share": 1, "desk": 1, "computer": 1])
+        #expect(r.events == 11)
+        #expect(r.summary.hasPrefix("Intact: 13 rows (2 decisions, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change, 1 prompt, 1 keep-awake change, 1 memory change, 1 page share, 1 background session, 1 one-use computer change), 13 sealed"))
     }
 
     @Test func aLedgerOfDecisionsOnlySaysWhatItAlwaysSaid() throws {

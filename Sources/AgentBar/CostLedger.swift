@@ -50,7 +50,25 @@ final class CostLedger {
         /// Claude message ids already counted, hashed. A resumed conversation copies
         /// its history into a new transcript; without this every resume counts twice.
         var seen: [UInt64] = []
+        /// The last days by the quarter hour and by session, for what used a limit that is
+        /// shorter than a day (`PhoneUsage`). Optional: an older file goes on without them.
+        var recent: [String: Bucket]?
+        /// Since when they are whole: a log read before they were kept is not read again.
+        var recentSince: Double?
     }
+
+    /// A quarter of an hour of one session with one model.
+    struct Slice: Equatable {
+        var start: Double
+        var provider: String
+        var model: String
+        var project: String
+        var session: String
+        var bucket: Bucket
+    }
+    static let sliceLength: Double = 900
+    /// A week's limit, and one day more.
+    static let recentDays: Double = 8
 
     private let queue = DispatchQueue(label: "agentbar.cost", qos: .utility)
     private var state = State()
@@ -60,6 +78,10 @@ final class CostLedger {
     /// Read on the main thread only.
     private(set) var snapshot: [Key: Bucket] = [:]
     private(set) var scanning = false
+    /// Handed over as they are kept; read out only when somebody asks (`slices`). Main
+    /// thread only, like `snapshot`.
+    private(set) var recent: [String: Bucket] = [:]
+    private(set) var recentSince = Double.infinity
     var onChange: (() -> Void)?
 
     static var url: URL { AgentBarHome.url("cost.json") }
@@ -81,9 +103,10 @@ final class CostLedger {
             if changed || !FileManager.default.fileExists(atPath: Self.summaryURL.path) {
                 Self.writeSummary(Self.decode(self.state.buckets))
             }
-            let snap = Self.decode(self.state.buckets)
+            let snap = Self.decode(self.state.buckets), recent = self.state.recent ?? [:], since = self.state.recentSince ?? .infinity
             DispatchQueue.main.async {
                 self.scanning = false
+                self.recent = recent; self.recentSince = since
                 if changed || self.snapshot.isEmpty { self.snapshot = snap; self.onChange?() }
             }
         }
@@ -94,6 +117,13 @@ final class CostLedger {
     private func pass(now: Date = Date()) -> Bool {
         let horizon = now.addingTimeInterval(-Double(Self.horizonDays) * 86400)
         var changed = false
+        if state.recentSince == nil {
+            // From nothing, the first pass fills them whole; otherwise from here on.
+            state.recentSince = state.files.isEmpty ? 0 : now.timeIntervalSince1970
+            state.recent = [:]
+        }
+        let old = now.timeIntervalSince1970 - Self.recentDays * 86400
+        state.recent = state.recent?.filter { (Double($0.key.prefix { $0 != "\u{1F}" }) ?? 0) >= old }
         var live = Set<String>()
         for (file, provider) in Self.logFiles(modifiedAfter: horizon) {
             live.insert(file.path)
@@ -209,6 +239,7 @@ final class CostLedger {
 
     private func readClaude(_ file: URL, mark: inout FileMark) -> Bool {
         var changed = false
+        let session = Self.sessionID(file)
         mark.offset = Self.lines(in: file, from: mark.offset) { line in
             guard line.range(of: Self.needleAssistant) != nil, let u = Self.usageObject(line),
                   let at = Self.field(line, #""timestamp":""#, last: true).flatMap(WeightReader.parseISO)
@@ -224,7 +255,7 @@ final class CostLedger {
             }
             let project = Self.field(line, #""cwd":""#, last: true).map(Self.projectName) ?? mark.project ?? ""
             mark.project = project
-            add(Key(day: Self.dayString(at), provider: "Claude", model: model, project: project), w)
+            add(Key(day: Self.dayString(at), provider: "Claude", model: model, project: project), w, at: at, session: session)
             changed = true
         }
         return changed
@@ -234,6 +265,7 @@ final class CostLedger {
 
     private func readCodex(_ file: URL, mark: inout FileMark) -> Bool {
         var changed = false
+        let session = Self.sessionID(file)
         mark.offset = Self.lines(in: file, from: mark.offset) { line in
             guard Self.codexNeedles.contains(where: { line.range(of: $0) != nil }),
                   let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -255,14 +287,36 @@ final class CostLedger {
             let w = Weight(input: max(0, d[0] - d[1]), output: d[2], cacheWrite: d[3], cacheRead: d[1])
             guard !w.isEmpty else { return }
             add(Key(day: Self.dayString(at), provider: "Codex", model: mark.model ?? "unknown",
-                    project: mark.project ?? ""), w)
+                    project: mark.project ?? ""), w, at: at, session: session)
             changed = true
         }
         return changed
     }
 
-    private func add(_ key: Key, _ w: Weight) {
+    private func add(_ key: Key, _ w: Weight, at: Date, session: String) {
         state.buckets[Self.encode(key), default: Bucket()].add(w)
+        let t = at.timeIntervalSince1970
+        guard Date().timeIntervalSince1970 - t < Self.recentDays * 86400 else { return }
+        let slot = String(Int(t / Self.sliceLength) * Int(Self.sliceLength))
+        state.recent?[[slot, key.provider, key.model, key.project, session].joined(separator: "\u{1F}"), default: Bucket()].add(w)
+    }
+
+    /// The session a log belongs to: Claude names the file by it, or for a subagent the
+    /// folder two above (`<session>/subagents/agent-….jsonl`); Codex ends the name with it.
+    static func sessionID(_ file: URL) -> String {
+        let name = file.deletingPathExtension().lastPathComponent
+        if name.hasPrefix("rollout-") { return String(name.suffix(36)) }
+        let parts = file.pathComponents
+        if let i = parts.lastIndex(of: "subagents"), i > 0 { return parts[i - 1] }
+        return name
+    }
+
+    static func slices(_ recent: [String: Bucket]) -> [Slice] {
+        recent.compactMap { k, b in
+            let p = k.split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init)
+            guard p.count == 5, let t = Double(p[0]) else { return nil }
+            return Slice(start: t, provider: p[1], model: p[2], project: p[3], session: p[4], bucket: b)
+        }
     }
 
     /// Every Claude transcript and Codex rollout touched after `date`.
@@ -387,6 +441,13 @@ final class CostLedger {
         for f in claude { var m = FileMark(offset: 0); _ = l.readClaude(f, mark: &m) }
         for f in codex { var m = FileMark(offset: 0); _ = l.readCodex(f, mark: &m) }
         return decode(l.state.buckets)
+    }
+
+    static func slicesForTest(claude: [URL]) -> [Slice] {
+        let l = CostLedger()
+        l.state.recent = [:]
+        for f in claude { var m = FileMark(offset: 0); _ = l.readClaude(f, mark: &m) }
+        return slices(l.state.recent ?? [:])
     }
 }
 

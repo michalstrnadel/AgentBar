@@ -128,6 +128,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refreshOpenMenu()
     }
 
+    func computersChanged() { refreshOpenMenu() }
+
     /// In Island mode the mark is hidden — the panel is the whole surface.
     ///
     /// Hiding an NSStatusItem DELETES its remembered slot ("NSStatusItem
@@ -305,6 +307,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                    "snd:\(SoundCenter.enabled)",
                    "diag:\(Diagnostics.failures)",
                    "awake:\(KeepAwake.shared.signature)",
+                   "computers:\(ComputerMenu.signature)",
                    "ports:\(sessions.map { AgentPortsCache.shared.ports(for: $0) })"]).joined(separator: "\n")
     }
 

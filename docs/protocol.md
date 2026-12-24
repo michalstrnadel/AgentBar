@@ -28,6 +28,15 @@ locks. All timestamps (`ts`) are Unix seconds.
   wire-enabled   integrations that start off and were switched on, one id per line (writer: frontends)
   mods.d/      one JSON per Claude Code session the AgentBar mod sees (writer: the mod; reader: frontends)
   mods/        installed copy of the AgentBar Claude Code mod, and its config.json (writer: frontends)
+  prompts.d/   one JSON per session with a prompt from the paired iPhone waiting (writer: frontends; reader: the mod; mode 0700)
+  memory-backups/  an agent's instruction file as it was before the paired iPhone changed it, newest 60 (writer: the app; mode 0700)
+  shows/       what agents showed the person: a picture and a json each, 40 at most, a week at most (writer: the app; mode 0700)
+  marks/       pictures the person drew on from the iPhone, for the agent that showed them: 40 at most, a week at most (writer: the app; mode 0700)
+  shows/in/    requests of `agentbar show` and their answers (writer: the CLI and the app; see "shows/in")
+  shares/      config and process note of pages being shared right now (writer: the app; mode 0700). Internal
+  phone-told.json  which requests the paired iPhone was notified of, by id, so a restart does not say it twice (writer: the macOS app; 0600). Internal
+  desks/       one JSON and one socket per background session (writer: the desk's own process; mode 0700). See docs/desk.md
+  computers/   one-use computers: asks/ (writer: `agentbar computer`), answers/ (writer: the app), <id>/ what came out (mode 0700)
   snapshots/   rewind points and tapes, one shadow git repo per project (writer: hooks/snapshot.js; mode 0700)
   rewind-off   present = take no snapshots and keep no tape (writer: frontends)
   events.d/    one JSON per fact a hook or the CLI saw, for the app to seal into decisions.jsonl
@@ -296,7 +305,7 @@ is keyed on with it. A writer MUST omit it when the tool names no file or the pa
 is implausible (over 1024 chars). A reader that does not find it falls back to
 parsing `toolInputPretty`.
 
-`context` is one of: `{kind:"bash", command}`, `{kind:"diff", old, new, more}`,
+`context` is one of: `{kind:"bash", command}`, `{kind:"diff", old, new, more, at?}`,
 `{kind:"write", preview}`, `{kind:"question", questions}`, `{kind:"plan", plan}`,
 or absent.
 
@@ -353,8 +362,11 @@ request's own `ruleSuggestion` entries (key-order-insensitive) — a forged rule
 degrades to a one-shot allow. `answer` only for `kind:"question"` requests:
 `answers` is one array of chosen option **labels** per question (exactly one
 unless that question's `multiSelect`); labels the request never offered, wrong
-counts, or duplicates degrade to `defer` — an answer can only say things the
-request itself offered. `allow` / `always` / `deny` at a `kind:"question"`
+counts, or duplicates degrade to `defer`. OPTIONAL `words` is the wizard's "Other":
+one string per question, what the human typed in their own words, `""` for none
+(`{ "answers": [[]], "words": ["Neither, use sessions"] }`). It stands in for the
+label of a single-choice question and beside the labels of a `multiSelect` one, is
+flattened and capped like `message`, and may only ever hold what a person typed. `allow` / `always` / `deny` at a `kind:"question"`
 request are **swallowed** (deleted, wait continues), the same way `allow` is at
 a `kind:"plan"` one: a frontend that speaks only the older verbs must leave the
 question answerable rather than silently deferring it while showing "allowed". `defer` (or junk) makes the hook exit silently, falling
@@ -857,8 +869,123 @@ result through unchanged — and writes one file per session:
   never a sidecar.
 
 The mod reads `mods/config.json` (`{"band": true}` turns on the line it draws above
-Claude Code's prompt when *another* session waits on the person — off unless set).
+Claude Code's prompt when *another* session waits on the person — off unless set;
+`{"prompts": true}` lets it take prompts from `prompts.d/`, off unless set).
 `AGENTBAR_HOME` moves `mods.d/` and `mods/` with everything else.
+
+## prompts.d — a prompt the person typed on their paired iPhone
+
+`prompts.d/<session_id>.json` (0600, folder 0700):
+`{id, session, ts, text}`, `ts` in Unix **seconds**. Written by a frontend for a prompt
+the person sent and confirmed, and removed by it once taken or after 20 seconds. The
+AgentBar mod in that session reads it every two seconds while `mods/config.json` says
+`"prompts": true`, and its sidecar says so with `prompts: true`. It takes a prompt once,
+and only when `session` is its own, `ts` is under 60 seconds away, and `text` is at most
+4000 characters, without control characters, not starting with `!` or `/`. Before
+submitting it writes `prompt_ack: <id>` into its sidecar: the receipt comes first, so a
+crash loses a prompt rather than sending it twice.
+
+## The iPhone link: memory, log, machine, preview
+
+The messages are `PhoneMessage` and `MacMessage` in `PhoneLink/LinkModels.swift`, their
+types in `LinkDesk.swift`. What the types do not say:
+
+- A phone that says `takesChanges` after connecting gets the whole `snapshot`, `screen` and
+  `talk` once, and after that `changes`, `screenChange` and `talkChange`: what moved since the
+  one sent before it on this connection (`LinkChanges.swift`). A `changes` names the time of
+  that picture in `from`, and one that does not fit, or is to another picture, is
+  answered with `takesChanges` again, and that with a whole `snapshot`; for the other two the
+  phone asks for the screen or the talk again. A phone that never says it gets the whole each
+  time, and a Mac that does not know the word ignores it.
+- `wantMemories` is answered with `memories`, everywhere first, then project by project as
+  last used. Empty while `snapshot.memoryAllowed` is false. `wantMemory(id)` is answered with
+  `memory`; `missing` says why there is no text. `saveMemory` sends the whole new text and the
+  `digest` it came with, and is answered with `result`; ask for both again after it. A memory
+  with `locked` is refused whatever is sent ([memory.md](memory.md)).
+- `wantLog(before)` is answered with `log`, about 60 events, newest first. The next page is
+  `wantLog(before: more)`; no `more` is the end. The first page changes as things happen: the
+  latest group may grow, and keeps its `id`.
+- `wantMac` is answered with `mac` at once and then every 5 seconds until 15 have passed since
+  the last `wantMac`. A page that stays open asks again every 10; one that closes just stops.
+  A dev server's `title` comes with the answer after the one that first names its port.
+- `wantUsage` is answered once with `usage` (`LinkUsageDetail.swift`): a page that stays open
+  asks again. The Mac works it out off its main thread, from what it already keeps, and gives
+  the same answer to everybody for 30 seconds. A `span` with `used` is a limit from its start to
+  its reset: `used`, `end` and `course` (at most 48 points) are what the provider reported.
+  `takers`, their `course` and `sittings` are an estimate: each rise between two readings shared
+  out by the tokens the logs hold for that time, weighed at API prices; with `byTime`, by who was
+  working. What rose while nobody worked has `unseen`. Tokens and dollars are left out where the
+  logs do not cover the whole limit. A provider that states no limit gets the spans `today`
+  and `week`, without `used`. Projects and sessions only, by the names and ids a snapshot
+  has: no prompt, no path. An older Mac does not answer, and the phone makes its forecast from
+  the snapshot (`LinkOutlook`, the same sum on both sides). `asOf` of a snapshot's usage is
+  there only once it is `stale`.
+- `fetch` is answered with one or more `fetched` under the same `id` (chosen by the phone, 1 to
+  64 characters, not one still running). The first has `status` and `headers`, and may have
+  a `chunk` too; the last has `done`, and `error` when it ended badly. Chunks are at most 64 KB.
+  The body is already unpacked. `method: "CANCEL"` with a running `id` ends it without an
+  answer. `path` is path and query, percent-encoded. A redirect arrives as it is: the phone
+  follows it only to `localhost` or `127.0.0.1` on a port the Mac offers. Several `Set-Cookie`
+  arrive joined by a comma. The phone keeps the cookies. A body may be 512 KB, an answer 32 MB
+  and 60 seconds, six run at once and 64 more wait. There is no WebSocket, and only `http`.
+
+- `wantTrail(computer)` is answered with `trail` now and whenever something is done on that
+  computer, nil stops (`LinkTrail.swift`). The pictures and files it names come through
+  `wantPicture`, by the ids `computer/<id>/step/<picture>` and `computer/<id>/file/<n>`: a
+  picture while the computer is open, a file until AgentBar quits.
+- `holds(computer)`, unsigned, says the person is about to use its screen: for five seconds
+  its agent waits. `LinkComputer.yours` is true meanwhile. A Mac that does not know either
+  message ignores it, and the phone then shows no steps.
+
+## shows/in — a picture for the person
+
+How `agentbar show` hands a picture to the macOS app ([show.md](show.md)). Folder 0700,
+files 0600, `<id>` is `<ms>-<pid>` in digits.
+
+- `<id>.img`: for a picture, its bytes, written before the request. Never a path.
+- `<id>.json` (atomically): `{v: 1, id, ts, pid, cwd, session, kind, title, note}`, `ts` in
+  Unix **seconds** and under 90 away. `kind` is `picture` or `page`; a page adds `port`
+  (1024 to 49151, served by a session), `path` (starts with `/`), `width`, `height` (points,
+  200 to 2000 each) and `full`. `pid`, `session` and `cwd` say who asks, and are hints.
+- `<id>.now`: the app renamed the request, so it is taken. A writer that still sees its
+  `.json` after 6 seconds has no app to talk to and takes it back.
+- `<id>.out`: `{ok, text}`, and `id`, `width`, `height` when `ok`. The writer reads it and
+  deletes it. The app deletes `.img` and `.now`, and anything older than ten minutes.
+
+## desks — sessions in the background
+
+`desks/<id>.json` (0600, folder 0700; `id` is eight characters of `[a-z0-9]`) is one session
+the macOS app started in a terminal of its own ([desk.md](desk.md)): `{v, id, agent, agentName,
+project, cwd, lane, startedAt, host, pid, pidStart}`, times in Unix seconds, `host` the process
+holding the terminal and `pid` the agent's; once it ended also `exited` (its code, 128 plus the
+signal when killed) and `endedAt`. Written by the desk's own process, removed by the app an
+hour after the end. `desks/<id>.sock` (0600) is there while it runs. What is said over it is
+between the app, `agentbar desk` and that process: no stable format. Nothing on its screen is
+ever written here. Readers MUST treat a record without `exited` whose `host` is gone as ended.
+
+The agent reports itself through its hooks like any other session; its row is tied to a desk
+by process: the row's `pid`, or one of its parents, is the desk's `pid`. Its `term_program`
+is `AgentBar`.
+
+## computers/ — using a one-use computer
+
+`agentbar computer …` writes a question and waits for its answer (`docs/computer.md`):
+
+- `computers/asks/<32 hex>.json` (0600, written as `.tmp` and renamed):
+  `{"do":"click","cwd":"/Users/me/site","pid":4242,"id":"1f2e3d4c","with":{"x":190,"y":240}}`.
+  `do` is a command of the CLI, `id` a computer (absent: the asker's own), `pid` the
+  asking process: the session above it is whom the computer belongs to and ends with.
+- The app removes the question when it takes it. One it did not take within 30 seconds of
+  its writing is removed and not acted on. A writer whose question is still there after a
+  few seconds takes it back: AgentBar is not running. No `asks` folder: they are switched off.
+- `computers/answers/<same name>.json`: `{"ok":true,…}` or `{"ok":false,"error":"…"}`. The
+  asker removes it. `"person":true` beside an error says that the person had the screen: the
+  `click`, `drag`, `type`, `key`, `scroll` or `go` was held for up to 25 seconds and not done, and
+  none is until the asker has taken a `shot` since.
+- `computers/<id>/`: pictures and files taken out of that computer. Removed a week later.
+
+Everything but `status` and `close` is refused until the person lets agents use them. No
+other frontend writes answers.
 
 ## rules.json — what the human decided in advance
 
@@ -1106,7 +1233,7 @@ snapshots/
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`, `trip`, `tamper`), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
 frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
@@ -1114,7 +1241,16 @@ frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
 `agent`, `what` (a path, a command cut to 200 characters, or where a decoy lives —
 never a decoy's value), `rule`, `action` (`refused`, `paused`); for `tamper`: `file`
 (`~/<config>`), `agent`, `change` (`removed`: nothing of AgentBar's is left in it;
-`edited`: its entries differ from what the installer wrote). A frontend that cannot seal (the CLI on Linux) leaves the
+`edited`: its entries differ from what the installer wrote); for `prompt` (from the paired
+iPhone): `session`, `text` (its first 300 characters), and for a new task started from it
+`started` (the agent), with `session` empty and `top` its folder; for `awake`: `change`; for
+`memory` (an agent's instruction file or note changed from the paired iPhone): `file`
+(`~/.claude/CLAUDE.md`), `top` (its project, `""` for one that holds everywhere) and
+`change` (`edited`), never what it says; for `share` (a local page opened to
+others): `port`, `change` (`started`, with `minutes` and `limited`; `ended`, with `why`),
+`top`, and never the link or an address; for `desk` (a background session): `change`
+(`ended`), `desk`, `session`, `agent`. A `prompt` typed at one, or that started one, has `desk`
+too; for `computer` (a one-use computer): `change`, and `why` it ended. A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1128,7 +1264,9 @@ checkpoints.)
 A ledger reader names each row by what it records — `decision`, or the event — and
 holds an event row to its kind: one this version does not know, one whose `detail`
 says another kind, or a `rewind` without `to`, a `trip` without `wire` or `action`,
-a `tamper` without `file` or `change`, is a gap in what the record proves (partial),
+a `tamper` without `file` or `change`, a `prompt` without `session` or `text`, an
+`awake` without `change`, a `memory` without `file` or `change`, is a gap in what the record proves (partial),
+`awake` without `change`, a `share` without `port` or `change`, is a gap in what the record proves (partial),
 never a break. `agentbar ledger verify --json` carries the counts as `kinds`.
 
 ## hooks.baseline.json — AgentBar's hooks, as last written
@@ -1162,8 +1300,9 @@ not retry this or work around it; wait until the user resumes."*
 | OpenCode | `tool.execute.before` | throws; the reason is the tool's error |
 
 The file's content is JSON — `since` (ms), `via`, `frozen` (the processes a hard
-stop froze: `pid`, `comm`, `agentPid`, `session`) — but a hook reads only that it
-exists, so an empty or broken file still stops everything.
+stop froze: `pid`, `comm`, `agentPid`, `session`), and `fresh: true` for the moment
+between the app writing it and `stop.js` recording the stop — but a hook reads only
+that it exists, so an empty or broken file still stops everything.
 
 A **hard** stop also freezes (`SIGSTOP`) the shell commands already running under
 an agent: a shell that is a direct child of a session's `pid`, with everything

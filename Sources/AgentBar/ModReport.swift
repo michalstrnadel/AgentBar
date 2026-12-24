@@ -63,6 +63,8 @@ struct ModReport: Equatable {
     var decisions: [Decision] = []
     /// A call held before it runs — a mod waiting on the person in its own pane.
     var held: Held?
+    /// It takes prompts handed over by the paired iPhone (`prompts.d`).
+    var prompts = false
 
     /// One subagent at work: its kind, its task in the Agent call's own few words,
     /// its model, and since when.
@@ -129,6 +131,7 @@ struct ModReport: Equatable {
         r.failedAgents = int(o["failed_agents"]).map { min(max($0, 0), 999) } ?? 0
         if let c = number(o["cost_usd"]), c >= 0, c < 1e6 { r.costUsd = c }
         r.held = held(o["held"])
+        r.prompts = bool(o["prompts"])
         var seen = Set<String>()
         // The newest end of the ring: a file listing more than the mod keeps
         // loses the oldest, the way the mod's own ring would have.

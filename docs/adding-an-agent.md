@@ -98,7 +98,7 @@ together, so a missed line usually shows up as a red suite, not a silent bug.
 
 | What | Where |
 |---|---|
-| The agent's entry: `id`, `name`, `brand`, `artwork`, `open`, `approveKeys`, `cli`, `takesPrompt` | `Agent.all` in `Sources/AgentBar/Agents.swift` |
+| The agent's entry: `id`, `name`, `brand`, `artwork`, `open`, `approveKeys`, `cli`, `takesPrompt`, `promptOption` (when its CLI takes a first prompt only as an option) | `Agent.all` in `Sources/AgentBar/Agents.swift` |
 | Its mark or sprite (base64 PNG frames, or a drawn mark) | a file in `Sources/AgentBar/Sprites/` (e.g. `LogoAssets.swift`, `MascotMarks.swift`) |
 | The trademark notice for that mark | `THIRD_PARTY_NOTICES.md` (rule 6) |
 | Its short name in the CLI | `AGENT_NAMES` in `Scripts/cli/agentbar` |

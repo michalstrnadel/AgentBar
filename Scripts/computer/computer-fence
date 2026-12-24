@@ -1,0 +1,44 @@
+#!/usr/bin/python3 -I
+"""The fence around a one-use computer's network, built from outside it.
+
+  computer-fence              reads the nft rules on stdin, loads them, prints them back.
+                              Runs in a helper container that only shares the computer's
+                              network and is gone afterwards: the computer itself never
+                              holds the right to change them.
+  computer-fence --then CMD   for an engine that gives each computer a kernel of its own
+                              and has no way to share a network: starts as root, loads the
+                              rules from FENCE, then gives every right away for good and
+                              becomes CMD. No rules, no computer.
+"""
+import ctypes
+import os
+import subprocess
+import sys
+
+DESK = 1000
+
+
+def load(rules, out):
+    if "policy drop" not in rules:
+        sys.exit("fence: no rules")
+    subprocess.run(["nft", "-f", "-"], input=rules.encode(), check=True)
+    subprocess.run(["nft", "list", "table", "inet", "agentbar"], check=True, stdout=out)
+
+
+if sys.argv[1:2] != ["--then"]:
+    load(sys.stdin.read(200_000), None)
+    sys.exit(0)
+
+load(os.environ.pop("FENCE", ""), subprocess.DEVNULL)
+for d in ("/home/computer", "/tmp"):
+    os.chown(d, DESK, DESK)
+libc = ctypes.CDLL(None, use_errno=True)
+PR_CAPBSET_DROP, PR_SET_NO_NEW_PRIVS = 24, 38
+for cap in range(64):
+    libc.prctl(PR_CAPBSET_DROP, cap, 0, 0, 0)  # past the last one it fails, as it should
+if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+    sys.exit("fence: could not give up its rights")
+os.setgroups([])
+os.setgid(DESK)
+os.setuid(DESK)  # leaves no capability behind: none is kept over a change of user
+os.execv(sys.argv[2], sys.argv[2:])

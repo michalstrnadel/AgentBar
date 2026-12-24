@@ -51,7 +51,8 @@ extension MenuBuilder {
         let shownPorts = Set(menu.items.compactMap { $0.identifier?.rawValue }.filter { $0.hasPrefix("port:") })
         guard Set(sessions.map(\.id)).isSubset(of: displayedSessions),
               Set(requests.map(requestKey)).isSubset(of: displayedRequests),
-              wantedPorts.isSubset(of: shownPorts) else { return false }
+              wantedPorts.isSubset(of: shownPorts),
+              ComputerMenu.shared.refresh(menu, delegate: controller) else { return false }
 
         let live = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
         let liveRequests = Set(requests.map(requestKey))

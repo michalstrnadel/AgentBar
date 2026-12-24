@@ -246,6 +246,30 @@ enum SettingsChrome {
         return row
     }
 
+    /// Something of somebody else's that is missing: one sentence, the command that
+    /// installs it, and a button that copies that. AgentBar never runs it.
+    static func needs(_ sentence: String, _ command: String) -> NSView {
+        row(sentence, command, control: CopyButton(command))
+    }
+
+    /// Holds cards that are made again when what they say changes, spaced like the page.
+    static func column() -> NSStackView {
+        let s = NSStackView()
+        s.orientation = .vertical
+        s.alignment = .leading
+        s.spacing = Space.gap
+        s.translatesAutoresizingMaskIntoConstraints = false
+        return s
+    }
+
+    static func fill(_ column: NSStackView, _ views: [NSView]) {
+        for old in column.arrangedSubviews { old.removeFromSuperview() }
+        for v in views {
+            column.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        }
+    }
+
     // MARK: - Pieces
 
     static func toggle(target: AnyObject, action: Selector) -> NSSwitch {
@@ -301,6 +325,32 @@ enum SettingsChrome {
             line.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
         ])
         return holder
+    }
+}
+
+/// Copies one command, and says for a moment that it did.
+final class CopyButton: NSButton {
+    private let text: String
+
+    init(_ text: String) {
+        self.text = text
+        super.init(frame: .zero)
+        title = "Copy"
+        bezelStyle = .rounded
+        controlSize = .small
+        font = .systemFont(ofSize: 11)
+        target = self
+        action = #selector(copyText)
+        setAccessibilityLabel("Copy the command \(text)")
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func copyText() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        title = "Copied"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.title = "Copy" }
     }
 }
 

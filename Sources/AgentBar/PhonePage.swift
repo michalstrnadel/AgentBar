@@ -69,8 +69,8 @@ final class PhonePage: NSObject {
         testButton = SettingsChrome.smallButton("Send a Test", target: self, action: #selector(sendTest))
 
         return [
-            SettingsChrome.header("Answer requests from your phone, through ntfy. What waits on you is "
-                                  + "sent to the ntfy server; nothing else ever leaves the Mac."),
+            SettingsChrome.header("Answer requests from any phone, through the free ntfy app. What waits on you is "
+                                  + "sent to the ntfy server, and nothing else from this page."),
             SettingsChrome.card([
                 SettingsChrome.row("Send requests to my phone", control: onBox),
                 SettingsChrome.row("When", "Away means the screen is locked or untouched for two minutes.",

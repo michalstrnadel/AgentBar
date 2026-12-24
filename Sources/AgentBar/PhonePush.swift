@@ -1,0 +1,451 @@
+import Foundation
+
+/// Notifications to the paired iPhones: what earns one, for whom, and when it is taken
+/// back. The decisions are `Notifier`'s own pure functions and `LinkPushWish.wants`; the
+/// words are `PhonePushWords`, the way out is `PushRoute`.
+///
+/// - **Nothing until a phone asks** and the person has given this Mac (or their relay) an
+///   Apple push key. Off with Settings ▸ iPhone App, gone with the pairing.
+/// - **What wants an answer, or happened while they were away.** A finished turn is not
+///   news. A request is told once, also over a restart (`phone-told.json`).
+/// - **Not to a phone that is showing it already:** one connected is in somebody's hand.
+///   If it leaves within moments of a request, it hears of it after all.
+/// - **Answered elsewhere, taken back:** a silent push names the banners that mean nothing now.
+///
+/// It observes and tells. Nothing here answers anything. Main queue only.
+final class PhonePush {
+    private struct Phone {
+        /// By `LinkAsk.id`: true when a banner went out, false when the phone was looking.
+        var told: [String: Bool] = [:]
+        /// Requests on a connected phone, since when.
+        var showing: [String: Date] = [:]
+        var gone: [String] = []
+        var goneSince: Date?
+        var lastQuiet = Date.distantPast
+        var burst = Notifier.Burst()
+        var strikes = 0
+        var holdUntil = Date.distantPast
+        var fleet: (state: FleetState, at: Date)?
+        var idleSince: Date?
+        var started = false
+        var lastStart = Date.distantPast
+        var widget: (state: FleetState, at: Date)?
+    }
+
+    /// A request on the phone's own screen for this long has been seen.
+    static let seenAfter: TimeInterval = 20
+    /// iOS lets few silent pushes through; the ones in between go together.
+    static let quietGap: TimeInterval = 30
+    /// Between two notifications about what the same session shows.
+    static let showGap: TimeInterval = 120
+    /// The Live Activity: at once (almost) for who waits, slower for the rest, and once
+    /// before iOS would call it stale.
+    static let staleAfter: TimeInterval = 15 * 60, urgentGap: TimeInterval = 5, routineGap: TimeInterval = 60, keepGap: TimeInterval = 12 * 60
+    /// WidgetKit counts them over the day.
+    static let widgetUrgentGap: TimeInterval = 15 * 60, widgetGap: TimeInterval = 3_600
+
+    let route: PushRoute
+    private let pairings: PhonePairings
+    private let file: URL?
+    private var phones: [String: Phone] = [:]
+    private var problem = ""
+    /// After a refusal only a person can mend.
+    private var blockedUntil = Date.distantPast
+    private var states: [String: Session.State] = [:]
+    private var limits: [String: Double] = [:]
+    private var limitsPrimed = false
+    private var alarms: [String: Date] = [:]
+    private var showed: [String: Date] = [:]
+    private var begun = false
+    private var pending = false
+    private var timer: Timer?
+
+    // What it looks at. Replaced in tests.
+    var sessions: () -> [Session] = { [] }
+    var requests: () -> [ApprovalRequest] = { [] }
+    var enabled: () -> Bool = { PhoneHub.Prefs.enabled }
+    var isLive: (String) -> Bool = { _ in false }
+    var isAway: () -> Bool = { ScreenLock.shared.isLocked || InputIdle.seconds() >= PhoneRelay.awayAfter }
+    var isLooking: (String) -> Bool = { LookingAt.shared.isLooking(at: $0) }
+    var now: () -> Date = Date.init
+    var fleet: ([Session], [ApprovalRequest], Date) -> FleetState = { s, r, now in
+        var until: Date?
+        if case .remaining(let end, _) = KeepAwake.shared.statusLine.clock { until = end }
+        return .make(sessions: s, requests: r, paused: PauseSwitch.shared.isPaused, awakeUntil: until, now: now)
+    }
+    /// What a stretch of work came to, or "" when nothing of it was recorded.
+    var summary: (TimeInterval, TimeInterval) -> String = { a, b in
+        let (s, _) = HistoryDigest.digest(HistoryStore.cached(), since: a, until: b)
+        return s.isEmpty ? "" : HistoryDigest.headline(s)
+    }
+    /// The state a phone and the Settings page are shown has changed.
+    var onChange: (() -> Void)?
+
+    init(pairings: PhonePairings = .shared, route: PushRoute = PushRoute(key: nil), file: URL? = AgentBarHome.url("phone-told.json")) {
+        self.pairings = pairings; self.route = route; self.file = file
+        if let d = file.flatMap({ try? Data(contentsOf: $0) }), let t = LinkProtocol.decode([String: [String: Bool]].self, d) {
+            phones = t.mapValues { var p = Phone(); p.told = $0; return p }
+        }
+    }
+
+    /// Ready, or why not. For the phone and for Settings.
+    var state: LinkPushState {
+        let why = route.missing.isEmpty ? problem : route.missing
+        return LinkPushState(ready: why.isEmpty, problem: why)
+    }
+
+    // MARK: - Life
+
+    /// The stores fill in the first seconds. Looking before that would take every request
+    /// for answered and every old failure for new.
+    func start(after delay: TimeInterval = 5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.begin() }
+        NotificationCenter.default.addObserver(forName: EventsIngest.ingested, object: nil, queue: .main) { [weak self] n in
+            for t in n.userInfo?["trips"] as? [[String: Any]] ?? [] { self?.tripped(t) }
+        }
+    }
+
+    /// Time alone brings some of it about (being away, everything quiet), but only for a
+    /// phone that asked to be told. Without one nothing wakes this Mac.
+    private func watchTheClock() {
+        let wanted = begun && enabled() && pairings.all.contains { $0.wish != nil }
+        guard wanted != (timer != nil) else { return }
+        timer?.invalidate(); timer = nil
+        guard wanted else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.look() }
+        timer?.tolerance = 3
+    }
+
+    func begin() {
+        guard !begun else { return }
+        begun = true
+        states = Self.states(sessions())
+        settingsChanged()
+    }
+
+    /// A key, the relay or the switch changed: old refusals do not hold.
+    func settingsChanged() {
+        problem = ""; blockedUntil = .distantPast
+        if enabled() { route.askRelay { [weak self] in self?.onChange?(); self?.changed() } }
+        onChange?()
+        changed()
+    }
+
+    func use(_ key: ApplePushKey?) { route.use(key); settingsChanged() }
+
+    func wish(_ w: LinkPushWish, from id: String) {
+        guard let w = w.checked else { return }
+        pairings.setWish(w, for: id)
+        if !w.token.isEmpty { route.askRelay { [weak self] in self?.onChange?() } }
+        onChange?()
+        changed()
+    }
+
+    func forget(_ id: String) { phones[id] = nil; save() }
+
+    /// Something may have moved. Coalesced; a look with no phone to tell costs nothing.
+    func changed() {
+        watchTheClock()
+        guard begun, !pending else { return }
+        pending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pending = false; self?.look() }
+    }
+
+    // MARK: - Looking
+
+    func look() {
+        guard begun else { return }
+        let live = sessions(), asked = requests(), t = now()
+        let failed = Set(Notifier.failureEvents(previous: states, sessions: live, enabled: true).map(\.sessionId))
+        states = Self.states(live)
+        watchTheClock()
+        guard enabled() else { return }   // before the Keychain is asked for the phones
+        let mine = pairings.all.filter { $0.wish != nil }
+        guard !mine.isEmpty else { return }
+        route.askRelay { [weak self] in self?.onChange?() }
+        let away = isAway(), fleet = fleet(live, asked, t)
+        for p in mine {
+            guard let w = p.wish else { continue }
+            let here = isLive(p.id)
+            waits(p, w, asked, live, here: here, away: away, t)
+            if !here, !w.onlyAway || away {
+                for s in live where failed.contains(s.id) && w.wants(.failed, project: PhonePushWords.project(of: s), at: t) {
+                    tell(p, PhonePushWords.failed(s, discreet: w.discreet), t)
+                }
+            }
+            allQuiet(p, w, live, here: here, away: away, t)
+            activity(p, fleet, here: here, away: away, t)
+            widgets(p, fleet, here: here, t)
+            takeBack(p, here: here, t)
+        }
+    }
+
+    private static func states(_ s: [Session]) -> [String: Session.State] {
+        Dictionary(s.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func waits(_ p: PhonePairing, _ w: LinkPushWish, _ asked: [ApprovalRequest], _ live: [Session], here: Bool, away: Bool, _ t: Date) {
+        var me = phones[p.id] ?? Phone()
+        let before = me.told
+        let current = Dictionary(asked.map { ($0.fileName + "|" + $0.identity, $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, banner) in me.told where current[id] == nil {
+            me.told[id] = nil
+            if banner { me.gone.append(id); me.goneSince = me.goneSince ?? t }
+        }
+        me.showing = me.showing.filter { current[$0.key] != nil }
+        phones[p.id] = me
+        for r in asked.sorted(by: { $0.ts < $1.ts }) {
+            let id = r.fileName + "|" + r.identity
+            guard phones[p.id]?.told[id] == nil else { continue }
+            if here {
+                let since = me.showing[id] ?? t
+                phones[p.id]?.showing[id] = since
+                if t.timeIntervalSince(since) >= Self.seenAfter { phones[p.id]?.told[id] = false }
+                continue
+            }
+            let project = PhonePushWords.project(of: r, live)
+            guard w.wants(.waits, project: project, at: t), !w.onlyAway || away, sends(p, w.token, t) else { continue }
+            // In front of them already, in its own tab: told, the way a banner counts it.
+            if !away, isLooking(r.sessionId) { phones[p.id]?.told[id] = false; continue }
+            phones[p.id]?.told[id] = true
+            tell(p, PhonePushWords.waits(r, project: project, discreet: w.discreet), t)
+        }
+        if phones[p.id]?.told != before { save() }
+    }
+
+    private func allQuiet(_ p: PhonePairing, _ w: LinkPushWish, _ live: [Session], here: Bool, away: Bool, _ t: Date) {
+        let (next, over) = Notifier.quietStep(phones[p.id]?.burst ?? .init(), sessions: live, now: t.timeIntervalSince1970,
+                                              inputIdle: away ? .infinity : 0, locked: false, enabled: true, requireAway: w.onlyAway)
+        phones[p.id, default: Phone()].burst = next
+        guard let over, !here, w.wants(.quiet, project: "", at: t) else { return }
+        let s = summary(over.since, over.until)
+        if !s.isEmpty { tell(p, PhonePushWords.quiet(s), t) }
+    }
+
+    func usageChanged(_ readings: [UsageCenter.Reading]) {
+        let t = now(), away = isAway()
+        let (events, seen) = Notifier.limitEvents(previous: limitsPrimed ? limits : [:], readings: readings, away: true, enabled: true, now: t)
+        limits = seen; limitsPrimed = true
+        guard begun, enabled() else { return }
+        for p in pairings.all { for e in events where wanted(.limit, p, project: "", away: away, t) { tell(p, PhonePushWords.limit(e), t) } }
+    }
+
+    func tripped(_ trip: [String: Any]) {
+        let t = now(), wire = trip["wire"] as? String ?? "", session = trip["session"] as? String ?? ""
+        guard begun, enabled() else { return }
+        // An agent that keeps trying trips the same wire again and again.
+        let same = wire + "|" + session
+        guard t.timeIntervalSince(alarms[same] ?? .distantPast) >= 600 else { return }
+        alarms = alarms.filter { t.timeIntervalSince($0.value) < 600 }
+        alarms[same] = t
+        let live = sessions(), away = isAway()
+        for p in pairings.all {
+            let said = PhonePushWords.alarm(trip, sessions: live, discreet: p.wish?.discreet ?? true)
+            if wanted(.alarm, p, project: said.note.project ?? "", away: away, t) { tell(p, said, t) }
+        }
+    }
+
+    /// An agent shows something. One that shows picture after picture is told of once.
+    func shown(_ s: LinkShow) {
+        let t = now(), from = s.session ?? ""
+        guard begun, enabled(), t.timeIntervalSince(showed[from] ?? .distantPast) >= Self.showGap else { return }
+        showed = showed.filter { t.timeIntervalSince($0.value) < Self.showGap }
+        showed[from] = t
+        let away = isAway()
+        for p in pairings.all where wanted(.shown, p, project: s.project ?? "", away: away, t) {
+            tell(p, PhonePushWords.shown(s, discreet: p.wish?.discreet ?? true), t)
+        }
+    }
+
+    private func wanted(_ k: LinkPushKind, _ p: PhonePairing, project: String, away: Bool, _ t: Date) -> Bool {
+        guard let w = p.wish, !isLive(p.id) else { return false }
+        return w.wants(k, project: project, at: t) && (!w.onlyAway || away)
+    }
+
+    // MARK: - Out
+
+    private func sends(_ p: PhonePairing, _ token: String, _ t: Date) -> Bool {
+        !token.isEmpty && route.ready && t >= blockedUntil && t >= (phones[p.id]?.holdUntil ?? .distantPast)
+    }
+
+    private func tell(_ p: PhonePairing, _ said: PhonePushWords.Said, _ t: Date, tries: Int = 0) {
+        guard let w = pairings.all.first(where: { $0.id == p.id })?.wish, !w.token.isEmpty, route.ready, t >= blockedUntil else { return }
+        let key = LinkPushSeal.key(pairing: p.key)
+        var note = said.note
+        note.ts = t.timeIntervalSince1970
+        note.waiting = requests().count
+        note.gone = phones[p.id]?.gone ?? []
+        guard let payload = ApplePush.alert(note, category: said.category, thread: note.project ?? note.kind.rawValue, key: key) else { return }
+        phones[p.id]?.gone = []; phones[p.id]?.goneSince = nil
+        let life: TimeInterval = note.kind == .failed || note.kind == .alarm || note.kind == .shown ? 4 * 3_600 : 3_600
+        out(ApplePush(kind: .alert, token: w.token, environment: w.environment, payload: payload, expires: t.addingTimeInterval(life),
+                      collapse: ApplePush.hashed(note.id, key: key)), p) { [weak self] later in
+            guard let self, let later else { return }
+            if let id = note.ask {
+                // Not told after all. If it still waits by then, the next look tells it.
+                if self.phones[p.id]?.told[id] == true { self.phones[p.id]?.told[id] = nil; self.save() }
+            } else if tries < 3 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + later) { [weak self] in
+                    guard let self, self.enabled(), !self.isLive(p.id) else { return }
+                    self.tell(p, said, self.now(), tries: tries + 1)
+                }
+            }
+        }
+    }
+
+    /// `retry` hears how long to wait when Apple could not take it now, nil when that is that.
+    private func out(_ push: ApplePush, _ p: PhonePairing, retry: @escaping (TimeInterval?) -> Void = { _ in }) {
+        route.send(push) { [weak self] outcome in
+            guard let self else { return }
+            let old = self.state
+            switch outcome {
+            case .sent:
+                self.phones[p.id]?.strikes = 0
+                self.problem = ""
+                retry(nil)
+            case .gone:
+                self.drop(push.token, of: p.id)
+                retry(nil)
+            case .refused(let why):
+                self.problem = why
+                self.blockedUntil = self.now().addingTimeInterval(1_800)
+                retry(0)
+            case .later(let after, let why):
+                let n = (self.phones[p.id]?.strikes ?? 0) + 1
+                let wait = min(max(after ?? 0, 15 * pow(2, Double(min(n, 6) - 1))), 900)
+                self.phones[p.id]?.strikes = n
+                self.phones[p.id]?.holdUntil = self.now().addingTimeInterval(wait)
+                if n >= 3 { self.problem = why }
+                retry(wait)
+            case .dropped(let why):
+                self.problem = why
+                retry(nil)
+            }
+            if self.state != old { self.onChange?() }
+        }
+    }
+
+    /// Apple knows no such token any more. The phone sends the new one when it has it.
+    private func drop(_ token: String, of id: String) {
+        guard var w = pairings.all.first(where: { $0.id == id })?.wish else { return }
+        for k in [\LinkPushWish.token, \.startToken, \.activityToken, \.widgetToken] where w[keyPath: k] == token { w[keyPath: k] = "" }
+        pairings.setWish(w, for: id)
+    }
+
+    private func takeBack(_ p: PhonePairing, here: Bool, _ t: Date) {
+        guard let me = phones[p.id], !me.gone.isEmpty, let w = p.wish else { return }
+        // Connected, its own snapshot says so.
+        if here || w.token.isEmpty || !route.ready { phones[p.id]?.gone = []; phones[p.id]?.goneSince = nil; return }
+        guard sends(p, w.token, t), t.timeIntervalSince(me.lastQuiet) >= Self.quietGap else { return }
+        guard t.timeIntervalSince(me.goneSince ?? t) >= 1 else { again(in: 1); return }
+        var note = LinkPushNote(kind: .waits, title: "", body: "", gone: Array(me.gone.suffix(20)))
+        note.ts = t.timeIntervalSince1970
+        note.waiting = requests().count
+        phones[p.id]?.gone = []; phones[p.id]?.goneSince = nil
+        phones[p.id]?.lastQuiet = t
+        guard let payload = ApplePush.quiet(note, key: LinkPushSeal.key(pairing: p.key)) else { return }
+        out(ApplePush(kind: .background, token: w.token, environment: w.environment, payload: payload, priority: 5, expires: t.addingTimeInterval(3_600)), p)
+    }
+
+    private func again(in s: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in self?.changed() }
+    }
+
+    // MARK: - The Live Activity and the widgets
+
+    private func activity(_ p: PhonePairing, _ state: FleetState, here: Bool, away: Bool, _ t: Date) {
+        guard let w = p.wish else { return }
+        var me = phones[p.id] ?? Phone()
+        defer { phones[p.id] = me }
+        me.idleSince = state.busy ? nil : me.idleSince ?? t
+        // Between two turns everything is quiet for a moment; that is not the end.
+        let over = me.idleSince.map { t.timeIntervalSince($0) >= Notifier.quietSettle } ?? false
+        if over { me.started = false }
+        // Connected, the app draws it itself.
+        if here { me.fleet = (state, t); return }
+        func push(_ e: ApplePush.ActivityEvent, _ token: String, _ priority: Int) {
+            guard let payload = ApplePush.activity(e, state, now: t, stale: t.addingTimeInterval(Self.staleAfter)) else { return }
+            me.fleet = (state, t)
+            out(ApplePush(kind: .liveactivity, token: token, environment: w.environment, payload: payload, priority: priority,
+                          expires: t.addingTimeInterval(e == .end ? 3_600 : 600)), p)
+        }
+        if !w.activityToken.isEmpty {
+            guard sends(p, w.activityToken, t) else { return }
+            if over { push(.end, w.activityToken, 10); me.fleet = nil; drop(w.activityToken, of: p.id); return }
+            var urgent = true
+            if let old = me.fleet {
+                urgent = old.state.waiting != state.waiting || old.state.paused != state.paused
+                let gap = urgent ? Self.urgentGap : state.reads(like: old.state) ? Self.keepGap : Self.routineGap
+                guard t.timeIntervalSince(old.at) >= gap else { if urgent { again(in: Self.urgentGap) }; return }
+            }
+            push(.update, w.activityToken, urgent ? 10 : 5)
+        } else if state.busy, !me.started, !w.onlyAway || away, !w.isQuiet(at: t), (w.mutedUntil ?? 0) <= t.timeIntervalSince1970,
+                  t.timeIntervalSince(me.lastStart) >= 1_800, sends(p, w.startToken, t) {
+            me.started = true; me.lastStart = t
+            push(.start, w.startToken, 10)
+        }
+    }
+
+    private func widgets(_ p: PhonePairing, _ state: FleetState, here: Bool, _ t: Date) {
+        guard let w = p.wish else { return }
+        guard !here, let old = phones[p.id]?.widget else { phones[p.id, default: Phone()].widget = (state, t); return }
+        let gap = old.state.waiting != state.waiting ? Self.widgetUrgentGap : Self.widgetGap
+        guard !state.reads(like: old.state), t.timeIntervalSince(old.at) >= gap, sends(p, w.widgetToken, t) else { return }
+        phones[p.id]?.widget = (state, t)
+        out(ApplePush(kind: .widgets, token: w.widgetToken, environment: w.environment, payload: ApplePush.widgetsChanged, priority: 5,
+                      expires: t.addingTimeInterval(3_600)), p)
+    }
+
+    // MARK: - A test
+
+    private var lastTest = Date.distantPast
+
+    /// Asked for by a person, so it goes whatever the wishes say and also after a refusal.
+    /// Answers with what is wrong, or nil when Apple took it.
+    func test(_ id: String, done: @escaping (String?) -> Void = { _ in }) {
+        let t = now()
+        guard let p = pairings.all.first(where: { $0.id == id }), let w = p.wish, !w.token.isEmpty else {
+            done("That iPhone has not asked for notifications. Turn them on in the AgentBar app there"); return
+        }
+        guard route.ready else { done(route.missing); onChange?(); return }
+        guard t.timeIntervalSince(lastTest) >= 3 else { done("One was sent a moment ago"); return }
+        lastTest = t
+        blockedUntil = .distantPast
+        phones[id, default: Phone()].holdUntil = .distantPast
+        var (note, category) = PhonePushWords.test(mac: PhoneHub.serviceName)
+        note.ts = t.timeIntervalSince1970
+        note.waiting = requests().count
+        let key = LinkPushSeal.key(pairing: p.key)
+        guard let payload = ApplePush.alert(note, category: category, thread: "test", key: key) else { return }
+        out(ApplePush(kind: .alert, token: w.token, environment: w.environment, payload: payload, expires: t.addingTimeInterval(300),
+                      collapse: ApplePush.hashed("test", key: key)), p) { [weak self] _ in
+            guard let self else { return }
+            let gone = self.pairings.all.first { $0.id == id }?.wish?.token.isEmpty != false
+            done(gone ? "Apple does not know this iPhone any more. Open AgentBar there once" : self.problem.isEmpty ? nil : self.problem)
+        }
+    }
+
+    // MARK: - Kept
+
+    /// Only which requests were told of: ids, no words.
+    private func save() {
+        guard let file else { return }
+        let told = phones.compactMapValues { $0.told.isEmpty ? nil : $0.told }
+        FileManager.default.createFile(atPath: file.path, contents: LinkProtocol.encode(told), attributes: [.posixPermissions: 0o600])
+    }
+}
+
+extension LinkPushWish {
+    /// As it may be kept, or nil: a paired phone is trusted to ask, not to be well formed.
+    var checked: LinkPushWish? {
+        let tokens = [token, startToken, activityToken, widgetToken]
+        guard tokens.allSatisfy({ $0.count <= 512 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }),
+              environment == "development" || environment == "production", mutedProjects.count <= 200 else { return nil }
+        var w = self
+        w.gmtOffset = min(max(gmtOffset, -50_400), 50_400)
+        w.quietFrom = quietFrom.map { min(max($0, 0), 1_439) }
+        w.quietTo = quietTo.map { min(max($0, 0), 1_439) }
+        w.mutedProjects = mutedProjects.filter { $0.count <= 200 }
+        return w
+    }
+}

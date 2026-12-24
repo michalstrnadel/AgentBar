@@ -21,6 +21,14 @@ import Testing
         #expect(got == ["a": [5173], "b": [3000]])
     }
 
+    /// Running in a project is enough to show a server, not to change things through it.
+    @Test func startedByIsMoreThanRunningIn() {
+        let both = [L(pid: 120, port: 5173, cwd: "/w/shop"), L(pid: 900, port: 8888, cwd: "/w/shop"), L(pid: 120, port: 9222, cwd: "/w/shop")]
+        let owners = [O(id: "a", pid: 100, cwd: "/w/shop", ts: 1)]
+        #expect(AgentPorts.match(listeners: both, owners: owners, parent: parent) == ["a": [5173, 8888]])
+        #expect(AgentPorts.match(listeners: both, owners: owners, parent: parent, byFolder: false) == ["a": [5173]])
+    }
+
     /// Ancestry beats a directory: a server under one agent, in another's project,
     /// is the first agent's.
     @Test func ancestryWinsOverDirectory() {

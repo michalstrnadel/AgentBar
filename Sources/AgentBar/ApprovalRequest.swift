@@ -107,6 +107,9 @@ struct ApprovalRequest {
     /// must not degrade into a generic Allow/Deny card that lies about Allow.
     var isPlanRequest: Bool { toolName == "ExitPlanMode" }
 
+    /// The line each edit of a diff begins on, 0 where the hook did not find it.
+    let editLines: [Int]
+
     /// Which request this file currently holds. File names repeat across the
     /// tools of one turn, and `ts` has one-second resolution, so the waiting
     /// hook's pid is what actually separates two of them.
@@ -133,6 +136,7 @@ struct ApprovalRequest {
         filePath        = o["filePath"] as? String ?? ""
         ruleSuggestion  = o["ruleSuggestion"] as? [String: Any]
         context         = Self.decodeContext(o["context"] as? [String: Any])
+        editLines       = ((o["context"] as? [String: Any])?["at"] as? [Any] ?? []).prefix(5).map { max(0, ($0 as? NSNumber)?.intValue ?? 0) }
         intent          = Self.oneLine((o["context"] as? [String: Any])?["description"] as? String ?? "")
         agentType       = Self.oneLine(o["agentType"] as? String ?? "")
         subagentId      = o["agentId"] as? String ?? ""

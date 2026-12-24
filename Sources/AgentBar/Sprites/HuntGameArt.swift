@@ -1,4 +1,8 @@
-import Cocoa
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// Bug Hunt's pictures, in the same text-art format as `BreakGameArt` and drawn
 /// with its palette plus the field's greens and browns. The bugs are Take a

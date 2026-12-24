@@ -18,7 +18,12 @@ import Testing
     private func holdSidecar(of journal: URL) -> Int32 {
         let fd = open(JournalLock.sidecar(for: journal).path, O_RDWR | O_CREAT, 0o644)
         #expect(fd >= 0)
-        #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        // A process another test starts at this moment holds what this one had open, the
+        // lock included, until it becomes its own program. So wait, as the app does.
+        let end = Date().addingTimeInterval(5)
+        var got = flock(fd, LOCK_EX | LOCK_NB)
+        while got != 0, Date() < end { usleep(5_000); got = flock(fd, LOCK_EX | LOCK_NB) }
+        #expect(got == 0)
         return fd
     }
 

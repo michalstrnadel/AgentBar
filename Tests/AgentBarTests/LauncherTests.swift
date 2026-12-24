@@ -56,18 +56,18 @@ import Testing
 
     // MARK: - Which agents get the prompt
 
-    /// Each `takesPrompt` was read out of the tool's own `--help`. The ones that
-    /// only document a prompt flag for their non-interactive mode get nothing:
-    /// guessing would start a session that runs once and exits with the work half
-    /// done.
+    /// Each `takesPrompt` was read out of the tool's own `--help` or source: the prompt
+    /// starts a session that stays open. An option for a run that exits is not that.
     @Test func onlyVerifiedAgentsAreHandedThePrompt() {
         #expect(agent("claude").takesPrompt)
         #expect(agent("codex").takesPrompt)
         #expect(agent("cursor").takesPrompt)
         #expect(agent("gemini").takesPrompt)
-        #expect(!agent("copilot").takesPrompt)
-        #expect(!agent("opencode").takesPrompt)
-        #expect(!agent("qwen").takesPrompt)
+        for (id, option) in [("copilot", "--interactive"), ("qwen", "--prompt-interactive"), ("opencode", "--prompt")] {
+            #expect(agent(id).takesPrompt)
+            #expect(agent(id).promptOption == option)
+        }
+        #expect(!Agent.generic(id: "aider", name: "").takesPrompt)
     }
 
     /// An agent that only exists as an app or in somebody's cloud has no command
@@ -79,11 +79,17 @@ import Testing
     }
 
     /// An agent that takes no prompt still starts — in the right directory, with
-    /// the prompt left for the person to type where the agent can hear it.
+    /// the prompt left for the person to type where the agent can hear it. One with an
+    /// option for it gets one argument, so nothing in the prompt can be an option.
     @Test func anAgentWithoutAPromptArgumentStillOpens() throws {
-        let task = Launcher.Task(agent: agent("copilot"), cwd: "/tmp", prompt: "do the thing")
-        let argv = try #require(Launcher.argv(for: task, using: anywhere))
-        #expect(argv == ["/opt/agents/copilot"])
+        var silent = agent("copilot")
+        silent.takesPrompt = false
+        #expect(Launcher.argv(for: .init(agent: silent, cwd: "/tmp", prompt: "do the thing"), using: anywhere) == ["/opt/agents/copilot"])
+        #expect(Launcher.argv(for: .init(agent: agent("copilot"), cwd: "/tmp", prompt: "--allow-all"), using: anywhere)
+                == ["/opt/agents/copilot", "--interactive=--allow-all"])
+        #expect(Launcher.argv(for: .init(agent: agent("opencode"), cwd: "/tmp", prompt: "do it"), using: anywhere)
+                == ["/opt/agents/opencode", "--prompt=do it"])
+        #expect(Launcher.argv(for: .init(agent: agent("qwen"), cwd: "/tmp", prompt: ""), using: anywhere) == ["/opt/agents/qwen"])
 
         let claude = Launcher.Task(agent: agent("claude"), cwd: "/tmp", prompt: "do the thing")
         #expect(Launcher.argv(for: claude, using: anywhere)

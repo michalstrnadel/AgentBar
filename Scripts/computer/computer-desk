@@ -1,0 +1,658 @@
+#!/usr/bin/python3 -I
+"""What runs inside a one-use computer: the screen, the browser, and one hand.
+
+AgentBar on the Mac holds this program's stdin and stdout, and nothing else leads in:
+no port, no socket, no mount. When the Mac's end goes away, whatever the reason, stdin
+ends, this program ends, and the computer with it.
+
+Both ways the same frames: a 32-bit big-endian length, one letter, the rest.
+  J  JSON. From the Mac {"n": 7, "do": "tap", …}; back {"n": 7, "ok": true, …} or
+     {"n": 7, "error": "…"}, and events with no n: {"event": "title", …}
+  P  a picture: 32-bit n, then a JPEG or a PNG
+  T  bytes of one connection to a page on the Mac: 32-bit stream, then the bytes
+
+  computer-desk give PATH     a file's bytes on stdout, regular files only
+"""
+import asyncio
+import io
+import json
+import mmap
+import os
+import shutil
+import signal
+import stat
+import struct
+import sys
+import time
+
+WIDTH, HEIGHT = 1280, 800
+LONGEST = 4 * 3600 + 300  # a last resort: the Mac ends it at four hours
+PROJECT = "/home/computer/project"
+FRAME_LIMIT = 4 * 1024 * 1024
+WINDOW = 256 * 1024
+ME = "/tmp/desk"
+
+
+def give(path):
+    try:
+        fd = os.open(os.path.join(PROJECT, path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        print(e.strerror, file=sys.stderr)
+        return 3
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        print("Not a regular file", file=sys.stderr)
+        return 3
+    with os.fdopen(fd, "rb") as f:
+        shutil.copyfileobj(f, sys.stdout.buffer, 1 << 20)
+    return 0
+
+
+TASKS = set()
+
+
+def soon(work):
+    """A task that is held: asyncio itself lets go of one nobody keeps."""
+    t = asyncio.create_task(work)
+    TASKS.add(t)
+    t.add_done_callback(TASKS.discard)
+    return t
+
+
+class Trouble(Exception):
+    """Said to the Mac as it is."""
+
+
+# --- The line to the Mac -------------------------------------------------------------
+
+class Line:
+    def __init__(self):
+        self.lock = asyncio.Lock()
+
+    async def open(self):
+        loop = asyncio.get_running_loop()
+        # Programs started here must not write into it.
+        out, into = os.dup(1), os.dup(0)
+        null = os.open("/dev/null", os.O_RDWR)
+        os.dup2(null, 0)
+        os.dup2(2, 1)
+        self.reader = asyncio.StreamReader(limit=FRAME_LIMIT)
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(self.reader), os.fdopen(into, "rb", 0))
+        transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, os.fdopen(out, "wb", 0))
+        self.writer = asyncio.StreamWriter(transport, protocol, None, loop)
+
+    async def send(self, letter, data):
+        async with self.lock:
+            self.writer.write(struct.pack(">I", len(data) + 1) + letter + data)
+            await self.writer.drain()
+
+    async def say(self, **what):
+        await self.send(b"J", json.dumps(what).encode())
+
+    async def next(self):
+        n = struct.unpack(">I", await self.reader.readexactly(4))[0]
+        if not 1 <= n <= FRAME_LIMIT:
+            raise asyncio.IncompleteReadError(b"", n)
+        f = await self.reader.readexactly(n)
+        return f[:1], f[1:]
+
+
+# --- The screen ----------------------------------------------------------------------
+
+class Screen:
+    """Xvfb keeps its picture in a file, so reading it asks the X server nothing."""
+
+    def __init__(self):
+        f = open(ME + "/Xvfb_screen0", "rb")
+        self.map = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
+        head = struct.unpack(">25I", self.map[:100])
+        self.width, self.height, self.stride = head[4], head[5], head[12]
+        self.start = head[0] + head[19] * 12
+        self.size = self.stride * self.height
+
+    def pixels(self):
+        return self.map[self.start:self.start + self.size]
+
+    def picture(self, pixels, width, quality, kind="JPEG"):
+        from PIL import Image
+        im = Image.frombuffer("RGB", (self.width, self.height), pixels, "raw", "BGRX", self.stride, 1)
+        if width < self.width:
+            im = im.resize((width, self.height * width // self.width), Image.Resampling.BILINEAR, reducing_gap=2.0)
+        out = io.BytesIO()
+        if kind == "PNG":
+            im.save(out, "PNG", compress_level=3)
+        else:
+            im.save(out, "JPEG", quality=quality)
+        return out.getvalue()
+
+
+# --- The hand ------------------------------------------------------------------------
+
+class Hand:
+    """Mouse and keys through XTEST. Text is typed character by character, so it goes
+    wherever a keyboard's would; characters the layout lacks borrow a free key."""
+
+    NAMED = {
+        "enter": "Return", "return": "Return", "escape": "Escape", "esc": "Escape", "tab": "Tab",
+        "backspace": "BackSpace", "delete": "Delete", "space": "space", "up": "Up", "down": "Down",
+        "left": "Left", "right": "Right", "home": "Home", "end": "End", "pageup": "Page_Up",
+        "pagedown": "Page_Down", "insert": "Insert", "plus": "plus", "minus": "minus",
+        **{f"f{i}": f"F{i}" for i in range(1, 13)},
+    }
+    HELD = {"ctrl": "Control_L", "control": "Control_L", "alt": "Alt_L", "shift": "Shift_L"}
+
+    def __init__(self):
+        from Xlib import XK, X, display
+        from Xlib.ext import xtest
+        self.XK, self.X, self.xtest = XK, X, xtest
+        self.d = display.Display()
+        self.lock = asyncio.Lock()
+        lo, hi = self.d.display.info.min_keycode, self.d.display.info.max_keycode
+        self.keys, self.free = {}, []
+        for code, syms in enumerate(self.d.get_keyboard_mapping(lo, hi - lo + 1), lo):
+            if not any(syms):
+                self.free.append(code)
+            for shift in (0, 1):
+                if len(syms) > shift and syms[shift]:
+                    self.keys.setdefault(syms[shift], (code, shift))
+        self.borrowed = []
+        self.new = min(24, len(self.free))  # how many a stretch of text may bring
+
+    def fake(self, kind, detail=0, x=0, y=0):
+        self.xtest.fake_input(self.d, kind, detail, x=x, y=y)
+
+    def move(self, x, y):
+        self.fake(self.X.MotionNotify, 0, max(0, min(WIDTH - 1, x)), max(0, min(HEIGHT - 1, y)))
+        self.d.sync()
+
+    async def tap(self, x, y, button=1, times=1):
+        self.move(x, y)
+        await asyncio.sleep(0.02)
+        for i in range(times):
+            self.fake(self.X.ButtonPress, button)
+            self.d.sync()
+            await asyncio.sleep(0.03)
+            self.fake(self.X.ButtonRelease, button)
+            self.d.sync()
+            await asyncio.sleep(0.04)
+
+    async def drag(self, x, y, tx, ty):
+        self.move(x, y)
+        self.fake(self.X.ButtonPress, 1)
+        self.d.sync()
+        for i in range(1, 13):
+            await asyncio.sleep(0.015)
+            self.move(x + (tx - x) * i // 12, y + (ty - y) * i // 12)
+        await asyncio.sleep(0.05)
+        self.fake(self.X.ButtonRelease, 1)
+        self.d.sync()
+
+    async def scroll(self, x, y, dy):
+        """`dy` in pixels, down is positive; a notch of the wheel is about 53 in Chromium."""
+        self.move(x, y)
+        for _ in range(max(1, min(40, round(abs(dy) / 53)))):
+            self.fake(self.X.ButtonPress, 5 if dy > 0 else 4)
+            self.fake(self.X.ButtonRelease, 5 if dy > 0 else 4)
+            self.d.sync()
+            await asyncio.sleep(0.008)
+
+    def key_for(self, sym):
+        if sym in self.keys:
+            return self.keys[sym]
+        if self.free:
+            code = self.free.pop()
+        else:
+            old, code = self.borrowed.pop(0)
+            del self.keys[old]
+        self.d.change_keyboard_mapping(code, [[sym, sym]])
+        self.keys[sym] = (code, 0)
+        self.borrowed.append((sym, code))
+        return self.keys[sym]
+
+    async def press(self, code, held=()):
+        for h in held:
+            self.fake(self.X.KeyPress, h)
+        self.fake(self.X.KeyPress, code)
+        self.fake(self.X.KeyRelease, code)
+        for h in reversed(held):
+            self.fake(self.X.KeyRelease, h)
+        self.d.sync()
+        await asyncio.sleep(0.006)
+
+    @staticmethod
+    def sym(ch):
+        o = ord(ch)
+        if ch in "\r\n":
+            return 0xFF0D
+        if ch == "\t":
+            return 0xFF09
+        return o if 0x20 <= o < 0x7F or 0xA0 <= o < 0x100 else 0x01000000 | o
+
+    async def type(self, text):
+        shift = self.keys[self.XK.string_to_keysym("Shift_L")][0]
+        text = text.replace("\r\n", "\n")
+        # In stretches with few enough new characters that none is taken back before
+        # the program that got its key has looked it up.
+        while text:
+            n, new = 0, set()
+            while n < len(text) and len(new) < self.new:
+                s = self.sym(text[n])
+                if s not in self.keys:
+                    new.add(s)
+                n += 1
+            for s in new:
+                self.key_for(s)
+            if new:
+                self.d.sync()
+                await asyncio.sleep(0.12)
+            for ch in text[:n]:
+                code, shifted = self.keys[self.sym(ch)]
+                await self.press(code, (shift,) if shifted else ())
+            text = text[n:]
+            if text:
+                await asyncio.sleep(0.12)
+
+    async def key(self, name):
+        *held, last = name.lower().split("+") if name != "+" else ["plus"]
+        if not all(h in self.HELD for h in held):
+            raise Trouble("Keys to hold are ctrl, alt and shift")
+        if last in self.NAMED:
+            sym = self.XK.string_to_keysym(self.NAMED[last])
+        elif len(last) == 1:
+            sym = self.sym(last)
+        else:
+            raise Trouble("There is no key called " + last[:20])
+        code, shifted = self.key_for(sym)
+        codes = [self.keys[self.XK.string_to_keysym(self.HELD[h])][0] for h in held]
+        if shifted and "shift" not in held:
+            codes.append(self.keys[self.XK.string_to_keysym("Shift_L")][0])
+        self.d.sync()
+        await self.press(code, codes)
+
+    def title(self):
+        """What the window in front calls itself."""
+        try:
+            root = self.d.screen().root
+            active = root.get_full_property(self.d.intern_atom("_NET_ACTIVE_WINDOW"), 0)
+            if not active or not active.value or not active.value[0]:
+                return ""
+            w = self.d.create_resource_object("window", active.value[0])
+            name = w.get_full_property(self.d.intern_atom("_NET_WM_NAME"), 0)
+            text = (name.value if name else b"").decode("utf-8", "replace") if name else (w.get_wm_name() or "")
+            return text.removesuffix(" - Chromium").replace("about:blank", "")[:200]
+        except Exception:
+            return ""  # the window went between the question and the answer
+
+
+# --- The browser ---------------------------------------------------------------------
+
+class Browser:
+    """Chromium, steered over a pipe only this program holds: no debugging port."""
+
+    def __init__(self):
+        self.n = 0
+        self.waiting = {}
+        self.known = {}
+
+    async def start(self):
+        loop = asyncio.get_running_loop()
+        self.up = loop.create_future()
+        r_in, self.w = os.pipe()
+        self.r, w_out = os.pipe()
+        for fd in (r_in, w_out):
+            os.set_inheritable(fd, True)
+        # Chromium reads the pipe at 3 and writes it at 4; bash moves them there.
+        self.p = await asyncio.create_subprocess_exec(
+            "bash", "-c", 'exec "${@:3}" 3<&"$1" 4>&"$2"', "bash", str(r_in), str(w_out),
+            "chromium", "--remote-debugging-pipe", "--user-data-dir=/home/computer/.browser",
+            # The container is the wall here. Chromium's own needs rights that were taken
+            # away on purpose, from it and from everything else inside.
+            "--no-sandbox",
+            "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+            "--disable-component-update", "--disable-sync", "--password-store=basic", "--disable-breakpad",
+            "--disable-infobars", "--start-maximized", f"--window-size={WIDTH},{HEIGHT}", "--window-position=0,0",
+            "--disable-features=Translate,MediaRouter,OptimizationHints", "--enable-unsafe-swiftshader",
+            "--force-color-profile=srgb", "about:blank",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, pass_fds=(r_in, w_out))
+        os.close(r_in)
+        os.close(w_out)
+        self.known = {}
+        soon(self.read())
+
+    async def read(self):
+        reader = asyncio.StreamReader(limit=16 * 1024 * 1024)
+        loop = asyncio.get_running_loop()
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), os.fdopen(self.r, "rb", 0))
+        try:
+            while True:
+                m = json.loads((await reader.readuntil(b"\0"))[:-1])
+                f = self.waiting.pop(m.get("id"), None)
+                if f and not f.done():
+                    f.set_result(m)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, OSError):
+            pass
+        for f in self.waiting.values():
+            if not f.done():
+                f.set_result({"error": {"message": "The browser closed"}})
+        self.waiting = {}
+
+    async def ask(self, method, session=None, wait=10, **params):
+        self.n += 1
+        n = self.n
+        m = {"id": n, "method": method, "params": params}
+        if session:
+            m["sessionId"] = session
+        f = self.waiting[n] = asyncio.get_running_loop().create_future()
+        try:
+            os.write(self.w, json.dumps(m).encode() + b"\0")
+            r = await asyncio.wait_for(f, wait)
+        except (asyncio.TimeoutError, OSError):
+            self.waiting.pop(n, None)
+            raise Trouble("The browser does not answer")
+        if "error" in r:
+            raise Trouble(str(r["error"].get("message", "The browser refused"))[:200])
+        return r["result"]
+
+    async def worth(self, session, expression):
+        r = await self.ask("Runtime.evaluate", session, 4, expression=expression, returnByValue=True)
+        return r.get("result", {}).get("value")
+
+    async def front(self):
+        """The tab a person sees, attached."""
+        pages = [t for t in (await self.ask("Target.getTargets"))["targetInfos"] if t["type"] == "page"]
+        for t in pages:
+            i = t["targetId"]
+            if i not in self.known:
+                self.known[i] = (await self.ask("Target.attachToTarget", targetId=i, flatten=True))["sessionId"]
+        for t in pages:
+            try:
+                if len(pages) == 1 or await self.worth(self.known[t["targetId"]], "document.visibilityState") == "visible":
+                    return self.known[t["targetId"]]
+            except Trouble:
+                continue
+        i = (await self.ask("Target.createTarget", url="about:blank"))["targetId"]
+        self.known[i] = (await self.ask("Target.attachToTarget", targetId=i, flatten=True))["sessionId"]
+        return self.known[i]
+
+    async def go(self, url):
+        if not url.startswith(("http://", "https://")):
+            raise Trouble("Only http and https pages")
+        s = await self.front()
+        r = await self.ask("Page.navigate", s, 30, url=url)
+        if r.get("errorText") and r["errorText"] != "net::ERR_ABORTED":  # aborted: it became a download
+            raise Trouble("The page did not open: " + r["errorText"].removeprefix("net::"))
+        await self.ask("Page.bringToFront", s)  # keys go to the page, not to the address bar
+        until = time.monotonic() + 12
+        loaded = False
+        while time.monotonic() < until and not loaded:
+            await asyncio.sleep(0.1)
+            try:
+                loaded = await self.worth(s, "document.readyState") == "complete"
+            except Trouble:
+                break
+        await asyncio.sleep(0.15)  # the first paint
+        return {**await self.where(s), "loaded": loaded}
+
+    async def where(self, s=None):
+        s = s or await self.front()
+        r = json.loads(await self.worth(s, "JSON.stringify({url: location.href, title: document.title})") or "{}")
+        return {"url": str(r.get("url", ""))[:2000], "title": str(r.get("title", ""))[:200]}
+
+
+# --- Pages on the Mac ----------------------------------------------------------------
+
+class Doors:
+    """`localhost:3000` in here is that page on the Mac, once AgentBar let the port in:
+    a listener on this side, and every connection carried over the line. The network has
+    no way to the Mac at all."""
+
+    def __init__(self, line):
+        self.line, self.open, self.streams, self.n = line, {}, {}, 0
+
+    async def let(self, port):
+        """Whose page it is: "mac", or "inside" when a program in here has the port."""
+        if port in self.open:
+            return "mac"
+        try:
+            self.open[port] = await asyncio.start_server(lambda r, w: self.came(port, r, w), "127.0.0.1", port)
+        except OSError:
+            return "inside"
+        return "mac"
+
+    @staticmethod
+    async def inside(port):
+        try:
+            _, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 1)
+            w.close()
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
+
+    async def came(self, port, reader, writer):
+        self.n += 1
+        n = self.n
+        s = self.streams[n] = {"w": writer, "credit": WINDOW, "more": asyncio.Event(), "q": asyncio.Queue()}
+        await self.line.say(event="open", stream=n, port=port)
+        out = soon(self.outward(n, s))
+        try:
+            while True:
+                while s["credit"] <= 0:
+                    s["more"].clear()
+                    await s["more"].wait()
+                data = await reader.read(min(32 * 1024, s["credit"]))
+                if not data:
+                    break
+                s["credit"] -= len(data)
+                await self.line.send(b"T", struct.pack(">I", n) + data)
+            await self.line.say(event="half", stream=n)
+            await out  # its answer may still be coming
+        except (OSError, asyncio.CancelledError):
+            pass
+        finally:
+            out.cancel()
+            if self.streams.pop(n, None):
+                await self.line.say(event="shut", stream=n)
+            writer.close()
+
+    async def outward(self, n, s):
+        """What the Mac sent, to the program here; tells the Mac as room comes free."""
+        try:
+            while (data := await s["q"].get()) is not None:
+                s["w"].write(data)
+                await s["w"].drain()
+                await self.line.say(event="room", stream=n, bytes=len(data))
+            s["w"].write_eof()
+        except OSError:
+            pass
+        s["w"].close()
+
+    def data(self, n, data):
+        if s := self.streams.get(n):
+            s["q"].put_nowait(data)
+
+    def room(self, n, count):
+        if s := self.streams.get(n):
+            s["credit"] += count
+            s["more"].set()
+
+    def shut(self, n):
+        if s := self.streams.get(n):
+            s["q"].put_nowait(None)
+
+
+# --- Together ------------------------------------------------------------------------
+
+class Desk:
+    def __init__(self):
+        self.line = Line()
+        self.doors = Doors(self.line)
+        self.browser = Browser()
+        self.looking = None
+        self.sent = None      # the pixels last sent
+        self.glanced = None   # and those of the last small one
+        self.rough = False    # and whether they went smaller than they are
+
+    async def run(self):
+        os.makedirs(ME, exist_ok=True)
+        os.makedirs(PROJECT, exist_ok=True)
+        os.makedirs("/home/computer/Downloads", exist_ok=True)
+        await self.line.open()
+        await self.line.say(event="here", width=WIDTH, height=HEIGHT)
+        end = soon(asyncio.sleep(LONGEST))
+        listen = soon(self.listen())
+        await asyncio.wait({end, listen}, return_when=asyncio.FIRST_COMPLETED)
+
+    async def listen(self):
+        while True:
+            try:
+                letter, data = await self.line.next()
+            except (asyncio.IncompleteReadError, OSError):
+                return
+            if letter == b"T":
+                self.doors.data(struct.unpack(">I", data[:4])[0], data[4:])
+            elif letter == b"J":
+                m = json.loads(data)
+                what = m.get("do")
+                # In order and at once: the doors' own words, and the look that waits.
+                if what == "room":
+                    self.doors.room(m["stream"], m["bytes"])
+                elif what == "shut":
+                    self.doors.shut(m["stream"])
+                elif what in ("look", "hush"):
+                    if self.looking:
+                        self.looking.cancel()
+                    self.looking = soon(self.look(m)) if what == "look" else None
+                else:
+                    soon(self.answer(m))
+
+    async def answer(self, m):
+        try:
+            handler = getattr(self, "do_" + str(m.get("do")), None)
+            if not handler:
+                raise Trouble("Unknown: " + str(m.get("do"))[:20])
+            r = await handler(m)
+            if r is not False:
+                await self.line.say(n=m.get("n"), ok=True, **(r or {}))
+        except Trouble as e:
+            await self.line.say(n=m.get("n"), error=str(e))
+        except (KeyError, TypeError, ValueError):
+            await self.line.say(n=m.get("n"), error="That was not understood")
+
+    async def do_begin(self, m):
+        """The screen and the browser. Said only once the fence around the network is up."""
+        self.x = await asyncio.create_subprocess_exec(
+            "Xvfb", ":0", "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-fbdir", ME, "-nolisten", "tcp", "-noreset",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        for _ in range(600):
+            if os.path.exists("/tmp/.X11-unix/X0"):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise Trouble("Its screen did not start")
+        self.hand = Hand()
+        self.screen = Screen()
+        await asyncio.create_subprocess_exec("openbox", stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await self.browser.start()
+        await self.browser.ask("Browser.getVersion", wait=90)
+        soon(self.keep())
+        soon(self.titles())
+        for _ in range(100):  # until there is something to see
+            if self.hand.title() or (self.screen.pixels().strip(b"\0")):
+                break
+            await asyncio.sleep(0.05)
+
+    async def keep(self):
+        """A browser the person closed, or that fell over, comes back."""
+        while True:
+            began = time.monotonic()
+            await self.browser.p.wait()
+            await asyncio.sleep(1 if time.monotonic() - began > 20 else 5)
+            await self.browser.start()
+
+    async def titles(self):
+        last = None
+        while True:
+            async with self.hand.lock:
+                t = self.hand.title()
+            if t != last:
+                last = t
+                await self.line.say(event="title", title=t)
+            await asyncio.sleep(0.7)
+
+    async def look(self, m):
+        """One picture, as soon as there is something new in it."""
+        loop = asyncio.get_running_loop()
+        width, quality = max(320, min(WIDTH, int(m["width"]))), max(20, min(90, int(m["quality"])))
+        still = time.monotonic()
+        while True:
+            px = await loop.run_in_executor(None, self.screen.pixels)
+            if m.get("now") or px != self.sent:
+                break
+            if self.rough and time.monotonic() - still > 0.9:
+                width, quality = WIDTH, 82  # it stands still: now as sharp as it is
+                break
+            await asyncio.sleep(0.04)
+        self.rough = width < WIDTH
+        self.sent = px
+        jpeg = await loop.run_in_executor(None, self.screen.picture, px, width, quality)
+        await self.line.send(b"P", struct.pack(">I", m["n"]) + jpeg)
+
+    async def do_shot(self, m):
+        loop = asyncio.get_running_loop()
+        png = await loop.run_in_executor(None, lambda: self.screen.picture(self.screen.pixels(), WIDTH, 0, "PNG"))
+        await self.line.send(b"P", struct.pack(">I", m["n"]) + png)
+        return False  # that was the answer
+
+    async def do_glance(self, m):
+        """A small picture for looking back at, if anything changed since the last one."""
+        loop = asyncio.get_running_loop()
+        px = await loop.run_in_executor(None, self.screen.pixels)
+        if px == self.glanced and not m.get("again"):
+            return {"same": True}
+        self.glanced = px
+        jpeg = await loop.run_in_executor(None, self.screen.picture, px, WIDTH // 2, 55)
+        await self.line.send(b"P", struct.pack(">I", m["n"]) + jpeg)
+        return False
+
+    async def do_tap(self, m):
+        async with self.hand.lock:
+            await self.hand.tap(int(m["x"]), int(m["y"]), 3 if m.get("right") else 1, 2 if m.get("double") else 1)
+
+    async def do_drag(self, m):
+        async with self.hand.lock:
+            await self.hand.drag(int(m["x"]), int(m["y"]), int(m["toX"]), int(m["toY"]))
+
+    async def do_scroll(self, m):
+        async with self.hand.lock:
+            await self.hand.scroll(int(m["x"]), int(m["y"]), int(m["dy"]))
+
+    async def do_type(self, m):
+        async with self.hand.lock:
+            await self.hand.type(str(m["text"])[:20000])
+
+    async def do_key(self, m):
+        async with self.hand.lock:
+            await self.hand.key(str(m["key"]))
+
+    async def do_go(self, m):
+        return await self.browser.go(str(m["url"]))
+
+    async def do_where(self, m):
+        return await self.browser.where()
+
+    async def do_let(self, m):
+        return {"page": await self.doors.let(int(m["port"]))}
+
+    async def do_inside(self, m):
+        port = int(m["port"])
+        return {"inside": port not in self.doors.open and await self.doors.inside(port)}
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["give"] and len(sys.argv) == 3:
+        sys.exit(give(sys.argv[2]))
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    asyncio.run(Desk().run())
+    # And with it whatever else runs here, also where this is not the first process.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    os.kill(-1, signal.SIGKILL)
+    os._exit(0)

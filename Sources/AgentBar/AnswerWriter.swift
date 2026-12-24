@@ -22,11 +22,13 @@ enum AnswerWriter {
     }
 
     /// A question's answer: the chosen option labels, one array per question. The
-    /// hook only accepts labels the request itself offered, so there is nothing
-    /// here a frontend could get creative with.
+    /// hook only accepts labels the request itself offered; `words` is what the person
+    /// typed instead, one per question, "" for none.
     @discardableResult
-    static func writeAnswer(labels: [[String]], for request: ApprovalRequest) -> Bool {
-        write(obj: ["behavior": "answer", "answers": labels], behavior: "answer", for: request)
+    static func writeAnswer(labels: [[String]], words: [String]? = nil, for request: ApprovalRequest) -> Bool {
+        var obj: [String: Any] = ["behavior": "answer", "answers": labels]
+        if let words, words.contains(where: { !$0.isEmpty }) { obj["words"] = words.map { DenyNote.clean($0) ?? "" } }
+        return write(obj: obj, behavior: "answer", for: request)
     }
 
     private static func write(obj: [String: Any], behavior: String, for request: ApprovalRequest) -> Bool {

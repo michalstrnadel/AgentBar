@@ -47,23 +47,28 @@ enum AgentPorts {
     /// where helpers, language servers and debuggers listen — not something a person
     /// opens in a browser.
     static let plausible = 1024..<49152
+    /// Where browsers and Node take orders from a debugger. Never a page to look at, so
+    /// never one that is shown, and never one a phone or a visitor reaches.
+    static let debuggers: Set<Int> = [9222, 9229]
 
     /// Ports by session id, each list ascending and without repeats. Sessions with
     /// no port are absent.
     ///
     /// - `parent`: the parent pid of a pid, nil when unknown.
+    /// - `byFolder`: whether running in the project is enough.
     /// - `exclude`: pids whose own sockets never count — AgentBar itself.
     static func match(listeners: [Listener], owners: [Owner],
-                      parent: (Int32) -> Int32?, exclude: Set<Int32> = []) -> [String: [Int]] {
+                      parent: (Int32) -> Int32?, exclude: Set<Int32> = [],
+                      byFolder: Bool = true) -> [String: [Int]] {
         let byPid = Dictionary(owners.filter { $0.pid > 0 }.map { ($0.pid, $0) },
                                uniquingKeysWith: { a, b in a.ts >= b.ts ? a : b })
         var out: [String: Set<Int>] = [:]
-        for l in listeners where plausible.contains(l.port) && !exclude.contains(l.pid) {
+        for l in listeners where plausible.contains(l.port) && !debuggers.contains(l.port) && !exclude.contains(l.pid) {
             // The agent's own socket is not a dev server it started: OpenCode and
             // others serve their own UI or an IDE bridge on a port.
             if byPid[l.pid] != nil { continue }
             if let owner = ancestor(of: l.pid, among: byPid, parent: parent)
-                ?? byDirectory(l.cwd, owners: owners) {
+                ?? (byFolder ? byDirectory(l.cwd, owners: owners) : nil) {
                 out[owner.id, default: []].insert(l.port)
             }
         }

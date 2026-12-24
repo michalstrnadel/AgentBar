@@ -1178,6 +1178,20 @@ WezTerm); anywhere else the button hands you the dialog instead of typing into
 a tab it cannot verify. **Keep planning** needs none of that — it goes through
 the hook as an explicit "refine this first".
 
+### Shown, shared, tried out
+
+- **An agent can show you something.** `agentbar show result.png`, or `agentbar show 3000`
+  for a page it is serving, puts the picture on the session's row as **Open Last Picture**
+  ([docs/show.md](docs/show.md)).
+- **You can share a local page.** Right-click a session, **Share localhost:3000…**, and you
+  have a public link for 5 minutes to 4 hours. Only you can open one, and either menu stops
+  it. Needs `cloudflared` ([docs/share.md](docs/share.md)).
+- **Agents can have a computer for one piece of work:** a small Linux screen and browser on
+  your Mac, with a copy of the project and without its secrets, gone when it closes. Needs
+  OrbStack or Docker ([docs/computer.md](docs/computer.md)).
+
+The last two are off until you switch them on in **Settings ▸ Sharing & Computers**.
+
 ### On your phone
 
 **Settings ▸ Phone** sends what waits on you to your phone through
@@ -1202,18 +1216,28 @@ AgentBar at your own ntfy server with an access token. Nothing leaves the Mac wh
 the switch is off. On iPhone, ntfy shows the buttons inside its app rather than on
 the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 
+### The iPhone app
+
+AgentBar for iPhone is in a closed test for now. It shows your agents, lets you allow with
+Face ID, deny, stop and rewind, and can prompt a session or start one in the background.
+The Mac's side is in this release and off: **Settings ▸ iPhone App**. It listens to nothing
+until you switch it on there. In the test? [docs/iphone.md](docs/iphone.md). What protects it:
+[SECURITY.md](SECURITY.md#the-iphone-app). Without it, the pushes above reach any phone.
+
 ## How it works
 
 Tiny hook scripts (Node.js) write one JSON file per session to `~/.agentbar/state.d/`.
-The app watches that folder and renders. No sockets, no daemons; the only network
-traffic is the update check against GitHub Releases — plus, only if you switch
-**Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`, and
-the public status pages of Anthropic, OpenAI, GitHub and Cursor (each its own switch).
+The app watches that folder and renders. No daemons, and no listening socket unless you
+let an iPhone connect; the only network traffic is the update check against GitHub
+Releases — plus, only if you switch **Settings ▸ Usage** on, Claude's quota from
+`api.anthropic.com` or `claude.ai`, and the public status pages of Anthropic, OpenAI,
+GitHub and Cursor (each its own switch).
 Three more switches on the same page, all off by default, ask for Gemini CLI's quota at
 `cloudcode-pa.googleapis.com`, Cursor's usage at `api2.cursor.sh` and Antigravity's
 quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
 accounts), each with the login that tool stored on this Mac, never refreshed and never
-sent anywhere else.
+sent anywhere else. **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
+network only once you switch them on.
 Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook
 writes `requests.d/`, the app answers into `answers.d/`. The contract is

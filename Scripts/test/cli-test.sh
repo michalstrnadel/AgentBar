@@ -13,8 +13,12 @@ NODE="${NODE:-node}"
 unset CLAUDE_CONFIG_DIR COPILOT_HOME CODEX_HOME AGENTBAR_FORCE_APP AGENTBAR_APPROVAL_TIMEOUT AGENTBAR_HOME
 
 pass=0; fail=0
+# Without pipefail: `grep -q` leaves at its first match, and whatever was still writing
+# to it then dies of SIGPIPE, which on a busy machine failed a check that had passed.
 check() {
+  set +o pipefail
   if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi
+  set -o pipefail
 }
 
 TESTROOT="$(mktemp -d)"
@@ -1279,7 +1283,65 @@ check "focus: the prompt is searched too"             '[ "$("$CLI" focus auth --
 check "focus: an exact id wins"                       '[ "$("$CLI" focus f1 --dry-run)" = "agentbar://focus?session=f1" ]'
 check "focus: nothing named is the one that needs you" '[ "$("$CLI" focus --dry-run)" = "agentbar://focus" ]'
 check "focus: no match fails"                         '! "$CLI" focus zebra --dry-run 2>/dev/null'
+# --- desk: the background sessions; showing and ending one is the app's own program.
+fresh_home
+check "desk: none says so"                            'NO_COLOR=1 "$CLI" desk | grep -q "No background sessions"'
+mkdir -p "$HOME/.agentbar/desks"
+printf '#!/bin/sh\necho "tool $*"\n' > "$HOME/.agentbar/desks/agentbar-desk"; chmod +x "$HOME/.agentbar/desks/agentbar-desk"
+printf '{"v":1,"id":"abcd2345","agent":"codex","agentName":"Codex","project":"shop","cwd":"/x","startedAt":%s.5,"host":%s,"pid":1}' "$(date +%s)" $$ > "$HOME/.agentbar/desks/abcd2345.json"
+printf '{"v":1,"id":"efgh2345","agent":"claude","agentName":"Claude","project":"old","cwd":"/x","startedAt":1,"host":1,"pid":1,"exited":3,"endedAt":2}' > "$HOME/.agentbar/desks/efgh2345.json"
+check "desk: lists running and ended"                 'NO_COLOR=1 "$CLI" desk list | grep -q "^abcd2345 .*shop.*Codex.*running" && NO_COLOR=1 "$CLI" desk | grep -q "ended, code 3"'
+check "desk: --json is a list"                        '"$CLI" desk --json | node -e "const r=JSON.parse(require(\"fs\").readFileSync(0));process.exit(r.length===2&&r[0].running&&r[1].exited===3?0:1)"'
+check "desk: a short id is enough"                    '[ "$("$CLI" desk attach abc)" = "tool attach abcd2345" ]'
+check "desk: the only running one needs no id"        '[ "$("$CLI" desk end)" = "tool end abcd2345" ]'
+check "desk: an ended one is not there"               '! "$CLI" desk attach efgh 2>/dev/null'
 check "help lists ports and focus"                    '"$CLI" help | grep -q "agentbar ports" && "$CLI" help | grep -q "agentbar focus"'
+
+# --- show: the CLI's half. A made-up app answers in shows/in, as the real one does.
+fresh_home
+export AGENTBAR_FORCE_APP=1
+PNG="$TESTROOT/shot.png"
+"$NODE" -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","base64"))' "$PNG"
+fake_app() { # $1 the answer; keeps the request in $TESTROOT/asked
+  rm -f "$TESTROOT/asked"
+  "$NODE" -e '
+    const fs=require("fs"),d=process.argv[1],end=Date.now()+8000;
+    const t=setInterval(()=>{ if(Date.now()>end)process.exit(1);
+      let n;try{n=fs.readdirSync(d).find(x=>x.endsWith(".json"))}catch{return} if(!n)return;
+      const id=n.slice(0,-5),o=JSON.parse(fs.readFileSync(d+"/"+n,"utf8"));
+      try{o.bytes=fs.readFileSync(d+"/"+id+".img").length;o.mode=(fs.statSync(d+"/"+id+".img").mode&0o777).toString(8)}catch{}
+      o.dir=(fs.statSync(d).mode&0o777).toString(8);
+      fs.renameSync(d+"/"+n,d+"/"+id+".now");fs.writeFileSync(process.argv[3],JSON.stringify(o));
+      fs.rmSync(d+"/"+id+".img",{force:true});
+      fs.writeFileSync(d+"/"+id+".tmp",process.argv[2]);fs.renameSync(d+"/"+id+".tmp",d+"/"+id+".out");fs.rmSync(d+"/"+id+".now");process.exit(0)},30)' \
+    "$HOME/.agentbar/shows/in" "$1" "$TESTROOT/asked" & APP=$!
+}
+asked() { "$NODE" -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(eval(process.argv[2])?0:1)' "$TESTROOT/asked" "$1"; }
+fake_app '{"ok":true,"text":"Shown (1 x 1).","id":"x"}'
+OUT="$(CLAUDE_CODE_SESSION_ID=abc "$CLI" show "$PNG" --title "$(printf 'New\033[31m\ncart')" --note=hi)"; RC=$?; wait $APP
+check "show: a picture is shown"                 '[ $RC -eq 0 ] && [ "$OUT" = "Shown (1 x 1)." ]'
+check "show: bytes go over, never the path"      'asked "o.kind===\"picture\"&&o.bytes>60&&!JSON.stringify(o).includes(\"shot.png\")"'
+check "show: private to the person"              'asked "o.dir===\"700\"&&o.mode===\"600\""'
+check "show: says who asks"                      'asked "o.session===\"abc\"&&o.pid>0&&o.cwd.length>1"'
+check "show: words on one plain line"            'asked "o.title===\"New[31m cart\"&&o.note===\"hi\""'
+check "show: nothing is left behind"             '[ -z "$(ls "$HOME/.agentbar/shows/in")" ]'
+fake_app '{"ok":false,"text":"The page answered 404, so it was not shown"}'
+"$CLI" show http://127.0.0.1:3000/a?b=1 --size phone --full >/dev/null 2>"$TESTROOT/err"; RC=$?; wait $APP
+check "show: a refusal says why and exits 1"     '[ $RC -eq 1 ] && grep -q "answered 404" "$TESTROOT/err"'
+check "show: a page is a port and a path"        'asked "o.kind===\"page\"&&o.port===3000&&o.path===\"/a?b=1\"&&o.width===390&&o.full===true"'
+AGENTBAR_SHOW_CLAIM_MS=300 "$CLI" show "$PNG" >/dev/null 2>&1; RC=$?
+check "show: no app exits 3 and takes it back"   '[ $RC -eq 3 ] && [ -z "$(ls "$HOME/.agentbar/shows/in")" ]'
+for bad in "" "80" "http://example.com:3000/" "https://localhost:3000/" "3000 --size 9x9" "3000 --size toString" "$PNG --full" "$PNG --go" "3000 --title" "3000 4000"; do
+  "$CLI" show $bad >/dev/null 2>&1; RC=$?
+  check "show: wrong arguments exit 2 (${bad##*/})" '[ $RC -eq 2 ]'
+done
+ln -s "$PNG" "$TESTROOT/link.png"; printf 'GIF89a' > "$TESTROOT/a.gif"; mkfifo "$TESTROOT/pipe.png"
+for bad in link.png a.gif pipe.png gone.png; do
+  "$CLI" show "$TESTROOT/$bad" >/dev/null 2>&1; RC=$?
+  check "show: refuses $bad" '[ $RC -eq 1 ]'
+done
+unset AGENTBAR_FORCE_APP
+check "help lists show, and offers no sharing"   '"$CLI" help | grep -q "agentbar show" && ! "$CLI" help | grep -qi "agentbar share"'
 
 echo "---"
 echo "$pass passed, $fail failed"

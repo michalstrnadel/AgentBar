@@ -128,7 +128,11 @@ final class KeepAwake {
         if isOn { stop() } else { start(KeepAwakePrefs.lastChoice()) }
     }
 
-    func start(_ choice: KeepAwakeChoice) {
+    /// `here` is a click on this Mac. From the paired phone it is false, and then the
+    /// closed-lid half is never asked for: its password dialog belongs to a person
+    /// sitting in front of it (CLAUDE.md rule 2). One already running is kept, because
+    /// ending it with the lid shut puts the Mac to sleep.
+    func start(_ choice: KeepAwakeChoice, here: Bool = true) {
         KeepAwakePrefs.setLastChoice(choice)
         let now = Date()
         setMode(choice.mode(now: now, untilMinutes: KeepAwakePrefs.untilMinutes(),
@@ -138,8 +142,8 @@ final class KeepAwake {
         KeepAwakePrefs.setSince(now)
         lastWorkAt = nil
         wasWorking = false
-        lidRequested = KeepAwakePrefs.lid()
-        inClick = true
+        lidRequested = here ? KeepAwakePrefs.lid() : (lidRequested && LidSleep.shared.isOn)
+        inClick = here
         reevaluate()
         inClick = false
     }

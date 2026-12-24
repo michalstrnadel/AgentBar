@@ -45,14 +45,16 @@ struct Agent {
     /// agents that only exist as an app or in somebody's cloud — the launcher does
     /// not offer those, because it could not start them.
     var cli: String?
-    /// Whether that command takes the prompt as a plain argument.
+    /// Whether that command takes a first prompt and then stays open for more.
     ///
     /// **Verified, not assumed** — each `true` here was read out of the tool's own
-    /// `--help`. Copilot, OpenCode and Qwen document a prompt *flag* for their
-    /// non-interactive modes, which is a different thing: guessing would start a
-    /// session that runs once and exits with the work half done, so they open in
-    /// the directory and wait for you to type.
+    /// `--help` or source. A flag for a *non-interactive* mode is a different thing:
+    /// guessing would start a session that runs once and exits with the work half done.
     var takesPrompt = false
+    /// The option that carries it, for a command whose plain argument is something else
+    /// (a folder, for OpenCode) or a run that exits. Always joined with `=`, so that the
+    /// prompt cannot be read as an option of its own.
+    var promptOption: String?
 
     static let all: [Agent] = [
         Agent(id: "claude", name: "Claude",
@@ -76,7 +78,7 @@ struct Agent {
               artwork: .frames(copilotMascotFramePNGs, fps: 11),
               open: .terminal,
               approveKeys: [16, 36], // "y" then Return
-              cli: "copilot"),                          // -p is non-interactive only
+              cli: "copilot", takesPrompt: true, promptOption: "--interactive"), // -p exits when done
         Agent(id: "antigravity", name: "Antigravity",
               brand: NSColor(srgbRed: 0.259, green: 0.522, blue: 0.957, alpha: 1), // #4285F4
               artwork: .markFrames(antigravityMascotFramePNGs, fps: 11),
@@ -102,13 +104,13 @@ struct Agent {
               artwork: .tintedMark(qwenMarkPNG),
               open: .terminal,
               approveKeys: nil,
-              cli: "qwen"),                             // prompt argument unverified
+              cli: "qwen", takesPrompt: true, promptOption: "--prompt-interactive"), // -p exits when done
         Agent(id: "opencode", name: "OpenCode",
               brand: .labelColor, // monochrome brand; adapt to menu appearance
               artwork: .appIconMark(opencodeMarkPNG),
               open: .terminal,
               approveKeys: nil,
-              cli: "opencode"),                         // `run` is non-interactive only
+              cli: "opencode", takesPrompt: true, promptOption: "--prompt"), // `run` exits when done
         // Cloud-only: rows come from the external poller (Scripts/cloud), never hooks.
         Agent(id: "devin", name: "Devin",
               brand: NSColor(srgbRed: 0.169, green: 0.502, blue: 1.0, alpha: 1), // #2B80FF

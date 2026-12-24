@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import Cocoa
+#else
+import Foundation
+#endif
 
 /// Clawd's scenes, drawn rather than shipped. Each pose is text art on a grid of
 /// 22 × 12 square pixels, one character per pixel — edit a pose by editing its
@@ -37,6 +41,7 @@ enum ClawdSceneArt {
         "l": 0x3fa34d,
     ]
 
+    #if canImport(AppKit)
     /// `pose` drawn `pixel` points to a pixel, at the left of a canvas
     /// `canvasWidth` wide — only the marks in `only`, when it is given.
     static func image(_ pose: String, pixel: CGFloat, canvasWidth: CGFloat,
@@ -57,6 +62,7 @@ enum ClawdSceneArt {
         out.unlockFocus()
         return out
     }
+    #endif
 }
 
 extension ClawdScene {

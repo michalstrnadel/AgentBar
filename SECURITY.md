@@ -13,8 +13,9 @@ guarantees worth knowing when auditing:
 
 - Everything is same-user, local filesystem — the app ↔ hook protocol is JSON
   files under `~/.agentbar/`, and nothing about a session leaves the machine unless
-  **Settings ▸ Phone** is switched on (off by default; see "Approvals on the
-  phone" below — the one destination on the approval path).
+  you switch on **Settings ▸ Phone** ("Approvals on the phone" below), **Settings ▸
+  iPhone App** ("The iPhone app") or **Sharing local pages** ("Sharing a local page").
+  All are off by default.
 - Other destinations exist, all in the app and none on the approval path: the
   update check every few hours against GitHub Releases (and the download of a newer release,
   installed automatically only if its signature matches the running app's — see
@@ -186,14 +187,16 @@ witness and nothing more:
   hooks `session.start`, `session.end`, `session.measure`, `turn.complete`,
   `agent.spawn`, `tool.check`, `tool.call`, `ui.render` (the `AbovePrompt` band);
   calls `env.get` (`AGENTBAR_HOME`, `HOME`), `fs.read/write/list/exists/stat`,
-  `session.id/cwd/usage`, `clock.now/after/every`, `ui.resolve/invalidate`, and
+  `session.id/cwd/usage`, `clock.now/after/every`, `ui.resolve/invalidate`,
+  `prompt.submit` (only a prompt from your paired iPhone, below), and
   `process.run` — only `/usr/bin/open agentbar://focus?…`, from the band's Jump
   button, which can focus a terminal and nothing else (CLAUDE.md rule 2). No network.
 - What it reads is AgentBar's own folder: `state.d/` (its own session's row, to know
   AgentBar's hooks are there, and the others' for the band), other sessions' sidecars
   in `mods.d/` (a held call, for the band), `mods.d/.prompted-<session>` (the time of
   the newest prompt, written by AgentBar's permission hook — how auto mode is told
-  apart from you) and `mods/config.json`.
+  apart from you), `mods/config.json`, and `prompts.d/<session>.json` while
+  `prompts` is on in that config.
 - It writes only into `~/.agentbar/mods.d/` (or `$AGENTBAR_HOME`). Turning it off
   removes AgentBar's entry from `env.CLAUDE_CODE_PLUGIN_DIRS` and nothing else,
   backed up and shown as a diff first, like every other settings write.
@@ -332,9 +335,8 @@ hands it back before anything is written.
 
 ## Approvals on the phone
 
-**Settings ▸ Phone** (`PhoneRelay`) is the only feature that sends anything about
-your work off the Mac, and the only answer that does not come from a click on the
-Mac. It is held to that:
+**Settings ▸ Phone** (`PhoneRelay`) sends what waits on you to a server outside your
+Mac, and takes an answer that is not a click on the Mac. It is held to that:
 
 - **Off by default, and off means silent** — no request, no timer, no poll. It is
   switched on only on its own Settings page; no link, rule or agent output can.
@@ -367,6 +369,277 @@ Mac. It is held to that:
 - A tap goes through the same `AgentActions.answer` every click does and is written
   to the ledger as the person's own decision, `via: "phone"`.
 - On iPhone, ntfy shows the buttons inside its app, not on the banner.
+
+## The iPhone app
+
+AgentBar for iPhone is in a closed test. This is what the Mac's side of it holds to.
+
+**Settings ▸ iPhone App** (`PhoneHub`, `PhoneLink/`) is off until you switch it
+on, and off means closed: no listener, no Bonjour name, no relay connection. On, the Mac
+listens on TCP 47831 and answers only a phone it was paired with.
+
+- **Pairing** takes both: the code on the Mac's screen (a random 32-byte secret, good
+  for two minutes and one use) and a click on the Mac, which shows the phone's name and
+  the same six digits the phone shows. The pairing key is kept in the Keychain of each
+  side, on that device only.
+- **The channel** is X25519 with a fresh key for every connection, mixed with the
+  pairing key through HKDF, and ChaCha20-Poly1305 with a counter per direction. A frame
+  replayed, reordered, reflected or changed closes the connection. Recorded traffic
+  stays closed even if the pairing key leaks later. It is the same on Wi-Fi, over
+  Tailscale and through a relay.
+- **Allow, answer, resume, rewind, prompt, a new task and a changed memory are signed** by a P-256 key that lives in
+  the phone's Secure Enclave behind Face ID or the passcode. A signature names the
+  connection, the command and its content, and is taken once. One Face ID may cover
+  prompts for five minutes while the app stays in front, typing at one desk for five, and
+  steering one one-use computer for five. A face given for one of these covers none of the
+  others, and every other act asks for its own. So somebody you hand the phone to within
+  those minutes, with the app open, can go on typing at that desk, and a Return there can
+  answer the program's own question.
+  **Deny, Stop and keep-awake are not signed**: someone holding your unlocked phone can
+  stop your agents, not let them do anything. A Deny that also says what to do instead is
+  an instruction, and is signed like a prompt. So is an answer to an agent's question in
+  your own words instead of one of its options.
+- **The Mac checks everything again.** Allow carries a digest of what the phone showed;
+  a request that changed, was cut short, hides a character, or reaches what
+  `BlastRadius` calls high is refused. A rewind is never forced over working agents.
+  Closed-lid mode and its password can not be reached from the phone.
+- **Every action is a ledger row** with `via: "phone"`.
+- **A prompt** goes to `prompts.d/<session>.json` (mode 0600) and AgentBar's Claude Code
+  mod inside that session submits it. It has its own switch, off by default. Text that
+  starts with `!` or `/` is refused on both sides, and so is one older than a minute.
+  Anything already running as you could write that file and `mods/config.json` too, and
+  so prompt a session that has the mod; it could equally edit Claude Code's own
+  settings, so this is not a boundary AgentBar claims to hold.
+- **Memory on the iPhone** (`AgentMemoryStore`) shows the files your agents read about you
+  and your projects ([docs/memory.md](docs/memory.md) lists them) and lets you change them.
+  It has its own switch, which follows the prompts' one until you set it, because an
+  instruction file steers an agent as a prompt does. The phone names a file by an id from
+  the Mac's list, never by a path. A change is signed, replaces only the exact bytes that
+  were read, and leaves the old text in `~/.agentbar/memory-backups/` (mode 0700, the newest
+  60) and a ledger row with the file's name. What an organization sets, an agent generates,
+  or a repository links to from outside is read only. Text that looks like a secret is
+  covered before it is sent, and that file cannot be changed from the phone. The cover is
+  made of patterns: a password that looks like an ordinary word gets through to your phone.
+- **The log** is sentences made from the ledger and the history, with the same cover.
+- **Preview of local pages** (`PhonePreview`) has its own switch, off by default. It
+  carries single HTTP requests to `localhost` on this Mac, and only to a port that a
+  server started by an agent, or running in the folder of an agent's session, listened on
+  at the last look, up to ten seconds ago (`AgentPorts`). One that only runs in the folder
+  may be your own, so it is looked at (GET, HEAD, OPTIONS) and nothing else. No other host or port can
+  be named, redirects are handed to the phone and not followed, no proxy is used, and
+  cookies are not kept here. `Origin` and `Referer` are rewritten to that `localhost`
+  address, so **your dev server takes the phone for a browser on this Mac**, and a request
+  that changes something there is let through without Face ID: it is your own app, but
+  someone holding your unlocked phone can use it. At most six at once, 60 seconds and 32 MB
+  each, and all of them end when the phone disconnects. WebSockets are not carried.
+  With the switch off, this Mac still reads the title of such a page (one `GET /`), and
+  only while the phone's page about the Mac is open.
+  On the phone, a page knows the one port it was opened for: a request, frame, form or link
+  to any other is refused there before it is sent, so one dev server's page cannot act on
+  another's. Nothing of it stays when the page is left.
+- **A new task** starts in a terminal window on the Mac, in a folder the Mac's launcher
+  offers too. The same switch as prompts, and signed. The phone names the folder by an id
+  the Mac gave out, never by a path, and the Mac looks it up again. The text is one shell
+  argument, quoted in the one place AgentBar quotes; `!` and `/` are refused as for a
+  prompt. Nothing starts while everything is stopped, nothing goes on the clipboard, and
+  no key is typed.
+- **A conversation** is read from the session's own transcript only while a phone has it
+  open, and sent over that connection. Its last 60 lines, control and invisible
+  characters removed.
+- **Notifications** need an Apple push key you add yourself (Settings ▸ iPhone App ▸ Advanced), or a
+  relay that holds one. What a notification says is sealed on the Mac with a key derived
+  from the pairing and opened on the phone. Apple, and the relay, see: the phone's push
+  token, when, how large, how many wait (the badge), whether it is urgent and whether
+  Deny can be offered, two hashes keyed by the pairing for grouping and replacing, and
+  the line "Something happened on your Mac". A **Live Activity** is different: iOS draws
+  it itself, so its counts (working, waiting), whether everything is stopped, three times,
+  and which agents they are (`claude`, `codex`; four at most, for their mascots) are
+  readable to Apple. No project, command or path is in it. With several Macs paired, the
+  phone keeps one opening key for each and drops it with its Mac. What you want to be
+  told about is kept with the pairing and goes with it.
+- **The push key** (`.p8`) is kept in this Mac's Keychain, for this device only, and is
+  never shown, logged or sent; Apple gets signatures made with it, each used for forty
+  minutes. A copy of AgentBar under `AGENTBAR_HOME` keeps its own file and cannot reach
+  Apple at all.
+- **Which requests were told** is in `phone-told.json` (0600), as ids without words.
+- **Background sessions** can be started, typed at and seen from the phone; see the next
+  section.
+- **A relay** is used only when you type one in. It sees your IP addresses, a
+  room id derived from the pairing key, and the size and time of ciphertext. It cannot
+  read a frame or make one, but it can drop them. With your push key in its secrets it
+  can also send notifications, to this one app only, and it refuses any whose readable
+  part is not the fixed line above.
+- **What stays on the phone**: the pairing, and for the widgets a few counts and names
+  in the app's own container. The last picture of each Mac (for a day, without anything
+  that waits for an answer, and without prompts, commands or recaps when the phone has no
+  passcode), the last recaps, and the tasks you sent or were writing (the last 20 and
+  those you keep; delete them under New task ▸ Sent before) are in files that iOS keeps
+  encrypted while the phone is locked and leaves out of backups. They go when the Mac is
+  forgotten.
+- **Lost phone:** Settings ▸ iPhone App ▸ Remove. It is cut off at once.
+- Someone on your network can tell that a Mac runs AgentBar with the phone switch on,
+  from the Bonjour name.
+
+### What an agent may show
+
+`agentbar show` ([docs/show.md](docs/show.md)) lets any program running as you put a
+picture into AgentBar. What it hands over is treated as hostile:
+
+- The CLI passes the picture's **bytes**; the app opens no path an agent names. It reads
+  them only from a regular file of yours in `~/.agentbar/shows/in/` (0700), never through
+  a link, up to 30 MB and 100 megapixels, as PNG, JPEG, HEIC or WebP. It draws them again
+  and stores that, so no metadata or trailing data survives.
+- A **page** is a port and a path, never a host: `http` on this Mac's loopback, at a port a
+  session serves at that moment. It is drawn in an in-process WebKit view with a store
+  that is thrown away, in a window that is never put on screen. A navigation of the page to
+  any other address or port is stopped before the request goes out, and frames of other
+  sites are not loaded. **The page's own scripts run, and may load things from the
+  internet,** as in any browser; its content runs in WebKit's sandboxed process.
+- The title and note are cut, stripped of control and invisible characters, and shown as text.
+- The phone asks for a picture by an id from the list, which never becomes a path.
+- **Marks on a picture** go back as a prompt (`ShowMarks`), signed behind Face ID and held to
+  every rule of one: its switch, Stop all, what its text may be, one at a time, the ledger.
+  The phone names the picture, not the session: that is the one that showed it. The marked
+  picture is at most 480 KB, drawn again like any other, and written to `~/.agentbar/marks/`
+  (0700, the file 0600) under a name AgentBar makes. The agent is told the path and nothing of the
+  picture's title, which is an agent's text. It goes when the prompt was not taken, after a
+  week, or as the forty-first. Any program running as you can read it, as with a prompt.
+
+### Sharing a local page
+
+**Sharing local pages** ([docs/share.md](docs/share.md)) opens a public link to a dev
+server on your Mac through `cloudflared`. It is off by default (Settings ▸ Sharing &
+Computers) and works without an iPhone.
+
+- **Only you open one:** a command signed behind Face ID on the paired phone, or a click
+  on the Mac and a yes to a dialog that says what it means. There is no CLI command and no
+  `agentbar://` link for it, and neither a rule nor an agent's output reaches it. (Any
+  program running as you could start a tunnel by itself. AgentBar does not prevent that.)
+- **Anyone with the link can open it** unless you list e-mail addresses. A limit that
+  `cloudflared` cannot give (before 2026.9.3) or does not confirm closes the share.
+  The addresses are arguments of that process, so other programs on your Mac can see them.
+- **Cloudflare ends the TLS** and can read the traffic.
+- **Visitors reach the dev server itself.** It believes they are on your Mac, since the
+  proxy gives it the `Host` and `Origin` it expects. The proxy refuses the known paths that
+  open an editor, restart the server or talk to its tools, but it cannot know every one,
+  and a dev server may serve your source code.
+- **It ends** on time (4 hours at most), with its server or session, on Stop All, on sleep,
+  on quit and when the switch goes off. The proxy closes first and cuts every open
+  connection. `cloudflared` is tied to AgentBar by a pipe and ends with it, crash included;
+  the next start ends a leftover only if its process id and birth time match the note.
+- The decision record has a row for the start and the end, without the link or any address.
+- Before a link is shown, AgentBar asks Cloudflare's name servers (`dig`) whether they know
+  its name. Nothing but that name is in the question.
+- How often the page was opened is counted, for the phone, in memory and as a number only.
+
+## Background sessions (desks)
+
+A paired iPhone can start an agent on this Mac with no window, in a terminal AgentBar holds
+itself (`Sources/AgentBar/Desk/`, [docs/desk.md](docs/desk.md)). Off until **Prompts and tasks
+from the iPhone** is on. What could go wrong, and what stands in the way:
+
+- **Somebody else starts one or types.** Starting and typing are signed behind Face ID like
+  Allow, for one connection, once. No link, rule, hook or agent output reaches either. Ending
+  one and opening its window are not signed: they let nothing happen.
+- **Text lands in the wrong place.** AgentBar still types into no terminal of yours. A
+  desk is a pseudo-terminal it opened, reached by a socket named after its id, and one
+  command goes to exactly one. The folder comes from an id the Mac gave out, never a path.
+- **Text does more than it says.** Control characters are dropped, so text cannot press a
+  key or end its own paste. Several lines go in as one paste where the program supports it;
+  where it does not, each line is entered on its own, as when you paste into any terminal.
+- **Typing past a refusal.** The phone may not allow a command that reaches too far. While a
+  session at a desk waits for one, typing is refused too, except Escape and interrupt, until
+  the wait is over. This knows only what the agent's hooks report. An agent whose hooks do
+  not ask AgentBar (Gemini, Cursor and others, `docs/permission-surfaces.md`) shows its
+  question only on its screen, and there you are the judge, as in a terminal.
+  It covers every session at the desk, also an agent started by the agent there.
+- **What is typed is typing.** A signed line at a desk does what it would from the Mac's
+  keyboard, the agent's own `/` commands included. One that starts with `!`, which agents
+  run in a shell without asking, is refused; a determined person with your phone and your
+  face can still get an agent to do most things by asking it.
+- **A prompt answers a question.** A prompt's Return is pressed only once its text can be
+  seen on the screen; otherwise it is not sent, and the phone says so.
+- **Stop.** While everything is stopped nothing starts and nothing is typed but the
+  interrupt key. Lines still waiting their turn are dropped then, also when a request that
+  reaches too far appears, and none is typed more than ten seconds after it was sent.
+- **Another program types into it.** `~/.agentbar/desks` is 0700, each socket 0600, and both
+  ends check that the other runs as you. A program that already runs as you, an agent
+  included, can connect to a desk, read it and type at it, as it could with a `tmux` session
+  of yours. That is not a boundary AgentBar claims to hold.
+- **What is on the screen** goes to the paired phone while it looks, encrypted like the
+  rest. It is kept in memory only: at most 2,000 lines in the desk's process, and the last
+  screen of an ended one in the app for an hour. The file about a desk names the agent, the
+  folder, times, process ids and the exit code. The task you gave an agent that takes one on
+  its command line is visible to your own user in `ps`, as from any terminal.
+- **It is left behind.** A desk ends with its agent. End closes the agent, everything it
+  started and everything on its terminal: a hang-up, then a request to end, then a kill. A
+  desk whose socket is gone ends by itself, and what a killed one left
+  is ended when AgentBar notices, at the latest at its next launch. At most eight run at once.
+- **Quitting AgentBar does not end desks.** `agentbar desk list` shows them, `agentbar desk
+  end` ends one without the app.
+- Starting one, what was typed (its first 300 characters) and ending one are ledger rows
+  with `via: "phone"`, so do not type a password there.
+
+## One-use computers
+
+A one-use computer (`Computers`, `docs/computer.md`) is a small Linux screen and browser
+in a container on this Mac, for one piece of work. It is there so that an agent, or you
+from your phone, can open strange pages and run strange code somewhere that is not your
+Mac. What it is held to:
+
+- **Off by default.** The switch is in Settings ▸ Sharing & Computers and is also the yes to the
+  download. A second one, also off, lets agents open and use them (`agentbar computer`).
+  No link, rule or agent output turns on either. From the phone, opening one and touching
+  its screen need Face ID; closing does not. The phone is told what an agent does with one
+  in a few plain words ("Typing", "Opened example.com"), never what it typed, which command
+  it ran or more of an address than its host.
+- **What was done is kept to look back at**: the last 60 steps and their small pictures, in
+  AgentBar's memory while the computer is open, on no disk, and sent to a paired phone that
+  asks. No picture is taken for typing; a later one shows what the screen showed, so also
+  text that a page leaves readable.
+- **The person's hand goes first.** While you use the screen, and for five quiet seconds
+  after, an agent's click or key is held and then refused until the agent has looked again.
+  The phone says that you are writing without a signature, because it only holds something
+  back. This is manners between two hands, not a wall: a command the agent runs inside can
+  still change what is on the screen.
+- **Nothing of yours goes in**: no folder of the Mac is mounted, no engine socket, home,
+  key, sign-in or environment variable. A project goes in as a copy of the files git
+  tracks or would, without the ones whose names say secret (`.env`, keys, whatever
+  `BlastRadius` calls secret). A secret inside an ordinary file goes in with it: the
+  names are checked, not the contents.
+- **Few rights inside**: an unprivileged user, every capability dropped, no new
+  privileges, no setuid program, a read-only system, two processors, 3 GB of memory and
+  512 processes at most. Its files are in memory only. Chromium runs without its own
+  sandbox there, because that sandbox needs rights the container does not have: a page
+  that breaks out of the browser has that computer, not the Mac.
+- **The network is fenced from outside** (`ComputerFence`), before the browser starts and
+  before your project is inside. Private and link-local ranges, the networks this Mac is
+  on and all of IPv6 are closed; the engine's name server is open on port 53 only. The
+  rules are read back from the kernel, and a computer that has none is not opened. It
+  holds no right to change them. **What is not closed:** the open internet, so code in
+  there can send out what is in there; another network this Mac joins later, if that one
+  uses public addresses; and names, which your resolver answers also for home devices.
+- **The Mac's own pages** come in only by name of the port, only while an agent's session
+  serves it, over the pipe AgentBar holds. The network has no way to the Mac, so nothing
+  else on `localhost` can be reached.
+- **What comes out** is one regular file at a time, asked for by name, written under a
+  name AgentBar makes, into `~/.agentbar/computers/<id>/`, and marked like a download. A
+  paired phone can fetch a file that came out this way, up to 20 MB, by a number AgentBar
+  gave it, until AgentBar quits; never another file, and never by a path. The
+  program inside can send pictures, short texts and those bytes; each is bounded and
+  checked, and a program inside that does not keep to its share loses its line, and none of it is run or followed. What a page in it says is a stranger's text,
+  and `agentbar computer help` tells agents so.
+- **It ends**: closed, with its session, after 20 minutes without use, after four hours,
+  on Stop all, and when AgentBar goes, also when it is killed, because the program inside
+  ends when its input does. On an ordinary quit each is also removed from outside. Leftovers are looked for at every start, by label, and only
+  this AgentBar's own.
+- **How strong the wall is depends on the engine.** With OrbStack or Docker, containers
+  share one Linux kernel inside the engine's virtual machine: a hole in that kernel could
+  lead to your other containers, and with OrbStack to files that virtual machine can see.
+  Apple's `container` gives each a virtual machine of its own. That path is written from
+  its documentation and has not been run yet.
+- An agent that runs as you can call `docker` itself. This is a safer way to do it, not a
+  boundary around the agent.
 
 ## Keeping the Mac awake
 

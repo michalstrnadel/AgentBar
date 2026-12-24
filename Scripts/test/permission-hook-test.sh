@@ -259,6 +259,32 @@ wait "$hookpid"
 check "forged answer: silent"        '[ ! -s "$HOME/out.json" ]'
 check "forged answer: state stays"   'grep -q "\"state\":\"question\"" "$HOME/.agentbar/state.d/testsess.json"'
 
+# 12b2. the person's own words in place of an option; beside one it is off-shape
+fresh_home
+AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
+hookpid=$!
+wait_req
+printf '{"behavior":"answer","answers":[[]],"words":["Neither,\\n use teal"]}' > "$HOME/.agentbar/answers.d/$REQ"
+wait "$hookpid"
+check "own words: reach the model"   'grep -q "User answered \\\\\"Neither, use teal\\\\\"" "$HOME/out.json"'
+fresh_home
+AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
+hookpid=$!
+wait_req
+printf '{"behavior":"answer","answers":[["Red"]],"words":["and teal"]}' > "$HOME/.agentbar/answers.d/$REQ"
+wait "$hookpid"
+check "own words: not beside a single choice" '[ ! -s "$HOME/out.json" ]'
+
+# 12b3. an edit says which line it begins on, 0 when the file does not hold it
+fresh_home
+printf 'one\ntwo\nthree\n' > "$HOME/f.txt"
+AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<'{"session_id":"testsess","prompt_id":"p1l","tool_name":"MultiEdit","tool_input":{"file_path":"'"$HOME"'/f.txt","edits":[{"old_string":"three","new_string":"3"},{"old_string":"nope","new_string":"x"}]}}' >"$HOME/out.json" &
+hookpid=$!
+wait_req
+check "edit: its lines"              'grep -q "\"at\":\[3,0\]" "$HOME/.agentbar/requests.d/$REQ"'
+printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+wait "$hookpid"
+
 # 12c. multiSelect + two questions -> enumerated message, one line per question
 fresh_home
 QM_EVENT='{"session_id":"testsess","prompt_id":"p5","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which layers?","header":"Layers","multiSelect":true,"options":[{"label":"API"},{"label":"UI"},{"label":"DB"}]},{"question":"Ship now?","header":"","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]}}'

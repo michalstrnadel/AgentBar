@@ -71,6 +71,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
        authorization outright to a bundle that declares LSUIElement, with no prompt
        and no entry in System Settings to turn on. Declaring it here bought nothing
        and cost the whole Notifications feature. -->
+  <!-- Only once Settings > iPhone App is switched on: the paired iPhone finds this Mac. -->
+  <key>NSLocalNetworkUsageDescription</key><string>AgentBar lets the iPhone you paired find this Mac on your network.</string>
+  <key>NSBonjourServices</key><array><string>_agentbar._tcp</string></array>
   <key>NSAppleEventsUsageDescription</key><string>AgentBar selects the exact terminal tab a session runs in when you jump to it.</string>
   <!-- The folder prompts: reading .git/HEAD and the working tree of a project an
        agent works in (the branch on a row, what a session changed) is what asks.
@@ -95,6 +98,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 cp -R Scripts/hooks "$APP/Contents/Resources/hooks"
+# The recipe of the one-use computers (docs/computer.md), built on this Mac on first use.
+rsync -a --exclude __pycache__ --exclude .DS_Store Scripts/computer/ "$APP/Contents/Resources/computer/"
 # The Claude Code mod (Scripts/mods/claude). Copied to ~/.agentbar/mods/ on every
 # launch like the hooks, and loaded by Claude Code only once the person switches it
 # on (Settings ▸ Agents ▸ Claude Code mod) — bundling it wires nothing.

@@ -3,6 +3,41 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- **Share a local page for a while.** Right-click the session that serves it, **Share
+  localhost:3000…**, and you have a public link for up to 4 hours, for everybody or for the
+  e-mail addresses you name. Only you can open one. Needs `cloudflared`
+  ([docs/share.md](docs/share.md)).
+- **One-use computers.** Your agents can try things in a small Linux screen and browser on
+  this Mac, with a copy of the project and without its secrets. It cannot reach your home
+  network, and nothing is left when it closes. Touch its screen on the iPhone and the agent
+  waits while you have it. Needs OrbStack or Docker
+  ([docs/computer.md](docs/computer.md)).
+- **Settings ▸ Sharing & Computers** switches both on, and names what is missing with the
+  command that installs it. Both are off by default.
+- **Agents can show you something.** `agentbar show result.png`, or `agentbar show 3000` for
+  a page, puts the picture on the session's row ([docs/show.md](docs/show.md)).
+- **Copilot, Qwen Code and OpenCode take their task when they start**, from the launcher and
+  Continue in….
+- **Ready for AgentBar for iPhone**, which is in a closed test. Settings ▸ iPhone App pairs
+  it with one code. Off by default, encrypted end to end, no account
+  ([docs/iphone.md](docs/iphone.md)).
+- **What a paired iPhone may do** beyond seeing, answering and stopping has a switch each, all
+  off: prompts and tasks, your agents' memory, and local pages.
+- **Agents in the background**, started from the iPhone. On the Mac each is an ordinary row: a
+  click opens it in your terminal, and it keeps running when AgentBar quits. `agentbar desk`
+  lists, opens and ends them.
+
+### Fixed
+- **A long task started in Terminal arrives whole.** Past about a thousand characters a
+  window that was still opening could lose the end of the command.
+- **A rewind waits for a running tool.** It was refused while an agent was thinking, but
+  not while one of its tools was running.
+- **A stop from the app is in the ledger.** With no command to freeze, only the resume
+  was written down.
+
 ## 1.76.0 - 2026-12-22
 
 ### Added

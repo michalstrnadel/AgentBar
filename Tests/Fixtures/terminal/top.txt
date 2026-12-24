@@ -1,0 +1,41 @@
+Processes: 1947 total, 117 running, 54 stuck, 1776 sleeping,
+12:49:02 Load Avg: 190.26, 248.39, 259.90
+CPU usage: 83.21% user, 16.78% sys, 0.0% idle
+SharedLibs: 223M resident, 45M data, 100M linkedit.
+MemRegions: 64 total, 1216K resident, 544K private, 1963M sh
+PhysMem: 23G used (6340M wired, 10G compressor), 182M unused
+VM: 861T vsize, 57G framework vsize, 3802316(68) swapins, 67
+Networks: packets: 267318826/1197G in, 174636995/1058G out.
+Disks: 196628281/6024G read, 99886060/3815G written.
+
+PID           %CPU        TIME            STATE
+31975         0.0         00:00.00        sleeping
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@50,11

@@ -54,9 +54,16 @@ enum TerminalFocus {
     /// not a flag because the app to wait for is not always the one TERM_PROGRAM
     /// names: a tmux session's tab lives in whichever terminal runs the client.
     static func focus(session: Session, done: ((String?) -> Void)? = nil) {
-        let term = session.termProgram
-        let pid = session.pid
-        let cwd = session.cwd
+        // A session at a desk has no window until somebody asks for one, and a keystroke
+        // is never aimed at the one it gets.
+        if let desk = Desks.shared.desk(of: session) {
+            Desks.shared.show(desk) { ok, _ in if !ok { NSSound.beep() }; done?(nil) }
+            return
+        }
+        focus(term: session.termProgram, pid: session.pid, cwd: session.cwd, done: done)
+    }
+
+    static func focus(term: String, pid: Int32, cwd: String, done: ((String?) -> Void)? = nil) {
         // The floor first and instantly: the user clicked, so the app comes
         // forward now. The precise tab select runs behind it and may land
         // seconds later — first use waits on the Automation consent prompt.

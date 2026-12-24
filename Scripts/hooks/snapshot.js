@@ -562,7 +562,7 @@ function busySessions(top) {
     let cwd = row.cwd;
     try { cwd = fs.realpathSync(cwd); } catch {}
     if (cwd !== top && !cwd.startsWith(top + path.sep)) continue;
-    if (["thinking", "working", "compacting"].includes(row.state)) out.push({ id: n.slice(0, -5), agent: row.agent || "" });
+    if (["thinking", "tool", "working", "compacting"].includes(row.state)) out.push({ id: n.slice(0, -5), agent: row.agent || "" });
   }
   return out;
 }

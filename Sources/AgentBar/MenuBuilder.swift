@@ -42,10 +42,16 @@ enum MenuBuilder {
                         menu.addItem(note)
                         if let lane = laneItem(for: s) { menu.addItem(lane) }
                     }
+                    if let desk = DeskMenu.shared.item(for: s) {
+                        desk.submenu?.delegate = controller
+                        menu.addItem(desk)
+                    }
                     if let port = portItem(for: s, ports: AgentPortsCache.shared.ports(for: s)) {
                         port.submenu?.delegate = controller // hold live refresh while it is open
                         menu.addItem(port)
                     }
+                    let more = PageShareMenu.items(for: s, ports: AgentPortsCache.shared.ports(for: s)) + [ShowMenu.item(for: s)].compactMap { $0 }
+                    for line in more { line.indentationLevel = 1; menu.addItem(line) }
                 }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
                 // Cloud rows get no approval affordances: there is no local hook a
@@ -112,6 +118,11 @@ enum MenuBuilder {
         menu.addItem(awayReportRow())
         menu.addItem(.separator())
 
+        // Open one-use computers, only while there are any.
+        for item in ComputerMenu.shared.items() {
+            item.submenu?.delegate = controller // hold live refresh while it is open
+            menu.addItem(item)
+        }
         // Start a task, rather than an agent: the launcher, reachable without the
         // global chord — a keystroke nobody has heard of is a feature nobody has.
         let newTask = NSMenuItem(title: "New Task…",
@@ -170,6 +181,8 @@ enum MenuBuilder {
 
         // Colour, sounds, appearance, diagnostics, Settings, updates, feedback, Quit:
         // the island's ⋯ menu renders this same list. See `AppMenuModel`.
+        for item in AppMenuRenderer.items(AppMenuModel.shareSection(PageShare.shared.shares),
+                                          target: controller, action: appMenuAction) { menu.addItem(item) }
         for item in AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
                                           target: controller, action: appMenuAction) { menu.addItem(item) }
         for item in appSection(.current, controller: controller) { menu.addItem(item) }

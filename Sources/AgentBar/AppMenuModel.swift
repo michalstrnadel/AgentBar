@@ -316,6 +316,8 @@ enum AppMenuAction: Equatable {
     case openKeepAwakeSettings
     case stopAll
     case resumeAll
+    /// Ends a shared page (`PageShare`). There is no action that opens one.
+    case unshare(Int)
 
     func perform() {
         switch self {
@@ -323,6 +325,8 @@ enum AppMenuAction: Equatable {
             PauseSwitch.shared.stop()
         case .resumeAll:
             PauseSwitch.shared.resume()
+        case .unshare(let port):
+            PageShare.shared.unshare(port: port)
         case .chooseColor(let system):
             IconColor.system = system
         case .toggleSounds:

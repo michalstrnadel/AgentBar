@@ -1,0 +1,389 @@
+import CryptoKit
+import Foundation
+
+/// What the Mac and the iPhone app say to each other. Compiled into both (the iOS
+/// project lists this folder), so there is one definition of every message and no
+/// second one to drift. Foundation and CryptoKit only.
+///
+/// The Mac decides everything: the phone draws a snapshot and sends commands, and a
+/// command is a request the Mac checks again against what is true at that moment.
+enum LinkProtocol {
+    static let version = 1
+    static let bonjourType = "_agentbar._tcp"
+    /// Fixed, so an address typed once (Tailscale) keeps working across launches.
+    static let port: UInt16 = 47_831
+
+    static func encoder() -> JSONEncoder {
+        let e = JSONEncoder()
+        // Sorted, because a digest and a signature are taken over the bytes.
+        e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return e
+    }
+
+    static func encode<T: Encodable>(_ v: T) -> Data { (try? encoder().encode(v)) ?? Data() }
+    static func decode<T: Decodable>(_ t: T.Type, _ d: Data) -> T? { try? JSONDecoder().decode(t, from: d) }
+}
+
+// MARK: - The picture of the Mac
+
+struct LinkSnapshot: Codable, Equatable {
+    var ts: Double = 0
+    var macName = ""
+    var version = ""
+    var sessions: [LinkSession] = []
+    var asks: [LinkAsk] = []
+    /// The line each edit of an ask begins on, by the ask's id; 0 where it is not known.
+    /// Beside the asks and not in them: an ask's digest is over its fields, and a phone
+    /// that does not know this one must still be able to say yes.
+    var askLines: [String: [Int]]?
+    var paused = false
+    var pausedDetail = ""
+    var awake = LinkAwake()
+    var usage: [LinkUsage] = []
+    var spendToday: Double?
+    /// Whether the person let this phone type prompts (Settings ▸ iPhone App).
+    var promptsAllowed = false
+    /// Whether it may see and change what the agents remember.
+    var memoryAllowed = false
+    /// Whether this Mac can send notifications, and why not when it cannot.
+    var push = LinkPushState()
+    /// Whether nobody is at the Mac, for a phone that has to notify by itself.
+    var away: Bool?
+    /// Where a task can be started from the phone, and with which agents. Empty while
+    /// prompts are off.
+    var projects: [LinkProject] = []
+    var starters: [LinkStarter] = []
+    /// The background sessions AgentBar runs itself.
+    var desks: [LinkDesk] = []
+    /// What the agents have shown lately, newest first.
+    var shows: [LinkShow] = []
+    var shares: [LinkShare] = []
+    var computers: [LinkComputer] = []
+    /// Ways to reach this Mac when Bonjour cannot: its Tailscale address.
+    var hosts: [String] = []
+    /// The relay this Mac waits at, if the person set one.
+    var relay: String?
+
+    var waiting: [LinkSession] { sessions.filter(\.waits) }
+    var working: [LinkSession] { sessions.filter(\.works) }
+
+    /// The snapshot without its clock, to tell whether anything a person sees moved.
+    var content: LinkSnapshot { var s = self; s.ts = 0; return s }
+}
+
+struct LinkSession: Codable, Equatable, Identifiable, Hashable {
+    var id: String
+    var agent: String          // "claude"
+    var agentName: String      // "Claude"
+    var state: String          // Session.State.rawValue
+    var label: String
+    var project: String
+    var branch: String?
+    var startedAt: Double
+    var ts: Double
+    var prompt: String
+    var recap: String
+    var activity: [String]
+    var model: String?
+    var context: Int?
+    var cost: Double?
+    var todoDone: Int?
+    var todoTotal: Int?
+    var subagents: Int
+    var collision: Bool
+    var cloud: Bool
+    /// What its mascot is seen doing (`ClawdScene`), worked out on the Mac.
+    var scene = "walk"
+    /// Its folder among the snapshot's projects, for a new session in the same place.
+    var projectID: String?
+    /// The desk it runs at, when AgentBar started it in the background.
+    var desk: String?
+    /// Nil when a prompt can be typed into it now; otherwise why not.
+    var promptBlock: String?
+
+    var waits: Bool { state == "permission" || state == "question" }
+    var works: Bool { state == "thinking" || state == "tool" }
+    var failed: Bool { state == "error" }
+}
+
+struct LinkAsk: Codable, Equatable, Identifiable, Hashable {
+    enum Kind: String, Codable { case command, edit, write, question, plan, other }
+    struct Edit: Codable, Equatable, Hashable { var old: String; var new: String }
+    struct Reach: Codable, Equatable, Hashable { var label: String; var severity: Int }
+    struct Option: Codable, Equatable, Hashable { var label: String; var detail: String }
+    struct Question: Codable, Equatable, Hashable {
+        var text: String
+        var header: String
+        var options: [Option]
+        var multi: Bool
+    }
+
+    /// The request file and which request it holds: a file name is reused.
+    var file: String
+    var identity: String
+    var session: String
+    var agentName: String
+    var project: String
+    var kind: Kind
+    var title: String
+    var intent: String
+    var body: String
+    var path: String
+    var edits: [Edit]
+    var questions: [Question]
+    var reaches: [Reach]
+    var ts: Double
+    /// Empty when Allow may be given from here; otherwise why it is only on the Mac.
+    var allowBlock: String
+
+    var id: String { file + "|" + identity }
+    var mayAllow: Bool { allowBlock.isEmpty }
+
+    /// Exactly what was on the phone's screen. Allow carries it, and the Mac compares
+    /// it with the request as it is then: a yes is a yes to what was read.
+    var digest: Data { Data(SHA256.hash(data: LinkProtocol.encode(self))) }
+}
+
+struct LinkAwake: Codable, Equatable {
+    var on = false
+    var title = "Off"
+    var detail = "The Mac sleeps as usual"
+    var endsAt: Double?
+    var from: Double?
+    var choice: String?
+}
+
+struct LinkUsage: Codable, Equatable, Identifiable {
+    struct Window: Codable, Equatable { var name: String; var used: Double; var resetsAt: Double? }
+    var provider: String
+    var windows: [Window]
+    var note: String?
+    var stale: Bool
+    /// When it was true, said only once it is stale: a time that moves with every reading
+    /// would make a new picture each minute.
+    var asOf: Double?
+    var id: String { provider }
+}
+
+/// A folder a task may be started in: one the Mac's launcher offers too. The phone
+/// names it by an id the Mac gave out; a path never comes from the phone.
+struct LinkProject: Codable, Equatable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var branch: String?
+}
+
+/// An agent the Mac can start.
+struct LinkStarter: Codable, Equatable, Identifiable, Hashable {
+    var id: String             // "claude"
+    var name: String
+    /// False when its command takes no prompt: it opens in the folder and waits.
+    var takesPrompt: Bool
+}
+
+/// The conversation's tail, read from the session's own transcript on the Mac.
+struct LinkTalk: Codable, Equatable {
+    struct Line: Codable, Equatable, Identifiable, Hashable {
+        enum Kind: String, Codable { case you, said, tool, output, failed }
+        /// Stable across readings, so a list can animate what is new.
+        var id: String
+        var kind: Kind
+        var text: String
+        /// For `tool`: "Read", "Run", "Edit"…
+        var verb = ""
+        var ts: Double?
+    }
+    var session: String
+    var lines: [Line] = []
+    /// Why there is nothing to read, in a person's words.
+    var missing: String?
+}
+
+/// A recap, already added up by the Mac (`DayWrap`).
+struct LinkDay: Codable, Equatable {
+    struct Share: Codable, Equatable { var id: String; var name: String; var seconds: Double; var sessions: Int }
+    var range: String
+    var start: Double
+    var end: Double
+    var persona: String
+    var personaReason: String
+    var personaSymbol: String
+    var sessions: Int
+    var failed: Int
+    var agentSeconds: Double
+    var busySeconds: Double
+    var prompts: Int
+    var peak: Int
+    var bins: [Double]
+    var binAgents: [String]
+    var agents: [Share]
+    var projects: [Share]
+    var longestTask: String
+    var longestAgent: String
+    var longestSeconds: Double
+    var files: Int
+    var added: Int
+    var removed: Int
+    var answered: Int
+    var approvals: Int
+    var denials: Int
+    var byRules: Int
+    var waited: Double
+    var comebacks: Int
+    var handsOff: Double
+    var nightSeconds: Double
+    var awakeSeconds: Double
+    var cost: Double?
+}
+
+struct LinkPoint: Codable, Equatable, Identifiable {
+    var id: String
+    var ts: Double
+    var why: String
+    var command: String
+    var files: Int
+    var added: Int
+    var removed: Int
+}
+
+/// What a rewind would do, or did.
+struct LinkRewind: Codable, Equatable {
+    var ok: Bool
+    var error: String?
+    var restored: [String]
+    var removed: [String]
+    var refused: [String]
+    var shared: [String]
+    var notUndone: [String]
+    var working: Int
+    /// Over every file, not only the ones listed: a rewind is a yes to exactly this.
+    var digest = Data()
+}
+
+// MARK: - Messages
+
+/// Where a new session runs.
+struct LinkStart: Codable, Equatable, Hashable {
+    /// In the background, at a desk; otherwise in a terminal window on the Mac.
+    var background = true
+    /// In its own git worktree, so that it does not get in another agent's way.
+    var lane = false
+}
+
+enum LinkAction: Codable, Equatable {
+    case allow(file: String, identity: String, digest: Data)
+    case deny(file: String, identity: String, note: String)
+    /// `words`: what the person typed instead of an option, one per question, "" for none.
+    case answer(file: String, identity: String, labels: [[String]], words: [String]? = nil)
+    case stopAll
+    case resume
+    case keepAwake(choice: String)
+    case keepAwakeOff
+    case keepAwakeExtend
+    case prompt(session: String, text: String)
+    case rewind(session: String, point: String, digest: Data)
+    /// A new session in one of the snapshot's projects.
+    case start(agent: String, project: String, text: String, how: LinkStart)
+    /// Typed at a desk: text, then a key. Only ever a desk AgentBar holds itself.
+    case type(desk: String, text: String, key: LinkKey?)
+    /// Ends a desk's session.
+    case endDesk(desk: String)
+    /// Opens the desk in a terminal window on the Mac.
+    case showDesk(desk: String)
+    case saveMemory(id: String, text: String, base: Data)
+    /// A public address for one local page, for so many minutes. Only the person's.
+    /// `mails`: only these may open it, with a code sent to them; empty is anyone with the link.
+    case share(port: Int, minutes: Int, mails: [String])
+    case unshare(port: Int)
+    case openComputer(project: String?)
+    case closeComputer(id: String)
+    case hand(computer: String, LinkHand)
+    /// The person's marks on a picture an agent showed, back to the session that showed it:
+    /// a prompt with a picture. The Mac finds the session by the show; none is named here.
+    case mark(show: String, text: String, picture: Data)
+
+    /// The ones that let something happen rather than stop it: they carry a
+    /// signature made behind Face ID (`LinkSigning`). Deny, Stop and the cup do not,
+    /// because a brake must not wait for a face. A Deny that also says what to do instead
+    /// is an instruction, and is signed like one.
+    var needsProof: Bool {
+        switch self {
+        case .allow, .answer, .resume, .prompt, .rewind, .start, .type, .saveMemory, .share, .openComputer, .hand, .mark: return true
+        case .deny(_, _, let note): return !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .stopAll, .keepAwake, .keepAwakeOff, .keepAwakeExtend, .endDesk, .showDesk, .unshare, .closeComputer: return false
+        }
+    }
+}
+
+struct LinkCommand: Codable, Equatable {
+    var id: String
+    /// The action's bytes as they were signed.
+    var body: Data
+    var proof: Data?
+
+    var action: LinkAction? { LinkProtocol.decode(LinkAction.self, body) }
+}
+
+enum PhoneMessage: Codable, Equatable {
+    case pair(name: String, device: String, signingKey: Data)
+    case command(LinkCommand)
+    case wantDay(range: String)
+    /// How the limits went and what used them. Answered with `usage`; an older Mac is silent.
+    case wantUsage
+    case wantPoints(session: String)
+    case wantRewindPreview(session: String, point: String)
+    /// Answered with `talk` now and whenever it grows, until another session (or nil) is asked for.
+    case wantTalk(session: String?)
+    /// Answered with `screen` now and whenever it changes; nil stops.
+    case wantScreen(desk: String?)
+    case wantMemories
+    case wantMemory(id: String)
+    case wantLog(before: Double?)
+    case wantMac
+    case fetch(LinkFetch)
+    case wantPicture(id: String)
+    /// Frames of its screen while it is looked at; nil stops. `seen` lets the next one go.
+    case wantComputer(id: String?)
+    case seen(computer: String, seq: Int)
+    /// Answered with `trail` now and whenever it moves; nil stops. An older Mac skips it.
+    case wantTrail(computer: String?)
+    /// The person's keyboard is up for it: its agent waits. Said every few seconds. It only
+    /// holds something back, so it is not signed.
+    case holds(computer: String)
+    /// Where and about what this phone wants to be notified. Kept with the pairing.
+    case push(LinkPushWish)
+    /// The person asked for a test notification.
+    case testPush
+    /// This phone can be sent only what moved (`LinkChanges`). Said again when it has lost
+    /// its place, and answered with a whole picture. An older Mac skips the word.
+    case takesChanges
+    case ping
+}
+
+enum MacMessage: Codable, Equatable {
+    case paired(mac: String, name: String)
+    case refused(reason: String)
+    case snapshot(LinkSnapshot)
+    /// To the snapshot, the screen or the talk sent before it on this connection. Only
+    /// after `takesChanges`.
+    case changes(LinkChanges)
+    case screenChange(LinkScreenChange)
+    case talkChange(LinkTalkChange)
+    case day(LinkDay)
+    case usage(LinkUsageDetail)
+    case points(session: String, points: [LinkPoint])
+    case rewindPreview(session: String, point: String, outcome: LinkRewind)
+    case talk(LinkTalk)
+    case screen(LinkScreen)
+    case memories([LinkMemory])
+    case memory(LinkMemoryText)
+    case log(LinkLog)
+    case mac(LinkMac)
+    case fetched(LinkFetched)
+    case picture(LinkPicture)
+    case frame(LinkFrame)
+    /// Only after `wantTrail`.
+    case trail(LinkTrail)
+    case result(id: String, ok: Bool, text: String)
+    case pong
+}

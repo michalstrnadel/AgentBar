@@ -66,6 +66,8 @@ struct Session {
     var failedSubagents = 0
     /// What the session has cost so far (the mod's `cost_usd`); nil when unknown.
     var costUsd: Double?
+    /// Its mod takes prompts from the paired iPhone (`prompts.d`).
+    var takesPrompts = false
     /// The files it edited lately, newest last (`edits`, a ring of 20 the Claude
     /// Code hook keeps; a Codex row's come from its rollout, `CodexRollout`):
     /// absolute paths and when. Read by `Collisions`.
@@ -235,7 +237,9 @@ struct Session {
 
     /// Current git branch of the session's project, read straight from `.git/HEAD`
     /// (no `git` invocation; handles worktrees via the `gitdir:` indirection).
-    var gitBranch: String? {
+    var gitBranch: String? { Self.gitBranch(in: cwd) }
+
+    static func gitBranch(in cwd: String) -> String? {
         guard !cwd.isEmpty else { return nil }
         var gitPath = cwd + "/.git"
         var isDir: ObjCBool = false

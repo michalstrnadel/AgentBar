@@ -180,13 +180,13 @@ enum AgentActions {
     /// Chosen option labels for a pending question, one array per question.
     /// False means the answer never reached disk — the card stays answerable.
     @discardableResult
-    static func answerQuestion(_ labels: [[String]], request: ApprovalRequest) -> Bool {
-        let written = reportFailedAnswer(AnswerWriter.writeAnswer(labels: labels, for: request))
+    static func answerQuestion(_ labels: [[String]], words: [String]? = nil, request: ApprovalRequest, via: String = "app") -> Bool {
+        let written = reportFailedAnswer(AnswerWriter.writeAnswer(labels: labels, words: words, for: request))
         if written {
             // A question has no session in hand here, and it needs none: what the
             // day wants from it is how long the agent waited for an answer.
             DecisionLedger.shared.record("answer", request: request,
-                                         session: currentSessions().first { $0.id == request.sessionId })
+                                         session: currentSessions().first { $0.id == request.sessionId }, via: via)
         }
         return ack(written)
     }
@@ -224,6 +224,7 @@ enum AgentActions {
     static func keystroke(_ behavior: String, session: Session) {
         switch behavior {
         case "allow":
+            if Desks.shared.approve(session) { return }
             guard mayKeystroke(session),
                   let keys = session.agent.approveKeys else { return }
             guard KeystrokeApprover.trusted else {

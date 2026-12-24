@@ -178,8 +178,13 @@ enum Lanes {
 
     /// Reads the repository (three read-only git calls) and works out the lane.
     static func plan(for s: Session) -> Result<Plan, Failure> {
+        plan(cwd: s.cwd, agent: s.agentID, id: s.id, edits: s.edits)
+    }
+
+    /// The same for a session that has not started yet (`Desks`), named by `id`.
+    static func plan(cwd: String, agent: String, id: String, edits: [WorkSpans.Edit] = []) -> Result<Plan, Failure> {
         guard WorkDiff.tool != nil else { return .failure(.noGit) }
-        let cwd = Collisions.canonical(s.cwd)
+        let cwd = Collisions.canonical(cwd)
         guard let rawTop = WorkDiff.git(["rev-parse", "--show-toplevel"], in: cwd)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !rawTop.isEmpty
         else { return .failure(.notARepository) }
@@ -189,11 +194,21 @@ enum Lanes {
         else { return .failure(.noCommit) }
         let branches = Set((WorkDiff.git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], in: top) ?? "")
             .split(separator: "\n").map(String.init))
-        guard let place = place(top: top, agent: s.agentID, session: s.id, branches: branches,
+        guard let place = place(top: top, agent: agent, session: id, branches: branches,
                                 exists: { FileManager.default.fileExists(atPath: $0) })
         else { return .failure(.noFreeName) }
-        let edits = s.edits.map { Collisions.canonical($0.path) }
+        let edits = edits.map { Collisions.canonical($0.path) }
         return .success(Plan(top: top, place: place, files: files(edits: edits, top: top), head: head))
+    }
+
+    /// The same folder inside the lane, when `cwd` is below the repository's top and the
+    /// commit has it; otherwise the lane itself.
+    static func inside(_ plan: Plan, cwd: String) -> String {
+        let cwd = Collisions.canonical(cwd)
+        guard cwd.hasPrefix(plan.top + "/") else { return plan.place.path }
+        let path = plan.place.path + cwd.dropFirst(plan.top.count)
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue ? path : plan.place.path
     }
 
     /// `git worktree add -b <branch> <path> HEAD` in the repository. The only write.

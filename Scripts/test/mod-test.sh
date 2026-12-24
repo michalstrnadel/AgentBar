@@ -49,7 +49,7 @@ audit="$(VALIDATED="$validated" "$NODE" -e '
     "agent.spawn", "tool.check", "tool.call", "ui.render", "ui.press"]);
   const CALLS = new Set(["env.get", "fs.read", "fs.write", "fs.list", "fs.exists", "fs.stat",
     "session.id", "session.usage", "session.cwd", "clock.every", "clock.after", "clock.now",
-    "ui.resolve", "ui.invalidate", "process.run"]);
+    "ui.resolve", "ui.invalidate", "process.run", "prompt.submit"]);
   const ENV = new Set(["AGENTBAR_HOME", "HOME"]);
   let out;
   try { out = JSON.parse(process.env.VALIDATED); } catch { console.log("FAIL validate output is not JSON"); process.exit(0); }

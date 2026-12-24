@@ -63,23 +63,24 @@ final class PauseSwitch {
     /// commands running under command-line agents. The file is written here first,
     /// synchronously, so the refusal holds even if the engine cannot be run; the
     /// engine then adds the freeze and the ledger fact.
-    func stop() {
+    /// `via` is who asked, for the ledger: "app", or "phone" from the paired iPhone.
+    func stop(via: String = "app") {
         if !FileManager.default.fileExists(atPath: file.path) {
             let since = Int(Date().timeIntervalSince1970 * 1000)
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                                                      withIntermediateDirectories: true)
-            try? Data("{\"since\":\(since),\"via\":\"app\",\"frozen\":[]}\n".utf8).write(to: file, options: .atomic)
+            try? Data("{\"since\":\(since),\"via\":\"\(via)\",\"frozen\":[],\"fresh\":true}\n".utf8).write(to: file, options: .atomic)
         }
         refresh()
-        run(["stop", "--via=app"])
+        run(["stop", "--via=\(via)"])
     }
 
     /// Thaw what was frozen and let tool calls through again. Without the engine the
     /// frozen processes would stay frozen, so the file is only removed by hand when
     /// nothing was frozen.
-    func resume() {
+    func resume(via: String = "app") {
         let file = self.file, frozen = state.frozen
-        run(["resume", "--via=app"]) { ok in
+        run(["resume", "--via=\(via)"]) { ok in
             if !ok, frozen == 0 { try? FileManager.default.removeItem(at: file) }
         }
     }

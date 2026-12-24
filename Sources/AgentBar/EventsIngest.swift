@@ -61,15 +61,19 @@ final class EventsIngest {
     /// Posted on the main queue with the kinds of the facts just written down
     /// (`"kinds"`: rewind, stop, resume, trip, tamper) — the character reacts to them —
     /// and the checkouts the trips happened in (`"tripTops"`), for the open island's
-    /// header to look at the row they came from.
+    /// header to look at the row they came from. `"trips"` are those facts whole, for a
+    /// notification on the paired iPhone.
     static let ingested = Notification.Name("AgentBarEventsIngested")
 
     private static func announce(_ rows: [DecisionLedger.Record]) {
         let kinds = rows.map(\.event)
         let tops = rows.filter { $0.event == "trip" && !$0.cwd.isEmpty }.map(\.cwd)
+        let trips = rows.filter { $0.event == "trip" }.compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.detail.utf8))) as? [String: Any]
+        }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: ingested, object: nil,
-                                            userInfo: ["kinds": kinds, "tripTops": tops])
+                                            userInfo: ["kinds": kinds, "tripTops": tops, "trips": trips])
         }
     }
 
@@ -79,7 +83,7 @@ final class EventsIngest {
     /// how to say (it is still removed: the file was read, and a newer AgentBar will
     /// have written its own row).
     static func row(_ fact: [String: Any], id: String) -> DecisionLedger.Record? {
-        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper"].contains(kind)
+        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer"].contains(kind)
         else { return nil }
         var r = DecisionLedger.Record()
         let ms = (fact["ts"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
@@ -102,6 +106,8 @@ final class EventsIngest {
 
     static func summary(_ kind: String, _ f: [String: Any]) -> String {
         switch kind {
+        case "desk":
+            return "Background session \(f["change"] as? String ?? "changed") from the iPhone"
         case "rewind":
             let to = String((f["to"] as? String ?? "").prefix(8))
             let files = (f["files"] as? NSNumber)?.intValue ?? 0
@@ -114,6 +120,21 @@ final class EventsIngest {
         case "trip":
             let wire = f["wire"] as? String ?? "tripwire"
             return "Tripwire \(wire)" + ((f["action"] as? String).map { " · \($0)" } ?? "")
+        case "prompt":
+            return (f["started"] == nil ? "Prompt" : "Task started") + " from the iPhone: " + String(ApprovalRequest.oneLine(f["text"] as? String ?? "").prefix(80))
+        case "awake":
+            return "Keep Mac Awake from the iPhone: " + (f["change"] as? String ?? "")
+        case "memory":
+            return "Memory changed from the iPhone: " + (f["file"] as? String ?? "")
+        case "share":
+            let page = "localhost:" + ((f["port"] as? NSNumber)?.stringValue ?? "?")
+            guard f["change"] as? String == "started" else {
+                return "No longer shared: \(page)" + ((f["why"] as? String).map { " · \($0)" } ?? "")
+            }
+            return "Shared \(page)" + ((f["minutes"] as? NSNumber).map { " for \(PageShare.span($0.intValue))" } ?? "")
+                + (f["limited"] as? Bool == true ? " with chosen addresses" : " with anyone who has the link")
+        case "computer":
+            return "One-use computer " + (f["change"] as? String ?? "") + ((f["why"] as? String).map { ": " + $0 } ?? "")
         default:
             return kind.capitalized
         }

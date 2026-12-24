@@ -77,7 +77,7 @@ enum ListeningSockets {
         return ports
     }
 
-    private static func cwd(of pid: Int32) -> String? {
+    static func cwd(of pid: Int32) -> String? {
         var info = proc_vnodepathinfo()
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
