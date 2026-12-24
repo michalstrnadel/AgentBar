@@ -298,14 +298,27 @@ struct UsageDetailMaker {
             reach[Who(project: project, session: s.session)] = (s.start, s.end)
         }
         let agents = Dictionary(stretches.map { ($0.session, $0.agent) }, uniquingKeysWith: { a, _ in a })
-        return reach.map { who, r in
+        typealias Sitting = LinkUsageDetail.Sitting
+        // In steps with their types said: older compilers give up on it as one chain.
+        let all: [Sitting] = reach.map { (who: Who, r: (from: Double, to: Double)) -> Sitting in
             let l = logs?.sessions[who]
-            return LinkUsageDetail.Sitting(id: who.session, agent: agents[who.session] ?? "", from: r.from.rounded(), to: r.to.rounded(),
-                                           used: points.map { Self.tenth($0[who] ?? 0) }, tokens: l?.tokens, cost: l?.cost.map(Self.cents))
+            let used: Double? = points.map { Self.tenth($0[who] ?? 0) }
+            return Sitting(id: who.session, agent: agents[who.session] ?? "", from: r.from.rounded(), to: r.to.rounded(),
+                           used: used, tokens: l?.tokens, cost: l?.cost.map(Self.cents))
         }
-        .filter { ($0.used ?? 1) >= 0.5 || $0.tokens ?? 0 > 0 }
-        .sorted { ($0.used ?? 0, $0.cost ?? 0, $0.tokens ?? 0, $1.id) > ($1.used ?? 0, $1.cost ?? 0, $1.tokens ?? 0, $0.id) }
-        .prefix(Self.sittings).map { $0 }
+        let seen = all.filter { (x: Sitting) -> Bool in
+            if let used = x.used, used < 0.5 { return (x.tokens ?? 0) > 0 }
+            return true
+        }
+        let sorted = seen.sorted { (a: Sitting, b: Sitting) -> Bool in
+            let ua: Double = a.used ?? 0, ub: Double = b.used ?? 0
+            if ua != ub { return ua > ub }
+            let ca: Double = a.cost ?? 0, cb: Double = b.cost ?? 0
+            if ca != cb { return ca > cb }
+            let ta = a.tokens ?? 0, tb = b.tokens ?? 0
+            return ta != tb ? ta > tb : a.id < b.id
+        }
+        return Array(sorted.prefix(Self.sittings))
     }
 
     // MARK: - No limit stated

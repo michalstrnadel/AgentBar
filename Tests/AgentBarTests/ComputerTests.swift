@@ -503,7 +503,8 @@ private func git(_ args: [String], _ dir: URL) { _ = WorkDiff.git(args, in: dir.
         var r: Result<[String: Any], ComputerTrouble>?
         c.typeForAgent(id, String(repeating: "a", count: 90)) { r = $0 }
         try await until(r != nil)
-        #expect(e.line.asked.filter { $0.0 == "type" }.map { ($0.1["text"] as? String)?.count } == [40, 40, 10])
+        let typed: [Int] = e.line.asked.filter { $0.0 == "type" }.compactMap { ($0.1["text"] as? String)?.count }
+        #expect(typed == [40, 40, 10])
         #expect(one.trail.steps.filter { $0.kind == "type" }.count == 1)
         r = nil
         c.typeForAgent(id, String(repeating: "b", count: 90)) { r = $0 }

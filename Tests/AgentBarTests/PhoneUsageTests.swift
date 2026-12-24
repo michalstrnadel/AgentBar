@@ -115,14 +115,20 @@ import Testing
 
     /// Weeks of samples, hundreds of projects: still a small message.
     @Test func itStaysSmall() throws {
-        let week = (0 ..< 1_000).map { sample(6 * 86_400 - Double($0) * 500, Double($0) * 0.08, resetsIn: 86_400, w: "weekly") }
-        let many = (0 ..< 2_000).map { slice(6 * 86_400 - Double($0 / 4) * 900, $0 % 3 == 0 ? "project-number-\($0 % 200)" : "big-\($0 % 7)", 1_000, session: UUID().uuidString) }
+        let six: Double = 6 * 86_400
+        var week: [UsageHistory.Sample] = [], many: [CostLedger.Slice] = []
+        for i in 0 ..< 1_000 { week.append(sample(six - Double(i) * 500, Double(i) * 0.08, resetsIn: 86_400, w: "weekly")) }
+        for i in 0 ..< 2_000 {
+            let project: String = i % 3 == 0 ? "project-number-\(i % 200)" : "big-\(i % 7)"
+            many.append(slice(six - Double(i / 4) * 900, project, 1_000, session: UUID().uuidString))
+        }
         let r = UsageCenter.Reading(provider: "Claude", text: "", windows: claude(80, resetsIn: 86_400, name: "weekly").windows, asOf: now)
         let d = maker([r], week, many).make(), s = d.providers[0].spans[0]
         #expect(s.course.count <= UsageDetailMaker.points && s.course.first?.used == 0 && s.course.last?.used == 80)
         let seen = s.takers.filter { $0.unseen != true }
         #expect(seen.count == UsageDetailMaker.takers + 1 && seen.last?.name == "201 others")
-        #expect(abs(s.takers.compactMap(\.used).reduce(0, +) - 80) < 1)
+        let total: Double = s.takers.compactMap(\.used).reduce(0, +)
+        #expect(abs(total - 80) < 1)
         #expect(s.takers.allSatisfy { $0.course.count == s.course.count && $0.sittings.count <= UsageDetailMaker.sittings })
         #expect(LinkProtocol.encode(MacMessage.usage(d)).count < 16_000)
     }
