@@ -186,6 +186,9 @@ final class Desks {
     /// another at the same desk, and what is typed reaches whichever is asking.
     func isFar(_ d: Desk) -> Bool { far.contains { bySession[$0] == d.id } }
 
+    /// One session at it, so a key there is felt by no other.
+    func isAlone(_ d: Desk) -> Bool { bySession.values.filter { $0 == d.id }.count == 1 }
+
     func desk(of s: Session) -> Desk? { desk(session: s.id) }
     func desk(session: String) -> Desk? { bySession[session].flatMap(find).flatMap { $0.isRunning ? $0 : nil } }
 

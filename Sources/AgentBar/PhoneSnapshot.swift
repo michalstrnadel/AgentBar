@@ -167,18 +167,23 @@ enum PhoneSnapshot {
         s.memoryAllowed = PhoneHub.Prefs.memory
         s.push = PhoneHub.shared.push.state
         if s.promptsAllowed { offer(PhoneStart.shared.offer, sessions: sessions, into: &s) }
+        s.takesPhotos = s.promptsAllowed
         Desks.shared.annotate(&s)
+        AgentControls.annotate(&s, sessions)
+        StopOne.annotate(&s, sessions)
         s.computers = Computers.shared.links
         s.away = PhoneRelay.shouldPush(when: .away, idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked)
         s.hosts = PhoneHub.reachableHosts()
         s.relay = PhoneHub.Prefs.relay.isEmpty ? nil : PhoneHub.Prefs.relay
+        s.oldTalks = PhoneHub.Prefs.oldTalks
+        PullRequests.shared.annotate(&s, sessions: sessions)
         return s
     }
 
     /// Where a task can be started, and the folder of each session among them.
     static func offer(_ o: PhoneStart.Offer, sessions: [Session], into s: inout LinkSnapshot) {
         s.projects = o.folders.map { LinkProject(id: $0.id, name: $0.name, branch: $0.branch) }
-        s.starters = o.agents.map { LinkStarter(id: $0.id, name: $0.name, takesPrompt: $0.takesPrompt) }
+        s.starters = o.agents.map { LinkStarter(id: $0.id, name: $0.name, takesPrompt: $0.takesPrompt, models: AgentModels.offered[$0.id]) }
         let ids = Dictionary(o.folders.map { ($0.cwd, $0.id) }, uniquingKeysWith: { a, _ in a })
         let cwds = Dictionary(sessions.map { ($0.id, $0.cwd) }, uniquingKeysWith: { a, _ in a })
         for i in s.sessions.indices where !s.sessions[i].cloud { s.sessions[i].projectID = cwds[s.sessions[i].id].flatMap { ids[$0] } }

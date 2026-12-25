@@ -36,8 +36,12 @@ jobs:
         run: ./Scripts/test/statusline-test.sh
       - name: Run rewind test suite
         run: ./Scripts/test/rewind-test.sh
+      - name: Run rewind cleaning test suite
+        run: ./Scripts/test/rewind-clean-test.sh
       - name: Run stop test suite
         run: ./Scripts/test/stop-test.sh
+      - name: Run stop-one test suite
+        run: ./Scripts/test/stop-one-test.sh
       - name: Run tripwire test suite
         run: ./Scripts/test/tripwire-test.sh
       - name: Run MCP server test suite

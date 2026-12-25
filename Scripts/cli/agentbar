@@ -792,8 +792,8 @@ function verifyLedger(buf, verdict) {
 }
 
 // LedgerVerify.eventKinds / requiredFields / kind(of:) / eventGap / breakdown.
-const LEDGER_EVENT_KINDS = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer"];
-const LEDGER_REQUIRED = { rewind: ["to"], trip: ["wire", "action"], tamper: ["file", "change"], prompt: ["session", "text"], awake: ["change"], memory: ["file", "change"], share: ["port", "change"], desk: ["change", "desk"], computer: ["change"] };
+const LEDGER_EVENT_KINDS = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control"];
+const LEDGER_REQUIRED = { rewind: ["to"], trip: ["wire", "action"], tamper: ["file", "change"], prompt: ["session", "text"], awake: ["change"], memory: ["file", "change"], share: ["port", "change"], desk: ["change", "desk"], computer: ["change"], clean: ["points", "bytes"], control: ["session", "change"] };
 const ledgerRowKind = (o) => (o && typeof o.event === "string" && o.event ? o.event : "decision");
 function ledgerEventGap(kind, o, line) {
   if (kind === "decision") return null;
@@ -806,7 +806,7 @@ function ledgerEventGap(kind, o, line) {
   const missing = (LEDGER_REQUIRED[kind] || []).filter((f) => detail[f] === undefined || detail[f] === null);
   return missing.length ? `line ${line} records a ${kind} without its ${missing.join(" or ")}` : null;
 }
-const ledgerNoun = (kind, n) => (kind === "tamper" ? (n === 1 ? "hook change" : "hook changes") : kind === "awake" ? (n === 1 ? "keep-awake change" : "keep-awake changes") : kind === "memory" ? (n === 1 ? "memory change" : "memory changes") : kind === "share" ? (n === 1 ? "page share" : "page shares") : kind === "desk" ? (n === 1 ? "background session" : "background sessions") : kind === "computer" ? (n === 1 ? "one-use computer change" : "one-use computer changes") : n === 1 ? kind : kind + "s");
+const ledgerNoun = (kind, n) => (kind === "tamper" ? (n === 1 ? "hook change" : "hook changes") : kind === "awake" ? (n === 1 ? "keep-awake change" : "keep-awake changes") : kind === "memory" ? (n === 1 ? "memory change" : "memory changes") : kind === "share" ? (n === 1 ? "page share" : "page shares") : kind === "desk" ? (n === 1 ? "background session" : "background sessions") : kind === "control" ? (n === 1 ? "agent change" : "agent changes") : kind === "computer" ? (n === 1 ? "one-use computer change" : "one-use computer changes") : kind === "clean" ? (n === 1 ? "backup cleaning" : "backup cleanings") : n === 1 ? kind : kind + "s");
 function ledgerBreakdown(kinds) {
   const order = ["decision", ...LEDGER_EVENT_KINDS];
   const rest = Object.keys(kinds).filter((k) => !order.includes(k)).sort();
@@ -2604,7 +2604,7 @@ function protectionChecks({ managed = process.env.AGENTBAR_CLAUDE_MANAGED || CLA
         "Install git.");
   } else {
     add("protect.snapshots", "Rewind points", "ok",
-        "On — a point when a turn starts and before a shell command that changes files in place. The project's own .git is never written.");
+        "On — a point when a turn starts and before a shell command that changes files in place. The project's own .git is never written." + rewindSize());
   }
   const wires = readJSON(path.join(base, "tripwires.json")) || {};
   const loop = Number(wires.loop) > 0 ? Math.floor(Number(wires.loop)) : 0;
@@ -4593,6 +4593,14 @@ function printRestore(r, json) {
   if (r.before) console.log(dim(`  Undo this rewind: ${BRAND.cli} rewind ${r.before.slice(0, 8)}`));
 }
 
+const gigabytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
+
+// What the last cleaning measured, for the doctor: " Backups take 3.2 GB." or "".
+function rewindSize() {
+  const c = readJSON(path.join(base, "snapshots", ".clean.json"));
+  return c && c.bytes > 0 ? ` Backups take ${gigabytes(c.bytes)}.` : "";
+}
+
 // `agentbar rewind` — list points, restore one, switch it off, purge.
 function rewindCmd(args, json) {
   const snap = rewindEngine();
@@ -4609,9 +4617,10 @@ function rewindCmd(args, json) {
     return;
   }
   if (flag("--prune")) {
-    const out = snap.repos().map((r) => Object.assign({ top: r.top }, snap.prune(r)));
+    const out = snap.clean({ via: "cli" });
     if (json) console.log(JSON.stringify(out, null, 2));
-    else for (const o of out) console.log(`${o.top}: kept ${o.kept ?? "?"}, dropped ${o.dropped ?? 0}${o.busy ? " (busy, try later)" : ""}`);
+    else if (out.busy) console.log("A cleaning is already running.");
+    else console.log(`Freed ${gigabytes(out.freed)}: ${out.projects} project(s) whose folder is gone, ${out.points} point(s). The backups take ${gigabytes(out.bytes)}.`);
     return;
   }
   if (flag("--purge")) {
@@ -5319,6 +5328,9 @@ function sessionCmd(args, json) {
     else if (r.event === "rewind") {
       const top = r.detailObj.top || r.cwd;
       if (top && (top === engine.top || top === subject.cwd)) events.push({ ts: r.ts, kind: "rewind", text: r.display || "Rewound" });
+    } else if (r.event === "stop" && r.detailObj.session) {
+      // A stop of one session (docs/protocol.md, "stops.d") is that session's alone.
+      if (r.detailObj.session === id) events.push({ ts: r.ts, kind: "stop", text: "Stopped by you" + (r.via === "phone" ? ", from the iPhone" : "") });
     } else if ((r.event === "stop" || r.event === "resume") && r.ts >= from && r.ts <= to) {
       events.push({ ts: r.ts, kind: r.event, text: r.event === "stop" ? "Every agent stopped" : "Resumed" });
     }
@@ -5353,7 +5365,7 @@ function sessionCmd(args, json) {
     for (const [label, c] of [["This turn", engine.turn], ["Since it began", engine.overall]]) {
       if (!c) continue;
       console.log(`${bold(label)}: ${statLine(c)}`);
-      for (const f of c.files.slice(0, 20)) console.log(`  ${f.status} ${f.binary ? "binary".padStart(12) : `+${f.added} −${f.removed}`.padStart(12)}  ${f.path}`);
+      for (const f of c.files.slice(0, 20)) console.log(`  ${f.status} ${f.binary ? "binary".padStart(12) : `+${f.added} −${f.removed}`.padStart(12)}  ${f.was ? `${f.was} → ` : ""}${f.path}`);
       if (c.total.files > 20) console.log(dim(`  … and ${c.total.files - 20} more`));
     }
     const own = (engine.points || []).filter((p) => p.session === id);
@@ -6014,7 +6026,8 @@ if (require.main !== module) {
   agentbar rewind <id> [--dry-run] [--only-session ID] [--force] [--yes]
                                   put the project back as it was at that point; the present is
                                   saved first, and what cannot be undone (pushes, network) is listed
-  agentbar rewind off | on        stop or resume taking points; --purge [--all] deletes them
+  agentbar rewind off | on        stop or resume taking points; --purge [--all] deletes them,
+                                  --prune cleans old ones now (the app does it once a day)
   agentbar stop [--soft]          the big red button: refuse every agent's next tool call and freeze
                                   the shell commands running under them (--soft: refuse only)
   agentbar resume                 let them go on; frozen commands continue where they were

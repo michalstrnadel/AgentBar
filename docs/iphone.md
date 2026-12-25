@@ -19,7 +19,7 @@ at first:
 
 | Switch | Lets the phone |
 | --- | --- |
-| Prompts and tasks from the iPhone | Prompt a session, start a task, type at one in the background, send marks |
+| Prompts and tasks from the iPhone | Prompt a session, start a task, type at one in the background, send photos and marks, search old conversations, change a session's effort or model, compact it |
 | Memory on the iPhone | Read and change what your agents remember |
 | Preview of local pages | Open a page an agent serves on this Mac |
 
@@ -35,11 +35,33 @@ Two more work with and without an iPhone, so they are in **Settings ▸ Sharing 
 **Agents.** What waits is on top, then everything that runs, whichever vendor it is from.
 Tap a request to read it whole: a change with its line numbers, a command with what is
 dangerous in it, a question to answer with one of its choices or in your own words. Tap a
-session to read along and tell it what's next. At the bottom are the cup that keeps the Mac
+session to read along and tell it what's next. If its branch has a pull request, **PR #123** is
+there too, and a tap opens it (switch on **Show each branch's pull request** on the Mac, in
+Settings ▸ General). When its turn has changed something, the
+conversation ends with one line, **Changed 6 files +120 −14**: tap it for the files, and a file
+for its lines. At the bottom are the cup that keeps the Mac
 awake, **Hold to stop all**, and a new task.
 
+The picture button in the field adds one photo to what you write, chosen or taken, in a
+conversation and in a new task. Where it was taken stays on the phone. What you began to write
+is there when you come back, for each session, for two weeks. After a turn that changed files
+the first ready prompt is **Commit and push**; like the others it only fills the field.
+
+A new task uses the model the agent uses by itself. For Claude and Gemini **Model** offers
+others. Codex, Copilot, Cursor, Qwen and OpenCode have no names for them that last, so there
+is no choice; pick one in the agent itself.
+
 **Today.** How it went: how much is left of your limits, Your Day, and what the agents did and
-what you decided, with one filter and a search. Two small games are at its end.
+what you decided, with one filter and a search. The search also finds old conversations, by
+what was said or by project, with or without accents: tap one to read it from the line that
+matched. Your Mac does the looking, and covers what looks like a secret. Claude Code and Codex
+keep whole conversations; of the others there is only what AgentBar noted in the last 30 days.
+Two small games are at its end.
+Your Day plays as a short story and ends with a card to share, for a story (1080 × 1920), a post
+(1080 × 1350) or a square, as a picture or a silent video of about nine seconds. It is made on the
+phone and goes only where you send it, through iOS's own share sheet. Project names and cost are
+off until you switch them on; prompts, tasks and paths are never on it. A long run and a game
+score can be shared the same way. Instagram may leave a caption out, so copy it if it matters.
 
 **Mac.** How it is doing, and what is on it. What there is nothing of yet is one short list,
 **You can also**, and each line there says what it is and how to begin.
@@ -69,6 +91,8 @@ connection, the app's own lock, your character, how the app moves, widgets and S
 Before a Mac is paired the app says so on each of the three and has one thing to do, **Pair
 your Mac**. **See an example** fills it with made-up agents. A line at the bottom marks it as an
 example the whole time, **Leave** ends it, and so does closing the app.
+
+**On an Apple Watch**: how it goes at a glance, Deny, and Stop all ([watch.md](watch.md)).
 
 Siri, Shortcuts, the Action button and Control Center can ask what the agents do, show what
 waits, start a task, keep the Mac awake and stop everything. None of them can allow
@@ -125,6 +149,32 @@ says why. The usual reasons:
 | Apple refused the push key for this app | The key has to be from the team that signed the app |
 | Apple does not know this iPhone any more | Open the app on the phone once |
 
+## In the Dynamic Island
+
+While agents work or wait they are in the island and on the lock screen, on by default:
+**Settings ▸ Agents on the lock screen**. It comes when you leave the app, or by itself when
+your Mac can send notifications and you are away from it.
+
+| What is going on | Small | Opened, with a long press |
+| --- | --- | --- |
+| Agents work | How many, and one of them | Who works, and a limit that is nearly used |
+| One waits for you | An amber clock | Who, what for and since when, with **Read and decide** and **Deny** |
+| Several wait | How many, in amber | Who has waited longest and what for |
+| Everything is stopped | Stopped | Open the app to resume |
+| All finished | A check mark for a moment, then it goes | The same |
+| The Mac has not been heard for a while | Closed lids | When it was last heard |
+
+**Read and decide** opens exactly that request in the app. **Deny** goes at once and says
+whether it got through. There is no Allow, because that needs Face ID and the whole request,
+and no Stop, because Control Center has one. On the lock screen a tap opens the request.
+
+A request comes as a notification. To have the island open by itself instead, turn on
+**Requests open the Dynamic Island** in **Settings ▸ What and when**. A Focus keeps that silent,
+so notifications are how it starts out. If the island cannot be reached, the notification
+comes after all.
+
+iOS ends a Live Activity after eight hours. It is back the next time you open the app.
+
 ## Away from home
 
 The phone finds the Mac on the same Wi-Fi by itself. Elsewhere there are two ways:
@@ -142,10 +192,14 @@ reach the Mac.
 | --- | --- |
 | See sessions, requests, usage, Your Day | A paired phone |
 | Follow a conversation | A Claude Code or Codex session on the Mac. For others, their last words |
+| See what an agent changed | A git project on the Mac. Lines that look like a secret are covered, and secret files stay on the Mac |
+| Search and read old conversations | The prompts switch |
 | Deny, Stop, Keep Mac Awake | Nothing more |
+| Stop one agent | Nothing more. See below for which |
 | Allow, answer, resume, rewind | Face ID or the passcode, each time |
 | Allow something that reaches far | The Mac. The phone can only deny it |
 | Prompt a session | Face ID, the prompts switch, and a Claude Code session with AgentBar's mod |
+| Change effort or model, or compact | The same as a prompt, or a Codex session (below). Taking it back needs nothing |
 | Send marks on a picture back | The same as a prompt |
 | Type at a background session | Face ID, good for that session for five minutes, and the prompts switch |
 | Change a memory | Face ID and the memory switch |
@@ -157,7 +211,36 @@ reach the Mac.
 If your terminal takes no command from outside, as Warp does not, a task opens in Terminal
 instead. An agent that takes no task on its command line opens and waits for it.
 
+### Effort, model, compact
+
+The line above the field says what the agent runs with; tap it to change that. It holds in
+that session only, from its next message, and while the agent works it waits for the turn to
+end. The same is in a row's right-click menu on the Mac.
+
+- **Claude Code** needs AgentBar's mod, and a session started with the prompts switch on. The
+  terminal's own status line goes on showing the model and effort from before.
+- **Codex** 0.157 or later, started as plain `codex`. With `--no-daemon`, `--profile` or most
+  `-c` options it keeps to itself, and there is nothing to change from outside.
+- **Others** have no such way in AgentBar yet, so nothing is shown.
+
 Everything the phone does is in the decision record as yours, marked `phone`.
+
+## Stopping one agent
+
+**Stop** in the menu of a conversation stops that agent and no other, while it works. The menu
+says when:
+
+- **After the command it is on**, for Claude Code, Codex, Gemini and Copilot in a terminal. What
+  already runs is left to finish, and the next command does not run. An answer it is writing
+  is finished too.
+- **Right away**, for Claude and Gemini when they run in the background.
+
+There is nothing to resume: write to it and it carries on. For Cursor, Antigravity, Qwen Code,
+OpenCode and agents in the cloud there is no Stop of their own, because it does not work
+reliably there or was not tried. **Hold to stop all** covers more of them. A session that was
+open before the update can be stopped after its next step.
+
+On the Mac it is **Stop This Session**, on a right-click on the session's row.
 
 ## A lost phone
 

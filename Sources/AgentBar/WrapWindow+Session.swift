@@ -29,6 +29,7 @@ extension WrapWindow {
             }
         }
         _ = scope
+        page.pull = PullRequests.shared.pull(for: subject.id)
         DispatchQueue.global(qos: .userInitiated).async { [weak pane, weak page] in
             let detail = SessionDetail.load(subject)
             DispatchQueue.main.async {
@@ -71,9 +72,23 @@ enum SessionMenu {
 final class SessionPage: WrapDrawnPage {
     var model = SessionDetail(subject: .init(id: "", agent: "")) { didSet { needsDisplay = true } }
     var loading = false
+    /// Its branch's pull request, where AgentBar may ask (`PullRequests`).
+    var pull: LinkPull?
     /// This turn's changes, or the whole session's.
     var wholeSession = false { didSet { (superview?.superview?.superview as? WrapPagePane)?.relayout() } }
     var now = Date()
+    /// Files that are open, and their lines once they are read (`WrapWindow+SessionLines`).
+    var unfolded: Set<String> = []
+    var fileLines: [String: ChangedLines] = [:]
+    var laidOut: [String: (columns: Int, rows: [Row?])] = [:]
+    var fileRows: [(SessionDetail.FileChange, CGRect)] = []
+    /// Off the main queue, a `node`; `then` on it. Replaced in tests.
+    var read: (_ cwd: String, _ session: String, _ whole: Bool, _ file: String, _ then: @escaping (ChangedLines) -> Void) -> Void = { cwd, session, whole, file, then in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let l = ChangedLines.load(cwd: cwd, session: session, whole: whole, file: file)
+            DispatchQueue.main.async { then(l) }
+        }
+    }
 
     static let maxFiles = 14
     static let maxCommands = 30
@@ -91,9 +106,10 @@ final class SessionPage: WrapDrawnPage {
     // MARK: - Height
 
     override func fittingHeight(width: CGFloat) -> CGFloat {
-        let w = width - margin * 2
+        let w: CGFloat = width - margin * 2
         var h: CGFloat = 8 + 30 + 20 + 22 + 30 + 66 + 36
         if !model.subject.prompt.isEmpty { h += 20 }
+        if pull != nil { h += 22 }
         let files = min(shownChanges?.files.count ?? 0, Self.maxFiles)
         h += 36 + max(CGFloat(files) * 22, 40) + 30
         h += 36 + 60 + 20
@@ -109,7 +125,7 @@ final class SessionPage: WrapDrawnPage {
         }
         h += 36 + max(cmdsHeight, 40) + 20
         h += model.approvals.isEmpty ? 0 : 36 + CGFloat(min(model.approvals.count, Self.maxApprovals)) * 22 + 20
-        _ = w
+        for f in shownChanges?.files.prefix(Self.maxFiles) ?? [] { h += linesHeight(f, width: w) }
         return max(h + 40, 480)
     }
 
@@ -130,6 +146,12 @@ final class SessionPage: WrapDrawnPage {
         if !s.prompt.isEmpty {
             y += 4
             y += text("“\(s.prompt)”", .systemFont(ofSize: 12), WrapStyle.tertiary, y: y, width: w, oneLine: true)
+        }
+        if let pull {
+            y += 6
+            let font = NSFont.systemFont(ofSize: 12, weight: .medium), wide = textWidth(pull.text, font)
+            hotspots.append((CGRect(x: margin - 4, y: y - 4, width: wide + 8, height: 24), { PullOpener.open(pull) }))
+            y += text(pull.text, font, WrapStyle.ink, y: y, width: wide + 2, oneLine: true)
         }
         y += 26
 
@@ -154,6 +176,7 @@ final class SessionPage: WrapDrawnPage {
 
     private func drawChanges(y y0: CGFloat, width w: CGFloat) -> CGFloat {
         let c = shownChanges
+        fileRows = []
         var y = heading(wholeSession ? "Changed since it began" : "Changed this turn", y: y0, width: w,
                         trailing: c.map { "since " + WrapDrawnPage.when($0.since, now: now) })
         guard let c, !c.isEmpty else {
@@ -170,9 +193,14 @@ final class SessionPage: WrapDrawnPage {
         let mono = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
         let figureW: CGFloat = 110, barW: CGFloat = 60
         for f in c.files.prefix(Self.maxFiles) {
-            text(f.status, .monospacedSystemFont(ofSize: 11, weight: .medium), WrapStyle.tertiary, x: margin, y: y,
+            let row = CGRect(x: margin - 8, y: y - 3, width: w + 16, height: 22)
+            if hovered == hotspots.count { WrapStyle.hairline.withAlphaComponent(0.5).setFill(); NSBezierPath(roundedRect: row, xRadius: 5, yRadius: 5).fill() }
+            hotspots.append((row, { [weak self] in self?.toggle(f) }))
+            fileRows.append((f, row))
+            text(unfolded.contains(key(f)) ? "▾" : "▸", .systemFont(ofSize: 12), WrapStyle.tertiary, x: margin, y: y - 1, width: 12, oneLine: true)
+            text(f.status, .monospacedSystemFont(ofSize: 11, weight: .medium), WrapStyle.tertiary, x: margin + 14, y: y,
                  width: 14, oneLine: true)
-            text(f.path, mono, WrapStyle.ink, x: margin + 20, y: y, width: w - 20 - figureW - barW - 16, oneLine: true,
+            text(f.was.map { "\($0) → \(f.path)" } ?? f.path, mono, WrapStyle.ink, x: margin + 34, y: y, width: w - 34 - figureW - barW - 16, oneLine: true,
                  truncation: .byTruncatingHead)
             let figure = f.binary ? "binary" : "+\(f.added) −\(f.removed)"
             text(figure, .monospacedDigitSystemFont(ofSize: 11, weight: .regular), WrapStyle.secondary,
@@ -183,7 +211,7 @@ final class SessionPage: WrapDrawnPage {
             WrapStyle.ink.withAlphaComponent(0.7).setFill()
             CGRect(x: bar.minX, y: bar.minY, width: max(2, bar.width * CGFloat(f.added + f.removed) / CGFloat(biggest)),
                    height: bar.height).fill()
-            y += 22
+            y = drawLines(f, y: y + 22, width: w)
         }
         if c.files.count > Self.maxFiles || c.hidden > 0 {
             let more = c.total - min(c.files.count, Self.maxFiles)

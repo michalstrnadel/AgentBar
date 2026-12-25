@@ -80,7 +80,7 @@ final class PhoneStart {
     }
 
     /// `done` on the main queue: whether, what to say, and the folder for the ledger.
-    func start(agent: String, project: String, text raw: String, sessions: [Session],
+    func start(agent: String, project: String, text raw: String, model: String? = nil, sessions: [Session],
                done: @escaping (Bool, String, _ cwd: String) -> Void) {
         guard let text = Self.clean(raw) else { done(false, "A task cannot start with ! or /", ""); return }
         // A second tap while macOS asks about the first must not open a second window.
@@ -88,7 +88,7 @@ final class PhoneStart {
         starting = true
         let hand = self.hand
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Self.plan(agent: agent, project: project, text: text, sessions: sessions)
+            let result = Self.plan(agent: agent, project: project, text: text, model: model, sessions: sessions)
                 .flatMap { p in hand(p.argv, p.cwd, sessions).map { (p.said + $0, p.cwd) } }
             DispatchQueue.main.async { [self] in
                 starting = false
@@ -102,12 +102,13 @@ final class PhoneStart {
 
     /// Looked up now, not in what the phone was shown: a folder may be gone since. And
     /// further back than was shown, because a newer one may have pushed it off the list.
-    static func plan(agent: String, project: String, text: String, sessions: [Session],
+    static func plan(agent: String, project: String, text: String, model: String? = nil, sessions: [Session],
                      using find: (String) -> String? = { Launcher.resolve($0) }) -> Result<(argv: [String], cwd: String, said: String), Refusal> {
         guard let f = folders(sessions: sessions, history: HistoryStore.cached(), limit: 200).first(where: { $0.id == project })
         else { return .failure(.init(why: "That folder is not there any more")) }
+        guard AgentModels.arguments(model, for: agent) != nil else { return .failure(.init(why: AgentModels.unknown)) }
         guard let a = Agent.all.first(where: { $0.id == agent }),
-              let argv = Launcher.argv(for: .init(agent: a, cwd: f.cwd, prompt: text), using: find)
+              let argv = Launcher.argv(for: .init(agent: a, cwd: f.cwd, prompt: text, model: model), using: find)
         else { return .failure(.init(why: "The Mac has no command for that agent")) }
         let waits = !text.isEmpty && !a.takesPrompt
         return .success((argv, f.cwd, "\(a.name) \(waits ? "waits for its task" : "started") in \(f.name)"))

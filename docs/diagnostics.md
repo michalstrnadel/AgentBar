@@ -171,7 +171,7 @@ of its own.
 | id | asserts |
 |---|---|
 | `protect.stop` | `ok` ready; `warn` while `paused` exists, naming who stopped it |
-| `protect.snapshots` | rewind points are being taken: `warn` with `rewind-off`, `fail` with no git |
+| `protect.snapshots` | rewind points are being taken, and what the backups take on disk: `warn` with `rewind-off`, `fail` with no git |
 | `protect.tripwires` | always `ok`; the detail names the loop and burn thresholds and says repo policies apply wherever one exists |
 | `protect.canaries` | `ok` naming where decoys are armed (never a value); `skipped` when none are |
 | `protect.<agent>` | per agent here: `ok` with what covers it (the event a stop refuses at, rewind, tripwires, what a decoy does) and what does not; `warn` when some of its hooks are missing; `fail` unwired; `skipped` not here or turned off |

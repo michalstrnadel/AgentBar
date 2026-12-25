@@ -686,6 +686,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        + "the same file, or the same checkout rather than a "
                                        + "worktree of its own. A click brings the other forward.",
                                        control: collisionBox),
+                    PullSwitch.shared.row(),
                     SettingsChrome.row("Flag a quiet session", control: quietPopup),
                     SettingsChrome.noteRow(SettingsChrome.caption(
                         "A working session with no word from its agent for this long says "

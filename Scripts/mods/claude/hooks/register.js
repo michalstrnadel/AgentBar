@@ -19,12 +19,19 @@
 // (Settings ▸ iPhone App) it hands a prompt typed on the paired phone to this session
 // (`prompts.d/<session_id>.json`, docs/protocol.md), once, and reports its id back.
 //
+// And one thing it does change, on the same switch and by the same road: how this
+// session goes on. A control is one of a closed set (effort, model, compact, cancel),
+// picked by the person in AgentBar. `turn.step` is then the one hook whose `next` gets
+// something else than it was given: that model or effort, in the main loop's requests.
+// `/model` and `/effort` are not used for it: they save the choice for every new session
+// and may open a dialog nobody is there to answer.
+//
 // The host reads `on(...)` and `$.noun.method(...)` from this source to list what
 // the module hooks and calls (`claude plugin validate`), so every call on `$` is
 // spelled literally inside a top-level function whose parameter is `$`.
 // Scripts/test/mod-test.sh holds that list to an allow-list.
 
-export const VERSION = "1.77.1";
+export const VERSION = "1.78.0";
 
 // ---- Limits (docs/protocol.md, "mods.d") ------------------------------------
 
@@ -52,6 +59,12 @@ const POLL_EVERY_MS = 2000;
 const STALE_S = 600;              // a state.d row older than this is not "waiting" any more
 const PROMPT_TTL_S = 60;          // a prompt not picked up by then is not sent at all
 const PROMPT_CHARS = 4000;
+// What a control may say. Anything else in the file is not one.
+const LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const MODELS = ["opus", "sonnet", "haiku", "fable"];
+const KINDS = ["effort", "model", "compact"];
+const WAIT_MS = 3600000;          // a control still waiting for the turn's end by then is dropped
+const RETRY_MS = 10000;
 const MAX_ROWS = 64;              // state.d files read per poll
 // The waiting-on-the-person states of state.d (docs/protocol.md, "state.d").
 const WAITING = { permission: "needs your approval", question: "has a question" };
@@ -74,6 +87,8 @@ const S = {
   measured: null,      // the last context Claude Code measured, as it gave it
   limit: null,         // where the context is compacted: { tokens, window, at }
   rateLimits: [],      // [{ kind, percent_used, resets_at? }]
+  limitsAt: null,      // when an answer brought them, in seconds
+  usageSeen: null,     // the last figures looked at: the same ones again are not news
   decisions: [],       // ring, oldest first
   seen: new Set(),     // tool_use_ids already in the ring (bounded with it)
   asked: new Set(),    // tool_use_ids that reached the person: never a "hook deny"
@@ -93,6 +108,17 @@ const S = {
   promptAck: "",       // the last prompt handed over
   promptTimer: null,
   promptBusy: false,
+  tunes: false,        // the turn.step hook is there: model and effort can be changed
+  models: [],          // of MODELS, the ones this session's own menu offers
+  base: null,          // { model, effort } as Claude Code asks for them, before `pick`
+  pick: {},            // { effort: { value, over }, model: { value, over } }: the person's, here only
+  trial: false,        // the picked model has not answered yet
+  turn: false,         // the main loop is in a turn
+  waits: [],           // [{ id, kind, value, at }] until the turn ends
+  compacting: false,
+  settling: false,
+  tried: 0,
+  outcome: null,       // the last control that came to its end
   isMac: false,
   waiting: [],         // [{ id, agent, name, project, state, ts }]
   waitingKey: "",
@@ -175,6 +201,7 @@ export const attribute = (r) => {
   return { by: "mode", rule: "", reason: "" };
 };
 
+const passThrough = ($, e, next) => next(e);
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 
 // `limit`: the window Claude Code compacts at, which on a model with a large one is
@@ -204,6 +231,9 @@ export const rateLimitsOf = (list) => {
   }
   return out;
 };
+
+// What tells one answer's figures from the next one's.
+const usageMark = (context, limits) => JSON.stringify([context && finite(context.tokens) ? context.tokens : null, limits]);
 
 // The subagents working for this session as the app shows them, oldest first:
 // what kind, what they were asked to do in the Agent call's own few words, which
@@ -238,6 +268,7 @@ export const snapshot = (now) => {
   };
   if (S.context) body.context = S.context;
   body.rate_limits = S.rateLimits;
+  if (S.rateLimits.length && S.limitsAt) body.limits_at = S.limitsAt;
   body.subagents = S.running.size;
   if (S.running.size) body.agents = agentsOf(S.running);
   if (S.costUsd !== null) body.cost_usd = S.costUsd;
@@ -247,6 +278,7 @@ export const snapshot = (now) => {
   }
   if (S.prompts) body.prompts = true;
   if (S.promptAck) body.prompt_ack = S.promptAck;
+  if (S.prompts) body.controls = controlsOf(S);
   body.decisions = S.decisions;
   return JSON.stringify(body, paired);
 };
@@ -257,6 +289,8 @@ const resetSession = () => {
   S.limit = null;
   S.measured = null;
   S.rateLimits = [];
+  S.limitsAt = null;
+  S.usageSeen = null;
   S.decisions = [];
   S.seen = new Set();
   S.asked = new Set();
@@ -269,6 +303,13 @@ const resetSession = () => {
   S.costUsd = null;
   S.failedAgents = 0;
   S.promptAck = "";
+  S.base = null;
+  S.pick = {};
+  S.trial = false;
+  S.turn = false;
+  S.waits = [];
+  S.compacting = false;
+  S.outcome = null;
   S.dirty = false;
 };
 
@@ -307,6 +348,8 @@ async function writeNow($) {
       if (!S.root || !S.sessionId) return;
       // Once ended:true is on disk, nothing but writeFinal touches that file again.
       if (S.ended.has(S.sessionId)) return;
+      // The session after a /clear, which has no session.start: its switches again.
+      if (!S.configTimer) await watchConfig($);
       await writeFile($);
       if (!S.dirty) return;
     }
@@ -343,14 +386,16 @@ async function readConfig($) {
 
 // ---- A prompt from the phone ------------------------------------------------
 
+const isFor = (p, { sessionId, ack, now }) => !!p && typeof p === "object" && p.session === sessionId
+  && typeof p.id === "string" && !!p.id && p.id !== ack
+  && finite(p.ts) && Math.abs(now / 1000 - p.ts) <= PROMPT_TTL_S;
+
 // The text to submit, or null: only this session's, only fresh, only once, and
 // never a line Claude Code's own composer would run as a command.
 export const promptOf = (raw, { sessionId, ack, now }) => {
   let p;
   try { p = JSON.parse(raw); } catch { return null; }
-  if (!p || typeof p !== "object" || p.session !== sessionId) return null;
-  if (typeof p.id !== "string" || !p.id || p.id === ack) return null;
-  if (!finite(p.ts) || Math.abs(now / 1000 - p.ts) > PROMPT_TTL_S) return null;
+  if (!isFor(p, { sessionId, ack, now }) || p.control !== undefined) return null;
   if (typeof p.text !== "string" || p.text.length > PROMPT_CHARS) return null;
   const text = p.text.trim();
   if (!text || /^[!/]/.test(text) || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return null;
@@ -363,7 +408,10 @@ async function takePrompt($) {
   try {
     let raw;
     try { raw = await $.fs.read(`${S.root}/prompts.d/${S.sessionId}.json`); } catch { return; }
-    const p = promptOf(raw, { sessionId: S.sessionId, ack: S.promptAck, now: await $.clock.now() });
+    const about = { sessionId: S.sessionId, ack: S.promptAck, now: await $.clock.now() };
+    const c = controlOf(raw, about);
+    if (c) { await takeControl($, c); return; }
+    const p = promptOf(raw, about);
     if (!p) return;
     // The receipt is on disk before the prompt goes in: a crash between the two
     // loses a prompt the phone can send again, never sends one twice.
@@ -375,6 +423,188 @@ async function takePrompt($) {
   } finally {
     S.promptBusy = false;
   }
+}
+
+// ---- A control from AgentBar -------------------------------------------------
+
+// `{ kind, value }` from the closed set, or null. Never text: a value is compared with
+// the lists above and handed on only as one of them.
+export const controlOf = (raw, about) => {
+  let p;
+  try { p = JSON.parse(raw); } catch { return null; }
+  if (!isFor(p, about) || p.text !== undefined || !p.control || typeof p.control !== "object") return null;
+  const { kind, value } = p.control;
+  const ok = kind === "effort" ? LEVELS.includes(value) : kind === "model" ? MODELS.includes(value)
+    : kind === "cancel" ? KINDS.includes(value) : kind === "compact" && value === undefined;
+  return ok ? { id: p.id, kind, value } : null;
+};
+
+// The same model is written with and without the mark of its larger window.
+const bare = (m) => String(m || "").replace(/\[1m\]$/, "");
+
+// The request as it should go out. A pick counts only over what was there when it was
+// made: a fallback model, a skill with an effort of its own or a change in the terminal is
+// something else, and goes out as Claude Code has it. Only the main loop's.
+export const tuned = (e, pick) => {
+  if (e.agentId !== undefined) return e;
+  const mine = {};
+  if (pick.model && bare(e.model) === pick.model.over) mine.model = pick.model.value;
+  if (pick.effort && e.effort === pick.effort.over) mine.effort = pick.effort.value;
+  return Object.keys(mine).length ? { ...e, ...mine } : e;
+};
+
+// What the sidecar says of it: what is true, what waits, how the last one ended.
+export const controlsOf = (s) => {
+  const out = { tunes: s.tunes, models: s.models, waits: s.waits.map((w) => (w.value ? { kind: w.kind, value: w.value } : { kind: w.kind })) };
+  if (s.base && s.base.model) out.model = bare(s.base.model);
+  if (s.base && LEVELS.includes(s.base.effort)) out.effort = s.base.effort;
+  const e = tuned(s.base || {}, s.pick);
+  const picked = {};
+  if (s.base && e.model !== s.base.model) picked.model = e.model;
+  if (s.base && e.effort !== s.base.effort) picked.effort = e.effort;
+  if (Object.keys(picked).length) out.picked = picked;
+  if (s.compacting) out.compacting = true;
+  if (s.outcome) out.last = s.outcome;
+  return out;
+};
+
+async function finish($, c, ok, why, more) {
+  S.outcome = { id: c.id, kind: c.kind, ok, ts: Math.floor((await $.clock.now()) / 1000), ...more };
+  if (c.value) S.outcome.value = c.value;
+  if (why) S.outcome.why = why;
+  schedule($);
+}
+
+async function takeControl($, c) {
+  // The receipt first, as for a prompt.
+  S.promptAck = c.id;
+  if (c.kind === "cancel") {
+    const was = S.waits.find((w) => w.kind === c.value);
+    S.waits = S.waits.filter((w) => w !== was);
+    if (was) await finish($, was, false, "cancelled");
+  } else {
+    // A second one of a kind takes the place of the first.
+    S.waits = S.waits.filter((w) => w.kind !== c.kind);
+    S.waits.push({ ...c, at: await $.clock.now() });
+  }
+  await writeFile($);
+  schedule($);
+  settle($).catch(() => {});
+}
+
+// What waits is done as soon as no turn runs, the compaction last.
+async function settle($) {
+  if (S.settling || !S.waits.length) return;
+  S.settling = true;
+  try {
+    const now = await $.clock.now();
+    for (const w of S.waits.filter((x) => now - x.at > WAIT_MS)) {
+      S.waits = S.waits.filter((x) => x !== w);
+      await finish($, w, false, "expired");
+    }
+    if (S.turn && now - S.tried < RETRY_MS) return;
+    S.tried = now;
+    for (const w of S.turn ? [] : S.waits.filter((x) => x.kind !== "compact")) {
+      S.waits = S.waits.filter((x) => x !== w);
+      const why = choose(w);
+      await finish($, w, !why, why);
+      if (!why) $.ui.log(chosen(w));
+    }
+    const w = S.waits.find((x) => x.kind === "compact");
+    if (w) await compact($, w);
+  } finally {
+    S.settling = false;
+  }
+}
+
+const NAMES = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" };
+const chosen = (w) => (w.kind === "effort"
+  ? `AgentBar: ${NAMES[w.value]} effort from the next message, in this session only. /effort here takes over again.`
+  : `AgentBar: ${w.value[0].toUpperCase()}${w.value.slice(1)} from the next message, in this session only. /model here takes over again.`);
+
+// Why it cannot be, or nothing.
+function choose(w) {
+  const own = S.base && S.base[w.kind];
+  if (!S.tunes || !own || (w.kind === "model" && !S.models.includes(w.value))) return "not-offered";
+  const same = w.kind === "model" ? bare(own).split("-").includes(w.value) : own === w.value;
+  if (same) delete S.pick[w.kind];
+  else S.pick[w.kind] = { value: w.value, over: w.kind === "model" ? bare(own) : own };
+  if (w.kind === "model") S.trial = !same;
+  return undefined;
+}
+
+async function compact($, w) {
+  S.compacting = true;
+  S.waits = S.waits.filter((x) => x !== w);
+  schedule($);
+  let r;
+  let err = "";
+  try { r = await $.session.compact({}); } catch (e) { err = String((e && e.message) || e); }
+  S.compacting = false;
+  // Claude Code says whether a turn runs better than anything counted here.
+  if (/turn is running/.test(err)) {
+    S.turn = true;
+    if (!S.waits.some((x) => x.kind === "compact")) S.waits.push(w);
+    schedule($);
+    return;
+  }
+  if (err || !r) { await finish($, w, false, "failed"); return; }
+  if (r.skip !== undefined) { await finish($, w, false, "hook"); return; }
+  const more = {};
+  if (finite(r.tokensBefore)) more.before = r.tokensBefore;
+  if (finite(r.tokensAfter)) more.after = r.tokensAfter;
+  // The old figure is no longer true, and the new one comes with the next answer.
+  S.measured = null;
+  S.context = null;
+  await finish($, w, true, undefined, more);
+}
+
+// The session's own menu, so a model an organization does not allow is never offered.
+async function readModels($) {
+  try {
+    const row = (await $.config.list()).find((x) => x.key === "model");
+    S.models = row && !row.isLocked ? MODELS.filter((m) => (row.options || []).includes(m)) : [];
+    if (!S.base) S.base = { model: await $.session.model() };
+  } catch { S.models = []; }
+  schedule($);
+}
+
+function onStep($, e) {
+  if (!S.turn || !S.base || S.base.model !== e.model || S.base.effort !== e.effort) {
+    S.turn = true;
+    S.base = { model: e.model, effort: e.effort };
+    schedule($);
+  }
+}
+
+// Somebody at the terminal said it anew: theirs is the last word.
+function onCommand($, e) {
+  if (!e || (e.command !== "effort" && e.command !== "model") || !String(e.args || "").trim().replace(/^status$/, "")) return;
+  delete S.pick.effort;
+  if (e.command === "model") delete S.pick.model;
+  schedule($);
+}
+
+// These two only while the switch is on when the session starts. A passing hook on
+// turn.step costs every piece of every answer a trip through here, and a Claude Code
+// that does not know an event refuses the whole module for it, unless it is asked now.
+function registerTuning(on) {
+  if (S.tunes) return;
+  try {
+    on("command.run", async ($, e, next) => {
+      try { onCommand($, e); } catch { /* bookkeeping only */ }
+      return next(e);
+    }).catch(passThrough);
+    on("turn.step", async function* ($, e, next) {
+      if (e.agentId !== undefined) return yield* next(e);
+      let mine = e;
+      try { onStep($, e); mine = tuned(e, S.pick); } catch { mine = e; }
+      const r = yield* next(mine);
+      if (mine.model !== e.model && r && r.usage) S.trial = false;
+      return r;
+    }).catch(async function* ($, e, next) { return yield* next(e); });
+    S.tunes = true;
+  } catch { S.tunes = false; }
 }
 
 async function pollWaiting($) {
@@ -435,7 +665,12 @@ async function refreshBand($) {
   if (prompts !== S.prompts) {
     S.prompts = prompts;
     if (S.promptTimer) S.promptTimer.cancel();
-    S.promptTimer = prompts ? $.clock.every(POLL_EVERY_MS, () => { takePrompt($).catch(() => {}); }) : null;
+    S.promptTimer = prompts ? $.clock.every(POLL_EVERY_MS, () => {
+      takePrompt($).catch(() => {});
+      settle($).catch(() => {});
+    }) : null;
+    if (prompts) await readModels($);
+    else { S.pick = {}; S.waits = []; }
     schedule($);
   }
   if (on === S.band) return;
@@ -482,7 +717,13 @@ function drawBand($, e, below) {
 
 // ---- Hooks ------------------------------------------------------------------
 
-async function onStart($, e) {
+async function watchConfig($) {
+  if (S.configTimer) S.configTimer.cancel();
+  S.configTimer = $.clock.every(CONFIG_EVERY_MS, () => { refreshBand($).catch(() => {}); });
+  await refreshBand($);
+}
+
+async function onStart($, e, on) {
   // A reload fires session.start again for the same session; anything else is new.
   const id = safeId(await $.session.id()) || null;
   if (id !== S.sessionId) resetSession();
@@ -500,13 +741,13 @@ async function onStart($, e) {
     const context = usage && usage.context;
     S.limit = limitOf(context, await $.clock.now());
     S.context = contextOf(context, S.limit && S.limit.tokens) || S.context;
-    const limits = rateLimitsOf(usage && usage.rateLimits);
-    if (limits.length) S.rateLimits = limits;
+    // The rate limits it repeats here are those of its last answer, days old in a
+    // session left open. Remembered, not reported: the next answer brings new ones.
+    S.usageSeen = usageMark(context, rateLimitsOf(usage && usage.rateLimits));
   } catch { /* the next session.measure brings them */ }
   schedule($);
-  if (S.configTimer) S.configTimer.cancel();
-  S.configTimer = $.clock.every(CONFIG_EVERY_MS, () => { refreshBand($).catch(() => {}); });
-  await refreshBand($);
+  await watchConfig($);
+  if (S.prompts) { registerTuning(on); schedule($); }
 }
 
 const limitOf = (c, at) => {
@@ -541,8 +782,14 @@ function onMeasure($, e) {
     }).catch(() => {});
   }
   const limits = rateLimitsOf(e.rateLimits);
-  // An empty list off a subscription is news; an absent one is not.
-  if (Array.isArray(e.rateLimits)) S.rateLimits = limits;
+  // An empty list off a subscription is news; an absent one is not, and neither are
+  // the figures already seen, which a reload is told once more.
+  const mark = usageMark(e.context, limits);
+  if (Array.isArray(e.rateLimits) && mark !== S.usageSeen) {
+    S.usageSeen = mark;
+    S.rateLimits = limits;
+    $.clock.now().then((now) => { S.limitsAt = Math.floor(now / 1000); schedule($); }).catch(() => {});
+  }
   if (e.cost && finite(e.cost.usd) && e.cost.usd >= 0) S.costUsd = Math.round(e.cost.usd * 10000) / 10000;
   schedule($);
 }
@@ -709,6 +956,19 @@ function onTurn($, e) {
   for (const [id, a] of S.running) {
     if (!a.background) { S.running.delete(id); changed = true; }
   }
+  S.turn = false;
+  // A model that cannot answer (not in the plan, gone) would fail every turn from here on.
+  if (S.trial && e && e.reason === "error" && S.pick.model) {
+    const w = { id: "", kind: "model", value: S.pick.model.value };
+    S.trial = false;
+    delete S.pick.model;
+    finish($, w, false, "no-answer").catch(() => {});
+  }
+  if (S.waits.length) {
+    S.tried = 0;
+    // The turn is over for Claude Code only once every hook has answered.
+    $.clock.after(300, () => { settle($).catch(() => {}); });
+  }
   if (changed) schedule($);
 }
 
@@ -731,12 +991,10 @@ async function onEnd($, e) {
   S.waitingKey = "";
 }
 
-const passThrough = ($, e, next) => next(e);
-
 export function register(on) {
   on("session.start", async ($, e, next) => {
     const r = await next(e);
-    try { await onStart($, e); } catch { /* bookkeeping only */ }
+    try { await onStart($, e, on); } catch { /* bookkeeping only */ }
     return r;
   }).catch(passThrough);
 

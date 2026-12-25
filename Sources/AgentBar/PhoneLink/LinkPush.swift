@@ -59,6 +59,9 @@ struct LinkPushWish: Codable, Equatable {
     var mutedUntil: Double?
     /// Project names this phone does not want to hear about.
     var mutedProjects: Set<String> = []
+    /// While its Live Activity runs, a request opens the island instead of sending a
+    /// notification. An older phone does not say.
+    var island: Bool?
 
     /// Whether the phone's clock is inside its quiet hours. A span may cross midnight.
     func isQuiet(at now: Date) -> Bool {
@@ -160,6 +163,13 @@ enum LinkPushSeal {
     static func key(pairing: Data) -> Data {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: pairing), info: Data("agentbar push v1".utf8), outputByteCount: 32)
             .withUnsafeBytes { Data($0) }
+    }
+
+    /// The same for the same thing, and a stranger to Apple: a request in the Live Activity
+    /// and the name a notification is filed under are this and not what they stand for.
+    static func hashed(_ s: String, key: Data) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(s.utf8), using: SymmetricKey(data: key)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
     }
 
     /// APNs takes 4 KB. A long command is cut here and said to be.

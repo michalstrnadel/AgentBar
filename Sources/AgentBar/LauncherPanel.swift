@@ -185,7 +185,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         sessionList.spacing = 1
         sessionList.isHidden = true
 
-        let stack = NSStackView(views: [field, sessionList, projectRow, agentRow, hint])
+        let stack = NSStackView(views: [field, sessionList, projectRow, agentRow, hint, findButton()])
         // The jump list belongs to the field; the pills below it start something new.
         stack.setCustomSpacing(14, after: sessionList)
         stack.orientation = .vertical
@@ -386,6 +386,14 @@ final class KeyPanel: NSPanel {
     /// escape, and without it the key beeps at a window with nothing to cancel.
     override func cancelOperation(_ sender: Any?) {
         LauncherPanel.shared.close()
+    }
+
+    /// ⌘F: the same words, in what was said before.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "f"
+        else { return super.performKeyEquivalent(with: event) }
+        LauncherPanel.shared.findOld()
+        return true
     }
 }
 

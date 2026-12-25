@@ -23,6 +23,7 @@ enum ShowMarks {
     }
 
     static func send(show id: String, text: String, picture: Data, id command: String, folder: URL = ShowMarks.folder,
+                     words: @escaping (String, String) -> String? = ShowMarks.words, ended: String = "The session that showed it has ended",
                      sessions: @escaping () -> [Session],
                      owner: @escaping (String) -> String? = { id in ShowStore.shared.shows.first { $0.id == id }?.session },
                      block: @escaping (Session) -> String? = { PauseSwitch.shared.isPaused ? DeskHub.stopped : PhonePrompts.block(for: $0) },
@@ -31,7 +32,7 @@ enum ShowMarks {
                      done: @escaping (Bool, String) -> Void) {
         /// The session, or why not. Asked twice: drawing the picture takes a moment.
         func find() -> Result<Session, ShowRequest.Refusal> {
-            guard let sid = owner(id), let s = sessions().first(where: { $0.id == sid }) else { return .failure(.init("The session that showed it has ended")) }
+            guard let sid = owner(id), let s = sessions().first(where: { $0.id == sid }) else { return .failure(.init(ended)) }
             if let why = block(s) { return .failure(.init(why)) }
             return PhonePrompts.sending.contains(sid) ? .failure(.init("One is still on its way")) : .success(s)
         }
@@ -42,12 +43,7 @@ enum ShowMarks {
             done(false, text.count > PhonePrompts.limit - 300 ? "Too long for one message" : "A prompt cannot start with ! or /"); return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let made = ShowPicture.make(from: picture).flatMap { m -> Result<URL, ShowRequest.Refusal> in
-                let file = folder.appendingPathComponent(name + "." + m.ext)
-                guard OwnFile.folder(folder), OwnFile.write(m.data, to: file) else { return .failure(.init("The Mac could not keep the picture")) }
-                prune(folder)
-                return .success(file)
-            }
+            let made = keep(picture, name, folder)
             DispatchQueue.main.async {
                 let file: URL
                 switch made { case .success(let f): file = f; case .failure(let why): done(false, why.text); return }
@@ -63,6 +59,16 @@ enum ShowMarks {
                     }
                 }
             }
+        }
+    }
+
+    /// Drawn again and written for this user only. Off the main queue.
+    static func keep(_ picture: Data, _ name: String, _ folder: URL) -> Result<URL, ShowRequest.Refusal> {
+        ShowPicture.make(from: picture).flatMap { m in
+            let file = folder.appendingPathComponent(name + "." + m.ext)
+            guard OwnFile.folder(folder), OwnFile.write(m.data, to: file) else { return .failure(.init("The Mac could not keep the picture")) }
+            prune(folder)
+            return .success(file)
         }
     }
 

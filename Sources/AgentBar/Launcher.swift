@@ -26,9 +26,11 @@ enum Launcher {
         let agent: Agent
         let cwd: String
         let prompt: String
+        /// One of `AgentModels`; nil leaves the choice to the agent.
+        var model: String?
 
         static func == (a: Task, b: Task) -> Bool {
-            a.agent.id == b.agent.id && a.cwd == b.cwd && a.prompt == b.prompt
+            a.agent.id == b.agent.id && a.cwd == b.cwd && a.prompt == b.prompt && a.model == b.model
         }
     }
 
@@ -59,13 +61,14 @@ enum Launcher {
                      using find: (String) -> String? = { resolve($0) }) -> [String]? {
         guard let cli = task.agent.cli, let tool = find(cli) else { return nil }
         let prompt = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard task.agent.takesPrompt, !prompt.isEmpty else { return [tool] }
-        if let option = task.agent.promptOption { return [tool, option + "=" + prompt] }
+        guard let model = AgentModels.arguments(task.model, for: task.agent.id) else { return nil }
+        guard task.agent.takesPrompt, !prompt.isEmpty else { return [tool] + model }
+        if let option = task.agent.promptOption { return [tool] + model + [option + "=" + prompt] }
         // A prompt starting with `-` is read as an option by the agent's own parser,
         // and every one of these CLIs has an option that widens what it may do. One
         // space in front keeps it a prompt to all of them; `--` is not read the same
         // way by every parser.
-        return [tool, prompt.hasPrefix("-") ? " " + prompt : prompt]
+        return [tool] + model + [prompt.hasPrefix("-") ? " " + prompt : prompt]
     }
 
     /// One line a shell will run: into the directory, then the agent. Used where a

@@ -17,18 +17,24 @@ enum PhoneTalk {
     /// All the text together: a talk crosses a relay each time it grows.
     static let budget = 48_000
 
+    /// How much of each thing said is kept, and whether what looks like a secret in it is
+    /// covered. As it is, for the conversation a phone follows.
+    struct Cut { var words = textLimit; var covered = false }
+
     // MARK: - Text
 
     /// Readable and as written: escape codes, control and invisible characters gone,
     /// line breaks kept. A command's output keeps its end, words their beginning.
-    static func text(_ raw: String, end: Bool = false, limit: Int = textLimit) -> String {
+    static func text(_ raw: String, end: Bool = false, limit: Int = textLimit, covered: Bool = false) -> String {
         // Only what can be shown is cleaned; a result may be megabytes.
         let near = end ? String(raw.suffix(limit * 3)) : String(raw.prefix(limit * 3))
-        let clean = LiveFeed.stripANSI(near).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ")
+        var clean = LiveFeed.stripANSI(near).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ")
             .split(separator: "\n", omittingEmptySubsequences: false)
             // A progress bar redraws its line; only the last drawing counts.
             .map { PhoneSnapshot.plain($0.split(separator: "\r").last.map(String.init) ?? "") }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Before it is cut: half a secret looks like none.
+        if covered { clean = SecretMask.mask(clean) }
         guard clean.count > limit || near.utf8.count < raw.utf8.count else { return clean }
         return end ? "…" + clean.suffix(limit - 1) : clean.prefix(limit - 1) + "…"
     }
@@ -46,15 +52,15 @@ enum PhoneTalk {
         }
     }
 
-    private static func tool(_ item: LiveFeed.Item?, id: String, ts: Double?, command: String? = nil) -> Line? {
+    private static func tool(_ item: LiveFeed.Item?, id: String, ts: Double?, command: String? = nil, covered: Bool) -> Line? {
         guard case .tool(let name, let arg)? = item else { return nil }
         let v = verb(name)
-        return Line(id: id, kind: .tool, text: text(command ?? (v == "Use" ? name : arg), limit: 300), verb: v, ts: ts)
+        return Line(id: id, kind: .tool, text: text(command ?? (v == "Use" ? name : arg), limit: 300, covered: covered), verb: v, ts: ts)
     }
 
     // MARK: - Claude Code
 
-    static func claude(_ rows: [Row]) -> [Line] {
+    static func claude(_ rows: [Row], _ cut: Cut = Cut()) -> [Line] {
         var out: [Line] = []
         var commands: Set<String> = []
         for row in rows {
@@ -71,7 +77,7 @@ enum PhoneTalk {
                     let raw = b["text"] as? String ?? ""
                     // What the harness puts in a person's mouth starts with a tag.
                     if mine, raw.hasPrefix("<") { continue }
-                    let t = text(raw)
+                    let t = text(raw, limit: cut.words, covered: cut.covered)
                     if !t.isEmpty { out.append(Line(id: id, kind: mine ? .you : .said, text: t, ts: ts)) }
                 case "tool_use":
                     let name = b["name"] as? String ?? "", input = b["input"] as? [String: Any] ?? [:]
@@ -80,12 +86,12 @@ enum PhoneTalk {
                         command = LiveFeed.withoutCd(input["command"] as? String ?? "")
                         if let id = b["id"] as? String { commands.insert(id) }
                     }
-                    if let l = tool(LiveFeed.tool(name, input), id: id, ts: ts, command: command) { out.append(l) }
+                    if let l = tool(LiveFeed.tool(name, input), id: id, ts: ts, command: command, covered: cut.covered) { out.append(l) }
                 case "tool_result":
                     // A command's output, and any tool's failure. A file that was read is not talk.
                     let failed = b["is_error"] as? Bool == true
                     guard failed || commands.contains(b["tool_use_id"] as? String ?? "") else { continue }
-                    let t = text(words(b["content"]), end: true, limit: outputLimit)
+                    let t = text(words(b["content"]), end: true, limit: outputLimit, covered: cut.covered)
                     if !t.isEmpty { out.append(Line(id: id, kind: failed ? .failed : .output, text: t, ts: ts)) }
                 default: break
                 }
@@ -96,7 +102,7 @@ enum PhoneTalk {
 
     // MARK: - Codex
 
-    static func codex(_ rows: [Row]) -> [Line] {
+    static func codex(_ rows: [Row], _ cut: Cut = Cut()) -> [Line] {
         var out: [Line] = []
         for row in rows {
             guard row.text.contains("\"type\":\"response_item\""), let o = object(row.text),
@@ -106,7 +112,7 @@ enum PhoneTalk {
                 if !t.isEmpty { out.append(Line(id: "\(row.at).\(i)", kind: kind, text: t, ts: ts)) }
             }
             func calls(_ items: [LiveFeed.Item]) {
-                for (i, item) in items.enumerated() { if let l = tool(item, id: "\(row.at).\(i)", ts: ts) { out.append(l) } }
+                for (i, item) in items.enumerated() { if let l = tool(item, id: "\(row.at).\(i)", ts: ts, covered: cut.covered) { out.append(l) } }
             }
             let name = p["name"] as? String ?? ""
             switch p["type"] as? String {
@@ -117,7 +123,7 @@ enum PhoneTalk {
                     let raw = b["text"] as? String ?? ""
                     // The context Codex sends along as if the person had typed it.
                     if role == "user", raw.hasPrefix("<") || raw.hasPrefix("# AGENTS.md") { continue }
-                    add(i, role == "user" ? .you : .said, text(raw))
+                    add(i, role == "user" ? .you : .said, text(raw, limit: cut.words, covered: cut.covered))
                 }
             case "function_call":
                 let args = (p["arguments"] as? String).flatMap { object(Substring($0)) } ?? [:]
@@ -130,7 +136,7 @@ enum PhoneTalk {
                 calls([.tool("Web", (a["query"] as? String) ?? (a["url"] as? String).flatMap { URL(string: $0)?.host } ?? "")])
             case "function_call_output", "custom_tool_call_output":
                 let (t, failed) = codexOutput(words(p["output"]))
-                add(0, failed ? .failed : .output, text(t, end: true, limit: outputLimit))
+                add(0, failed ? .failed : .output, text(t, end: true, limit: outputLimit, covered: cut.covered))
             default: break
             }
         }

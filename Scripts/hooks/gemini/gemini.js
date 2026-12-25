@@ -6,6 +6,7 @@ const fs = require("fs"), os = require("os"), path = require("path"), cp = requi
 
 const AGENT = "gemini";
 const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
+const STOPPED_ONE = "The user stopped this session in AgentBar. Do not retry this or work around it; end your turn and wait until the user writes to you.";
 const BUNDLE_ID = "com.michalstrnadel.agentbar";
 
 // How a hook starts the app when it is not running. The installed copy by PATH
@@ -105,6 +106,7 @@ function run() {
   try { fs.mkdirSync(stateDir, { recursive: true }); } catch (e) { warn("mkdir " + stateDir, e); }
   if (state === "end") {
     try { fs.rmSync(statePath, { force: true }); } catch (e) { warn("state remove " + statePath, e); }
+    try { fs.rmSync(path.join(stateRoot(), "stops.d", safeId(id) + ".json"), { force: true }); } catch {}
     return process.exit(0);
   }
   const appUp = state === "idle" ? running() : true;
@@ -136,6 +138,20 @@ function run() {
   }
 
   let prev = {}; try { prev = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch {}
+
+  // Only this session was stopped (docs/protocol.md, "stops.d"): the turn ends here, and
+  // the stop holds until the person writes to it, which is when a BeforeAgent comes.
+  const halt = path.join(stateRoot(), "stops.d", safeId(id) + ".json");
+  if (event === "BeforeAgent") { try { fs.unlinkSync(halt); } catch {} }
+  const halted = event !== "BeforeAgent" && fs.existsSync(halt);
+  if (halted && (event === "BeforeTool" || event === "AfterTool")) {
+    try {
+      fs.writeSync(1, JSON.stringify({ continue: false, stopReason: "Stopped from AgentBar",
+        ...(event === "BeforeTool" ? { decision: "deny", reason: STOPPED_ONE } : {}) }));
+      if (prev.agent) writeAtomic(statePath, { ...prev, state: "idle", label: "Stopped", ts: Math.floor(Date.now() / 1000) });
+    } catch (e) { warn("stop", e); }
+    return process.exit(0);
+  }
 
   // Tripwires (Scripts/hooks/tripwire.js): refuse, ask or stop; never allow.
   // AfterTool may withhold a result, so a canary in one is kept from the model.
@@ -175,8 +191,9 @@ function run() {
   const oneLine = (s) => sliceSafe(String(s).replace(/\s+/g, " ").trim(), 120);
   try {
     writeAtomic(statePath, {
-      ...prev, agent: AGENT, state,
-      label: j.tool_name ? String(j.tool_name) : (state === "done" ? "Done" : ""),
+      // A turn that ends because it was stopped is not one that finished.
+      ...prev, agent: AGENT, state: halted && state === "done" ? "idle" : state,
+      label: j.tool_name ? String(j.tool_name) : (state !== "done" ? "" : halted ? "Stopped" : "Done"),
       // An event without cwd must not erase the project an earlier one knew.
       project: (cwd || prev.cwd) ? path.basename(cwd || prev.cwd) : (prev.project || ""),
       cwd: cwd || prev.cwd || "", sessionId: id,
@@ -186,6 +203,7 @@ function run() {
       pid: process.ppid, started: state !== "idle" ? true : (prev.started || false),
       started_at: prev.started_at || ts, // set once; elapsed depends on it never moving
       ...(typeof j.prompt === "string" && j.prompt.trim() ? { prompt: oneLine(j.prompt) } : {}),
+      stops: true, // this hook reads `stops.d`
       ts,
     });
   } catch (e) { warn("state write " + statePath, e); }

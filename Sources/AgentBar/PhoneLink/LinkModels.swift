@@ -63,6 +63,10 @@ struct LinkSnapshot: Codable, Equatable {
     var hosts: [String] = []
     /// The relay this Mac waits at, if the person set one.
     var relay: String?
+    /// Whether old conversations may be searched from here. Nil from a Mac that cannot.
+    var oldTalks: Bool?
+    /// Whether it takes a picture with a prompt and with a new task. Nil from an older Mac.
+    var takesPhotos: Bool?
 
     var waiting: [LinkSession] { sessions.filter(\.waits) }
     var working: [LinkSession] { sessions.filter(\.works) }
@@ -100,6 +104,13 @@ struct LinkSession: Codable, Equatable, Identifiable, Hashable {
     var desk: String?
     /// Nil when a prompt can be typed into it now; otherwise why not.
     var promptBlock: String?
+    /// What can be changed about it while it runs (`LinkControls`); nil when nothing can.
+    var controls: LinkControls?
+    /// When stopping only this one would take effect ("Right away"); nil when it is not
+    /// offered, and from an older Mac.
+    var stop: String?
+    /// Its branch's pull request, where the person lets the Mac ask (`PullRequests`).
+    var pull: LinkPull?
 
     var waits: Bool { state == "permission" || state == "question" }
     var works: Bool { state == "thinking" || state == "tool" }
@@ -179,6 +190,16 @@ struct LinkStarter: Codable, Equatable, Identifiable, Hashable {
     var name: String
     /// False when its command takes no prompt: it opens in the folder and waits.
     var takesPrompt: Bool
+    /// The models it may be started with, as the Mac lists them. Nil where only its own
+    /// choice is certain.
+    var models: [LinkModel]?
+}
+
+/// A model an agent can be started with. The phone sends the id back, and the Mac looks it
+/// up in its own list again.
+struct LinkModel: Codable, Equatable, Identifiable, Hashable {
+    var id: String             // "opus"
+    var name: String
 }
 
 /// The conversation's tail, read from the session's own transcript on the Mac.
@@ -270,6 +291,10 @@ struct LinkStart: Codable, Equatable, Hashable {
     var background = true
     /// In its own git worktree, so that it does not get in another agent's way.
     var lane = false
+    /// One of the starter's `models`; nil leaves the choice to the agent.
+    var model: String?
+    /// A picture to go with the task, only for a Mac that `takesPhotos`.
+    var photo: Data?
 }
 
 enum LinkAction: Codable, Equatable {
@@ -292,6 +317,8 @@ enum LinkAction: Codable, Equatable {
     case endDesk(desk: String)
     /// Opens the desk in a terminal window on the Mac.
     case showDesk(desk: String)
+    /// Its effort, its model, or its conversation made shorter.
+    case control(session: String, LinkControl)
     case saveMemory(id: String, text: String, base: Data)
     /// A public address for one local page, for so many minutes. Only the person's.
     /// `mails`: only these may open it, with a code sent to them; empty is anyone with the link.
@@ -303,6 +330,10 @@ enum LinkAction: Codable, Equatable {
     /// The person's marks on a picture an agent showed, back to the session that showed it:
     /// a prompt with a picture. The Mac finds the session by the show; none is named here.
     case mark(show: String, text: String, picture: Data)
+    /// Ends this session's turn and touches no other. Lifted by writing to it.
+    case stop(session: String)
+    /// A prompt with the person's own picture. Only for a Mac that `takesPhotos`.
+    case photo(session: String, text: String, picture: Data)
 
     /// The ones that let something happen rather than stop it: they carry a
     /// signature made behind Face ID (`LinkSigning`). Deny, Stop and the cup do not,
@@ -310,9 +341,11 @@ enum LinkAction: Codable, Equatable {
     /// is an instruction, and is signed like one.
     var needsProof: Bool {
         switch self {
-        case .allow, .answer, .resume, .prompt, .rewind, .start, .type, .saveMemory, .share, .openComputer, .hand, .mark: return true
+        case .allow, .answer, .resume, .prompt, .rewind, .start, .type, .saveMemory, .share, .openComputer, .hand, .mark, .photo: return true
         case .deny(_, _, let note): return !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .stopAll, .keepAwake, .keepAwakeOff, .keepAwakeExtend, .endDesk, .showDesk, .unshare, .closeComputer: return false
+        // Taking one back is a brake.
+        case .control(_, let c): if case .cancel = c { return false } else { return true }
+        case .stopAll, .keepAwake, .keepAwakeOff, .keepAwakeExtend, .endDesk, .showDesk, .unshare, .closeComputer, .stop: return false
         }
     }
 }
@@ -360,6 +393,14 @@ enum PhoneMessage: Codable, Equatable {
     /// its place, and answered with a whole picture. An older Mac skips the word.
     case takesChanges
     case ping
+    /// What this session's turn changed: answered once with `changed`. An older Mac is silent.
+    case wantChanged(session: String)
+    /// The lines of one file on that list, answered with `changedFile`.
+    case wantChangedFile(session: String, path: String)
+    /// Old conversations with these words in them, answered with `found` as they turn up; nil
+    /// stops looking, and so do other words. An older Mac skips both of these.
+    case wantFound(words: String?)
+    case wantOldTalk(LinkOldAsk)
 }
 
 enum MacMessage: Codable, Equatable {
@@ -388,4 +429,9 @@ enum MacMessage: Codable, Equatable {
     case trail(LinkTrail)
     case result(id: String, ok: Bool, text: String)
     case pong
+    case changed(LinkChanged)
+    case changedFile(LinkChangedFile)
+    /// Only after they were asked for.
+    case found(LinkFound)
+    case oldTalk(LinkOldTalk)
 }

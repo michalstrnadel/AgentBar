@@ -405,6 +405,17 @@ printf '{"session_id":"testsess","tool_name":"Read","agent_id":"a-1","agent_type
 check "subagents: listed by type"     'grep -q "\"type\":\"code-reviewer\"" "$STATE"'
 printf '{"session_id":"testsess","tool_name":"Read"}' | "$NODE" "$UPDATE" pre
 check "subagents: kept across main-thread tools" 'grep -q "\"id\":\"a-1\"" "$STATE"'
+# A tool of its own that runs for minutes keeps it listed; silence after one does not
+AGE='const fs=require("fs");const f=process.argv[1];const j=JSON.parse(fs.readFileSync(f));for(const r of j.subagentRuns)r.ts-=600;fs.writeFileSync(f,JSON.stringify(j))'
+"$NODE" -e "$AGE" "$STATE"
+printf '{"session_id":"testsess","tool_name":"Read"}' | "$NODE" "$UPDATE" pre
+check "subagents: kept while a long tool runs" 'grep -q "\"id\":\"a-1\"" "$STATE"'
+printf '{"session_id":"testsess","tool_name":"Read","agent_id":"a-1","agent_type":"code-reviewer"}' | "$NODE" "$UPDATE" post
+check "subagents: not busy after its tool"     'grep -q "\"id\":\"a-1\"" "$STATE" && ! grep -q "\"busy\"" "$STATE"'
+"$NODE" -e "$AGE" "$STATE"
+printf '{"session_id":"testsess","tool_name":"Read"}' | "$NODE" "$UPDATE" pre
+check "subagents: a silent one is dropped"     '! grep -q "\"id\":\"a-1\"" "$STATE"'
+printf '{"session_id":"testsess","tool_name":"Read","agent_id":"a-1","agent_type":"code-reviewer"}' | "$NODE" "$UPDATE" pre
 printf '{"session_id":"testsess","cwd":"/tmp/proj"}' | "$NODE" "$UPDATE" stop
 check "subagents: cleared at the turn end" '! grep -q "subagentRuns" "$STATE"'
 

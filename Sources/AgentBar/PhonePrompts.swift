@@ -53,11 +53,17 @@ enum PhonePrompts {
     /// did in time, the file goes. `done` on the main queue.
     static func send(_ text: String, to session: String, id: String, done: @escaping (Bool) -> Void) {
         if DeskHub.prompt(text, session: session, done: done) { return }
+        hand(["text": text], to: session, id: id, done: done)
+    }
+
+    /// One request for the mod in that session, a prompt or a control (`AgentControls`):
+    /// the same file, the same receipt.
+    static func hand(_ what: [String: Any], to session: String, id: String, done: @escaping (Bool) -> Void) {
         guard safe(session), !sending.contains(session) else { done(false); return }
         let target = url(session), fm = FileManager.default
         try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
-        let body: [String: Any] = ["id": id, "session": session, "ts": Int(Date().timeIntervalSince1970), "text": text]
+        let body = what.merging(["id": id, "session": session, "ts": Int(Date().timeIntervalSince1970)]) { $1 }
         let tmp = target.appendingPathExtension("tmp")
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]),

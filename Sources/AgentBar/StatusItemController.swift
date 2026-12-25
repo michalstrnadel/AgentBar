@@ -53,6 +53,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: AgentPortsCache.didChange, object: nil, queue: .main) {
             [weak self] _ in self?.refreshOpenMenu()
         }
+        NotificationCenter.default.addObserver(forName: PullRequests.didChange, object: nil, queue: .main) {
+            [weak self] _ in self?.refreshOpenMenu()
+        }
         UpdateChecker.shared.startPeriodicChecks()
         applyHotKeyState()
         mascot.sink("statusItem") { [weak self] image, word in
@@ -308,6 +311,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                    "diag:\(Diagnostics.failures)",
                    "awake:\(KeepAwake.shared.signature)",
                    "computers:\(ComputerMenu.signature)",
+                   "pulls:\(sessions.map { PullRequests.shared.pull(for: $0)?.text ?? "" })",
                    "ports:\(sessions.map { AgentPortsCache.shared.ports(for: $0) })"]).joined(separator: "\n")
     }
 

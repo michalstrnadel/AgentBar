@@ -49,6 +49,8 @@ extension MenuBuilder {
             return ports.isEmpty ? nil : portTag(s.id, ports)
         })
         let shownPorts = Set(menu.items.compactMap { $0.identifier?.rawValue }.filter { $0.hasPrefix("port:") })
+        let pulls = Set(sessions.compactMap { s in PullRequests.shared.pull(for: s).map { PullOpener.tag(s.id, $0) } })
+        guard pulls.isSubset(of: menu.items.compactMap { $0.identifier?.rawValue }) else { return false }
         guard Set(sessions.map(\.id)).isSubset(of: displayedSessions),
               Set(requests.map(requestKey)).isSubset(of: displayedRequests),
               wantedPorts.isSubset(of: shownPorts),

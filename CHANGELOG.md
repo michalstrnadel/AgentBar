@@ -3,6 +3,85 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.78.0 - 2026-12-25
+
+### Added
+- **Change how an agent works while it runs.** On the iPhone, the line above the message field
+  says its model and effort. Tap it to set the effort, switch the model or compact the
+  conversation; when that is nearly full, **Compact** is one tap away. On the Mac it is in a
+  row's right-click menu. For Claude Code with AgentBar's mod and for Codex, in that session
+  only: your defaults stay as they are. It needs **Prompts and tasks from the iPhone**.
+- **iPhone: the Dynamic Island says who waits and what for.** Hold it to read the request in the
+  app or to deny it right there. While agents work it shows who, and a limit that is nearly used.
+  When all is finished it says so for a moment and goes.
+- **iPhone: requests can open the island by themselves** instead of sending a notification.
+  Settings ▸ What and when. If the island cannot be reached, the notification comes after all.
+- **AgentBar on Apple Watch**, with the iPhone app: the character, one sentence, who works and
+  who waits, on the watch face too. You can deny a request and stop everything from the wrist.
+  Allow stays on the iPhone ([docs/watch.md](docs/watch.md)).
+- **See what changed, line by line.** Click a file in Session Details and its lines unfold
+  under it. A file that was only moved now counts as one, without lines.
+- **Stop just one agent.** Right-click a working session, **Stop This Session**: it stops after
+  the command it is on, the others go on, and it carries on when you write to it. For Claude
+  Code, Codex, Gemini and Copilot. Agents in the background stop right away where they can.
+- **For AgentBar for iPhone:** what an agent's turn changed, and Stop for one agent.
+- **Search old conversations.** What you or an agent said, in any project on this Mac: the
+  menu, the island's ⋯, or ⌘F in the launcher. Accents and capitals do not matter, likely
+  secrets are covered, and a click opens the conversation at that line.
+- **PR #123 on a session**, where its branch has one, with draft, open, merged, closed or
+  checks failing; a click opens it. It asks GitHub through your own `gh`, so it is off until
+  you switch on **Settings ▸ General ▸ Show each branch's pull request**.
+- **A paired iPhone may search old conversations too**, with **Prompts and tasks from the
+  iPhone** on.
+- **A photo with a prompt or a new task** from a paired iPhone. It is kept on this Mac for this
+  user only, for a week at most, and the agent is told where it is.
+- **A model for a new task** started from the iPhone, for Claude and Gemini. Left alone, the
+  agent uses its own.
+- **iPhone: share your day in one tap.** The story ends with **Share**. **Change it** makes it
+  a story, a post or a square, a picture or a video, with a caption if you want one. You can
+  copy it or save it to Photos.
+- **iPhone: share a long run or a game score** the same way.
+- **iPhone: small moments you can see and feel**: a request that knocks, a limit that fills
+  up again, a long run that lands.
+
+### Changed
+- **iPhone: the card is easier to read** when it is small, and keeps clear of what Stories
+  puts over it. Project names and cost are still left out until you switch them on.
+- **iPhone: a range can be picked by sliding along it**, and switches no longer tap twice.
+- **Worktrees of one repository share their rewind backups.** A new worktree no longer costs
+  a full copy of the project.
+
+### Fixed
+- **AgentBar for iPhone reads well with a real Mac behind it**, not only with its example.
+  - A long project name no longer moves a row's mascot or makes the row taller.
+  - A conversation opens at its newest words, with a waiting request last. One button in the
+    corner leads down to them, and from there back up to the top.
+  - Dates and numbers are in English like the rest of the app, whatever the phone's region.
+  - The log shows commands without backticks and says who decided. What was read further back
+    stays when something new happens.
+  - Nothing says "0 files", "0 of 0" or "$0.00" where there is nothing to say.
+- **AgentBar for iPhone is for iPhone only.** The build also named the iPad.
+- **Prompts from the iPhone arrive after `/clear` too.** The session that followed one did not
+  take them until Claude Code was started again.
+- **Claude's limits no longer jump back to an old figure.** A session left open for days could
+  repeat its last percentage as if it were new, and the forecast then said the week would run
+  out within the hour. Limits now go by when Claude answered.
+- **An agent waiting for a long command is still counted.** It dropped out of the number of
+  subagents after two minutes of one build or test run.
+- **Who used up a limit adds up.** The split by project started over whenever two sessions
+  disagreed by a point.
+- **Rewind's backups no longer fill the disk.** Backups of a folder that is gone go away by
+  themselves: after 14 days, or after 3 for a removed worktree or a temporary folder. All
+  projects together keep to 10 GB, oldest points first. The newest point of a project you still
+  have, the points of sessions running now and projects on a disk that is not connected are
+  never removed to make room. The first cleaning runs in the background soon after the update.
+- **Settings ▸ Protection says how much the backups take**, and so does
+  `agentbar doctor --protection`. Each cleaning is a line in the decision record.
+- **A rewind brings back exactly the bytes you had**, with Windows line endings and Git LFS
+  files too, and no longer needs git-lfs.
+- **iPhone: a relay carries the agents on the lock screen again.** It refused every update that
+  named which agents they are.
+
 ## 1.77.1 - 2026-12-25
 
 ### Fixed

@@ -423,7 +423,8 @@ import Testing
     /// As the iPhone app has it, read the way ActivityKit does.
     private struct ContentState: Codable, Equatable {
         var working: Int; var waiting: Int; var paused: Bool
-        var waitingSince: Date?; var awakeUntil: Date?; var crew: [String]?; var asOf: Date
+        var waitingSince: Date?; var awakeUntil: Date?; var crew: [String]?
+        var ask: String?; var wants: String?; var limit: Int?; var limitBy: String?; var asOf: Date
     }
 
     @Test func theLiveActivityReadsBackAsThePhoneReadsIt() throws {
@@ -462,6 +463,65 @@ import Testing
         for _ in 0 ..< 10 { p.look(); clock.now += 15 }
         #expect(try aps(apple.got.count - 1)["event"] as? String == "end")
         #expect(pairings.all.first?.wish?.activityToken == "")
+    }
+
+    /// The island and the notification: one request, one of them.
+    @Test func aRequestOpensTheIslandInsteadOfANotification() throws {
+        let p = try engine(wish { $0.activityToken = live; $0.island = true })
+        var s = try session(), asked: [ApprovalRequest] = []
+        p.sessions = { [s] }; p.requests = { asked }
+        p.begin(); p.look()
+        #expect(apple.kinds() == ["liveactivity"])
+        #expect(try aps(0)["alert"] == nil)
+        s = try session("s1", "permission"); asked = [try request()]; clock.now += 10
+        p.look(); p.look()
+        #expect(apple.kinds() == ["liveactivity", "liveactivity"])
+        #expect(try aps(1)["alert"] as? [String: String] == ["title": "AgentBar", "body": LinkPushSeal.cover, "sound": "default"])
+        let state = try #require(try aps(1)["content-state"] as? [String: Any]), id = asked[0].fileName + "|" + asked[0].identity
+        #expect(state["ask"] as? String == LinkPushSeal.hashed(id, key: LinkPushSeal.key(pairing: phone.key)) && state["wants"] as? String == "command")
+        #expect(!String(decoding: apple.got[1].httpBody ?? Data(), as: UTF8.self).contains("swift test"))
+        // Later the counts go out again, without a sound.
+        clock.now += 13 * 60; p.look()
+        #expect(try aps(2)["alert"] == nil)
+    }
+
+    @Test @MainActor func aRequestTheIslandCouldNotShowIsANotification() async throws {
+        let p = try engine(wish { $0.activityToken = live; $0.island = true })
+        let s = try session("s1", "permission"), r = try request()
+        p.sessions = { [s] }; p.requests = { [r] }
+        apple.answer = { [live] in $0.url?.path.contains(live) == true ? Apple.no(410, "Unregistered") : (200, [:], Data()) }
+        p.begin(); p.look()
+        for _ in 0 ..< 200 where apple.got.count < 2 { try await Task.sleep(for: .milliseconds(10)); p.look() }
+        #expect(apple.kinds() == ["liveactivity", "alert"])
+        #expect(try note(1).ask == r.fileName + "|" + r.identity)
+    }
+
+    @Test func aPhoneThatDidNotChooseItIsNotRung() throws {
+        let p = try engine(wish { $0.activityToken = live }), s = try session("s1", "permission"), r = try request()
+        p.sessions = { [s] }; p.requests = { [r] }
+        p.begin(); p.look()
+        #expect(apple.kinds() == ["alert", "liveactivity"])
+        #expect(try aps(1)["alert"] == nil)
+    }
+
+    @Test func aTurnThatEndsIsNotTheEnd() throws {
+        let p = try engine(wish { $0.kinds = []; $0.activityToken = live })
+        var s = try session()
+        p.sessions = { [s] }
+        p.begin(); p.look()
+        s = try session("s1", "done"); clock.now += 10; p.look(); clock.now += 15; p.look()
+        #expect(apple.got.count == 1)
+        clock.now += 10; p.look()
+        #expect(try aps(1)["event"] as? String == "update" && (try aps(1)["content-state"] as? [String: Any])?["working"] as? Int == 0)
+    }
+
+    @Test func theActivityNamesOnlyPlainWords() throws {
+        #expect(FleetState.plain("claude") == "claude" && FleetState.plain("my-bot2") == "my-bot2")
+        for x in ["", "Run it", "a b", "/Users/x", String(repeating: "a", count: 25), "čáp"] { #expect(FleetState.plain(x) == "other") }
+        let s = FleetState(working: 1, waiting: 0, paused: false, asOf: clock.now)
+        #expect(s.warning(["Claude|5h": 89.9]).limit == nil)
+        let w = s.warning(["Claude|5h": 93.6, "Codex|5h": 40])
+        #expect(w.limit == 93 && w.limitBy == "claude" && w.naming("a|b", key: phone.key).ask == nil)
     }
 
     @Test func workingCountsChangeTheLiveActivityOnceAMinute() throws {

@@ -24,6 +24,9 @@ final class SessionStore {
     private var lastRefused: [String: [String]] = [:]
     private let codexRollouts: CodexRolloutReader
 
+    /// Beside the rows, so a store over another folder has stops of its own.
+    private var stopsDir: URL { stateDir.deletingLastPathComponent().appendingPathComponent("stops.d", isDirectory: true) }
+    private var stopped: NSObjectProtocol?
     private var dirSource: DispatchSourceFileSystemObject?
     private var timer: Timer?
     /// nil until the first refresh, so the launch snapshot always reaches
@@ -50,6 +53,7 @@ final class SessionStore {
     func start() {
         try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
         watchDirectory()
+        stopped = NotificationCenter.default.addObserver(forName: StopOne.didChange, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
         // Fallback poll: catches editor-less writes and pid deaths — and re-arms a
         // dropped watch (the directory can be gone at the moment the re-open runs;
         // without a retry, fs-event responsiveness would silently stay dead).
@@ -123,6 +127,9 @@ final class SessionStore {
             }
             sessions.append(live)
         }
+        // One session was stopped (`StopOne`): what its row says until its hook does.
+        let stops = StopOne.marks(in: stopsDir, rows: rowIDs)
+        if !stops.isEmpty { sessions = sessions.map { StopOne.settle($0, stops[$0.id]) } }
         sessions.sort { ($0.priority, $0.ts) > ($1.priority, $1.ts) }
         loggedUnreadable.formIntersection(present)   // a file that came back may log again
         ingestRefusals(sessions, rowIDs: rowIDs)
@@ -198,6 +205,7 @@ final class SessionStore {
             var out = s
             out.modSeen = true
             out.takesPrompts = r.prompts
+            out.control = r.control
             out.contextPercent = r.context?.percent
             out.subagents = r.subagents
             out.subagentDetails = r.agents

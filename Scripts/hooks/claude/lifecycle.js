@@ -207,6 +207,8 @@ function run() {
   } else if (event === "end") {
     // Removing the file drops the session; also what recovers a frozen icon after force-quit.
     try { fs.rmSync(statePath, { force: true }); } catch (e) { warn("state remove " + statePath, e); }
+    // A stop of this one session (docs/protocol.md, "stops.d") goes with it.
+    try { fs.rmSync(path.join(stateDir, "..", "stops.d", path.basename(statePath)), { force: true }); } catch {}
   }
   process.exit(0);
 }

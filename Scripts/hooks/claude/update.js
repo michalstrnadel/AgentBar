@@ -26,6 +26,10 @@ const event = process.argv[2] || "";
 // What a refused tool call tells the agent while AgentBar's stop is on. The same
 // sentence in every bridge (Scripts/test/stop-test.sh checks them).
 const STOPPED = "Stopped by the user in AgentBar. Do not retry this or work around it; wait until the user resumes.";
+// The same for a stop of this one session (docs/protocol.md, "stops.d").
+const STOPPED_ONE = "The user stopped this session in AgentBar. Do not retry this or work around it; end your turn and wait until the user writes to you.";
+// The agents a stop of one session was seen to work for (Scripts/test/stop-one-test.sh).
+const STOPS = new Set(["claude", "codex", "copilot"]);
 
 // Written by the compact event, read by lifecycle.js and by the frontends
 // (Session.compactingLabel) — the three must agree on the exact string.
@@ -41,7 +45,8 @@ const FAILURE_LABELS = {
 };
 // How long a subagent stays listed with no news of it. One Claude Code announced
 // (SubagentStart) is known to be running until its SubagentStop, so it may think
-// quietly for a long while; one only seen through its tool events is not.
+// quietly for a long while; one only seen through its tool events is not, except while
+// one of its tools runs (`busy`): a build of ten minutes is work, not silence.
 const RUN_TTL = 120, OPEN_RUN_TTL = 1800;
 
 const TOOL_LABELS = {
@@ -167,6 +172,13 @@ const rewind = () => {
   try { return require(path.join(__dirname, "..", "snapshot.js")); } catch { return null; }
 };
 
+// A prompt a person wrote. What the harness starts a turn with (a finished background
+// task, a reminder) begins with a tag.
+const isTyped = (s) => {
+  const t = typeof s === "string" ? s.trim() : "";
+  return t !== "" && (!t.startsWith("<") || t.startsWith("<pasted_content"));
+};
+
 // One diagnostic per process, never more: this hook fires on every event, so an
 // unconditional log would flood the host agent's stderr. Self-swallowing and
 // stderr-only — it can neither throw nor delay the exit.
@@ -251,6 +263,27 @@ function run() {
     process.exit(0);
   }
 
+  // Only this session was stopped (docs/protocol.md, "stops.d"): nothing more of its turn
+  // runs. It holds until the person writes to the session, and that is where it ends; a
+  // turn the harness began by itself (a finished background task: it starts with "<")
+  // lifts nothing. Claude Code ends the turn on `continue: false` and says no Stop after
+  // it, so the row is written here. Codex runs the tool when it finds that word beside a
+  // refusal (measured, 0.157.0), so everyone else gets the refusal alone.
+  const halt = path.join(stateRoot(), "stops.d", sid + ".json");
+  if (event === "prompt" && isTyped(p.prompt)) { try { fs.unlinkSync(halt); } catch {} }
+  const halted = event !== "prompt" && fs.existsSync(halt);
+  if (halted && (event === "pre" || (event === "post" && AGENT === "claude"))) {
+    try {
+      fs.writeSync(1, JSON.stringify({
+        ...(AGENT === "claude" ? { continue: false, stopReason: "Stopped from AgentBar" } : {}),
+        ...(event === "pre" ? { hookSpecificOutput: {
+          hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: STOPPED_ONE } } : {}) }));
+    } catch {}
+    // A subagent's end is not the session's: its parent hears of the stop at its own next step.
+    if (AGENT === "claude" && !fromSubagent && prev.agent) write(statePath, { ...prev, state: "idle", label: "Stopped", ts });
+    process.exit(0);
+  }
+
   // Tripwires (Scripts/hooks/tripwire.js): a repo policy, the loop wire, canaries.
   // They may refuse, send to the person ("ask"), or stop everyone; never allow.
   if (event === "pre" || event === "post") {
@@ -294,7 +327,8 @@ function run() {
       label = testRun ? "Running tests" : TOOL_LABELS[p.tool_name] || "Using tool";
       break;
     case "post":   state = "thinking"; label = "Thinking…"; break;
-    case "stop":    state = "done"; label = ""; break;
+    // A turn that ends because it was stopped is not one that finished.
+    case "stop":    state = halted ? "idle" : "done"; label = halted ? "Stopped" : ""; break;
     // PreCompact: the session is busy summarising its own context. It is not a
     // state of its own (docs/protocol.md stays as it is) — a label on "thinking",
     // the channel permission and question already use for their detail. What it
@@ -360,6 +394,8 @@ function run() {
     // the app probes it with kill(pid, 0) to prune dead sessions.
     pid: process.ppid,
     started: true,
+    // This hook reads `stops.d`, so a stop of this one session reaches it.
+    ...(STOPS.has(AGENT) ? { stops: true } : {}),
     // Set once and preserved from then on — elapsed time depends on it never moving.
     // First-write fallback covers sessions that predate the field (or the hook).
     started_at: prev.started_at || ts,
@@ -449,7 +485,8 @@ function run() {
     const type = typeof p.agent_type === "string" && p.agent_type ? oneLine(p.agent_type).slice(0, 60) : "subagent";
     const was = runs.find((r) => r.id === p.agent_id.slice(0, 100));
     const next = runs.filter((r) => r.id !== p.agent_id.slice(0, 100));
-    next.push({ id: p.agent_id.slice(0, 100), type, ts, ...(was && was.open ? { open: true } : {}) });
+    next.push({ id: p.agent_id.slice(0, 100), type, ts, ...(was && was.open ? { open: true } : {}),
+      ...(event === "pre" ? { busy: true } : {}) });
     out.subagentRuns = next.slice(-8);
   } else if (event !== "prompt" && event !== "stop" && event !== "fail" && runs.length) {
     out.subagentRuns = runs;
@@ -588,7 +625,7 @@ function run() {
 function liveRuns(prev, now) {
   return Array.isArray(prev.subagentRuns)
     ? prev.subagentRuns.filter((r) => r && typeof r.id === "string"
-        && now - (Number(r.ts) || 0) < (r.open === true ? OPEN_RUN_TTL : RUN_TTL))
+        && now - (Number(r.ts) || 0) < (r.open === true || r.busy === true ? OPEN_RUN_TTL : RUN_TTL))
     : [];
 }
 

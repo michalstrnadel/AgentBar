@@ -25,6 +25,9 @@ final class UsagePace {
     static let minSpan: TimeInterval = 10 * 60
     static let minSamples = 4
     static let keep: TimeInterval = 3 * 3600
+    /// Sessions answered at the same moment disagree by a point: 64, 63, 64. A fall this
+    /// small with the same reset is that, not a window that started over.
+    static let jitter: Double = 2
 
     private var series: [String: [Sample]] = [:]
     private var resets: [String: Date] = [:]
@@ -33,7 +36,7 @@ final class UsagePace {
     static func key(_ provider: String, _ window: String) -> String { provider + "\u{0}" + window }
 
     /// Called with every refresh's readings. A window whose reset moved, or whose
-    /// percentage went down, started over: its history is dropped.
+    /// percentage fell by more than `jitter`, started over: its history is dropped.
     func record(_ readings: [UsageCenter.Reading], now: TimeInterval = Date().timeIntervalSince1970) {
         lock.lock(); defer { lock.unlock() }
         for r in readings {
@@ -41,10 +44,13 @@ final class UsagePace {
                 let k = Self.key(r.provider, w.name)
                 var s = series[k] ?? []
                 if let reset = w.resetsAt, let was = resets[k], abs(reset.timeIntervalSince(was)) > 60 { s = [] }
-                if let last = s.last, w.usedPercent < last.used - 0.5 { s = [] }
+                var used = w.usedPercent
+                if let last = s.last, used < last.used {
+                    if last.used - used <= Self.jitter { used = last.used } else { s = [] }
+                }
                 if let reset = w.resetsAt { resets[k] = reset }
-                if s.last?.used != w.usedPercent || (s.last.map { now - $0.t > 300 } ?? true) {
-                    s.append(Sample(t: now, used: w.usedPercent))
+                if s.last?.used != used || (s.last.map { now - $0.t > 300 } ?? true) {
+                    s.append(Sample(t: now, used: used))
                 }
                 s.removeAll { now - $0.t > Self.keep }
                 series[k] = s

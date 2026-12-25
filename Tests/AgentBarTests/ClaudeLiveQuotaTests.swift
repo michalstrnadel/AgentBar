@@ -45,6 +45,17 @@ struct ClaudeLiveQuotaTests {
         #expect(snap.windows.first?.usedPercent == 70)
     }
 
+    /// A session idle for days that rewrites its file repeats an old percentage. It
+    /// once took the week from 64 % to 32 % and back, and forecast its end in an hour.
+    @Test func anOldAnswerInANewlyWrittenFileDoesNotSpeak() throws {
+        var idle = report("idle", age: 1, five: nil, seven: 32)
+        idle.limitsAt = Self.now.timeIntervalSince1970 - 20 * 60
+        let snap = try #require(ClaudeLiveQuota.snapshot(from: [idle, report("busy", age: 60, seven: 64)], now: Self.now))
+        #expect(snap.windows.last?.usedPercent == 64)
+        idle.limitsAt = Self.now.timeIntervalSince1970 - 3 * 86_400
+        #expect(ClaudeLiveQuota.snapshot(from: [idle], now: Self.now) == nil)
+    }
+
     /// Half an hour, the same stance the network door takes: past it, silence.
     @Test func aStaleReportIsSilence() {
         #expect(ClaudeLiveQuota.snapshot(from: [report("a", age: 31 * 60)], now: Self.now) == nil)

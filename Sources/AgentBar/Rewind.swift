@@ -61,10 +61,12 @@ enum Rewind {
 
     /// The engine's one line of JSON for `args`, or nil when node or the engine is
     /// missing, or the call ran past `timeout`.
-    static func call(_ args: [String], timeout: TimeInterval) -> [String: Any]? {
+    /// `quietly` runs it at the system's background priority, disk included.
+    static func call(_ args: [String], timeout: TimeInterval, quietly: Bool = false) -> [String: Any]? {
         guard let node = HookInstaller.resolvedNode,
               FileManager.default.fileExists(atPath: engine.path),
-              let out = WorkDiff.run(node, [engine.path] + args, in: NSHomeDirectory(),
+              let out = WorkDiff.run(quietly ? "/usr/sbin/taskpolicy" : node,
+                                     (quietly ? ["-b", node] : []) + [engine.path] + args, in: NSHomeDirectory(),
                                      timeout: timeout, anyExit: true),
               let line = out.split(separator: "\n").last,
               let data = line.data(using: .utf8),
@@ -96,8 +98,25 @@ enum Rewind {
         return outcome(o)
     }
 
-    /// Drops points past the retention and the size cap, in every project.
-    static func prune() { _ = call(["prune"], timeout: 600) }
+    /// Cleans the backups of every project (`docs/protocol.md`, "Retention"). True
+    /// when it got through; false when it ran out of time or did not answer.
+    static func clean() -> Bool {
+        let o = call(["clean"], timeout: 45 * 60, quietly: true)
+        return o?["ok"] as? Bool == true && o?["done"] as? Bool == true
+    }
+
+    /// " Backups take 3.2 GB.", as the last cleaning measured it; "" before the first.
+    static func takes(base: URL = AgentBarHome.root()) -> String {
+        guard let d = try? Data(contentsOf: base.appendingPathComponent("snapshots/.clean.json")),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let bytes = (o["bytes"] as? NSNumber)?.doubleValue, bytes > 0 else { return "" }
+        return " Backups take \(size(bytes))."
+    }
+
+    /// The CLI's `gigabytes`, so the two say the same.
+    static func size(_ bytes: Double) -> String {
+        bytes >= 1e9 ? String(format: "%.1f GB", bytes / 1e9) : "\(Int((bytes / 1e6).rounded())) MB"
+    }
 
     // MARK: - Parsing (pure)
 
@@ -205,25 +224,31 @@ final class RewindStatusCache {
     }
 }
 
-/// Once a day, when the Mac is otherwise quiet enough for a utility queue: points
-/// past 14 days and the oldest half of a project over 2 GB go (`snapshot.js prune`).
-/// Never in a hook — a prune rewrites history and takes its time.
+/// Once a day the engine cleans the backups (`snapshot.js clean`), at background
+/// priority. Never in a hook. A run that did not get through goes on an hour later.
 enum RewindHousekeeping {
     private static var timer: Timer?
-    private static let lastKey = "rewindLastPrune"
+    private static var running = false
+    private static let lastKey = "rewindLastClean"
 
     static func start() {
         excludeFromBackups()
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in pruneIfDue() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { pruneIfDue() }
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in cleanIfDue() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { cleanIfDue() }
     }
 
-    private static func pruneIfDue() {
+    private static func cleanIfDue() {
         let last = UserDefaults.standard.double(forKey: lastKey)
-        guard Date().timeIntervalSince1970 - last > 86400 else { return }
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
-        DispatchQueue.global(qos: .background).async { Rewind.prune() }
+        guard !running, Date().timeIntervalSince1970 - last > 86400 else { return }
+        running = true
+        DispatchQueue.global(qos: .background).async {
+            let done = Rewind.clean()
+            DispatchQueue.main.async {
+                running = false
+                if done { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey) }
+            }
+        }
     }
 
     /// Copies of the person's code do not belong in their backups twice. The engine

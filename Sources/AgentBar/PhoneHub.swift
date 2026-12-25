@@ -177,7 +177,7 @@ final class PhoneHub {
         pipe.onClose = { [weak self, weak peer, weak pipe] _ in
             guard let self else { return }
             self.peers.removeAll { $0 === peer }
-            if let peer { PhoneCockpit.left(peer) }
+            if let peer { PhoneCockpit.left(peer); PhoneFind.left(peer) }
             peer?.follow(nil)
             self.beat()
             self.push.changed()
@@ -333,6 +333,7 @@ final class PhoneHub {
         case .holds(let id): Computers.shared.holds(id)
         case .wantMemories, .wantMemory, .wantLog, .wantMac, .fetch: PhoneCockpit.answer(m, to: peer, sessions: sessions())
         case .wantPicture(let id): peer.pictures.want(id)
+        case .wantChanged, .wantChangedFile: PhoneChanges.answer(m, to: peer, sessions: sessions())
         case .wantDay(let raw):
             let range = DayWrap.Range(rawValue: raw) ?? .today
             DispatchQueue.global(qos: .userInitiated).async {
@@ -366,6 +367,7 @@ final class PhoneHub {
             // One signature, one time.
             guard peer.used.insert(c.id).inserted else { return }
             perform(action, id: c.id) { ok, text in peer.send(.result(id: c.id, ok: ok, text: text)) }
+        case .wantFound, .wantOldTalk: PhoneFind.answer(m, to: peer)
         }
     }
 
@@ -435,21 +437,30 @@ final class PhoneHub {
                 if taken { Self.record(["kind": "prompt", "top": s.cwd, "session": s.id, "text": String(text.prefix(300))], id: id) }
                 done(taken, taken ? "Sent" : "The session did not pick it up. Try again")
             }
+        case .control(let sid, let c): AgentControls.send(c, to: sid, among: sessions(), id: id, via: "phone", done: done)
         case .saveMemory(let memory, let text, let base): PhoneCockpit.save(memory, text: text, base: base, id: id, sessions: sessions(), done: done)
         case .share(let port, let minutes, let mails): PageShare.shared.share(port: port, minutes: minutes, mails: mails, via: "phone", done: done)
         case .unshare(let port): done(true, PageShare.shared.unshare(port: port, via: "phone") ? "No longer shared" : "It was not shared")
         case .type, .endDesk, .showDesk: DeskHub.perform(action, id: id, sessions: sessions(), done: done)
+        case .start(let agent, _, let text, let how) where how.photo != nil:
+            PromptPhoto.start(agent: agent, text: text, picture: how.photo ?? Data(), go: { [weak self] words, over in
+                guard let self, case .start(_, let project, _, var how) = action else { over(false, "The Mac is busy. Try again"); return }
+                how.photo = nil
+                self.perform(.start(agent: agent, project: project, text: words, how: how), id: id, done: over)
+            }, done: done)
         case .start(_, _, _, let how) where how.background: DeskHub.perform(action, id: id, sessions: sessions(), done: done)
         case .start(let agent, let project, let text, let how):
             guard Prefs.prompts else { done(false, "Turn on prompts on the Mac: Settings ▸ iPhone App"); return }
             guard !PauseSwitch.shared.isPaused else { done(false, "Everything is stopped. Resume first"); return }
             guard !how.lane else { done(false, "A copy of its own is made in the background only"); return }
-            PhoneStart.shared.start(agent: agent, project: project, text: text, sessions: sessions()) { ok, said, cwd in
+            PhoneStart.shared.start(agent: agent, project: project, text: text, model: how.model, sessions: sessions()) { ok, said, cwd in
                 if ok { Self.record(["kind": "prompt", "started": agent, "top": cwd, "session": "", "text": String(text.prefix(300))], id: id) }
                 done(ok, said)
             }
         case .mark(let show, let text, let picture): ShowMarks.send(show: show, text: text, picture: picture, id: id, sessions: sessions, done: done)
+        case .photo(let sid, let text, let picture): PromptPhoto.send(session: sid, text: text, picture: picture, id: id, sessions: sessions, done: done)
         case .openComputer, .closeComputer, .hand: computer(action, done: done)
+        case .stop(let sid): StopOne.stop(sid, among: sessions(), via: "phone", record: { Self.record($0, id: id) }, done: done)
         case .rewind(let sid, let point, let digest):
             guard let s = local(sid), Self.pointID(point) else { done(false, "That session has ended"); return }
             DispatchQueue.global(qos: .userInitiated).async {
@@ -470,11 +481,11 @@ final class PhoneHub {
     }
 
     /// What was typed on the phone, in the ledger like a stop or a rewind is.
-    static func record(_ what: [String: Any], id: String) {
+    static func record(_ what: [String: Any], id: String, via: String = "phone") {
         var fact = what
-        fact["via"] = "phone"
+        fact["via"] = via
         fact["ts"] = Date().timeIntervalSince1970 * 1000
-        guard let row = EventsIngest.row(fact, id: "event:phone-" + id) else { return }
+        guard let row = EventsIngest.row(fact, id: "event:\(via)-" + id) else { return }
         DispatchQueue.global(qos: .utility).async { _ = DecisionLedger.append([row], to: DecisionLedger.fileURL) }
     }
 

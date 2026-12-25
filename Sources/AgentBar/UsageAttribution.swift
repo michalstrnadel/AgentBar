@@ -49,7 +49,7 @@ final class UsageAttribution {
             for w in r.windows where !w.expired(now: now) {
                 let k = Self.key(r.provider, w)
                 let reset = (w.resetsAt?.timeIntervalSince1970 ?? 0).rounded()
-                guard var t = tallies[k], abs(t.reset - reset) <= 60, w.usedPercent >= t.last - 0.5 else {
+                guard var t = tallies[k], abs(t.reset - reset) <= 60, w.usedPercent >= t.last - UsagePace.jitter else {
                     // First sight, a reset, or a drop: start a tally from here.
                     tallies[k] = (w.usedPercent, reset, [:])
                     continue
@@ -63,7 +63,7 @@ final class UsageAttribution {
                         for l in labels { t.by[l, default: 0] += rise / Double(labels.count) }
                     }
                 }
-                t.last = w.usedPercent
+                t.last = max(t.last, w.usedPercent)  // a point back and forth is not spent twice
                 tallies[k] = t
             }
         }

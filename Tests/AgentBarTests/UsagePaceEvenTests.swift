@@ -100,6 +100,17 @@ import Testing
         #expect(shares.allSatisfy { $0.percent == 3 })
     }
 
+    @Test func aPointBackAndForthIsSpentOnce() {
+        let a = UsageAttribution()
+        let t0 = Date()
+        let resets = t0.addingTimeInterval(10_000)
+        for (i, used) in [10.0, 14, 13, 14, 12, 15].enumerated() {
+            a.record([reading(used, resets: resets)], now: t0.addingTimeInterval(Double(i)))
+        }
+        #expect(a.shares(provider: "Claude", window: reading(15, resets: resets).windows[0])
+                == [.init(label: UsageAttribution.elsewhere, percent: 5)])
+    }
+
     @Test func nobodyWorkingIsElsewhere() {
         let a = UsageAttribution()
         let t0 = Date()

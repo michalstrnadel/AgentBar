@@ -183,6 +183,8 @@ with a CLI for Linux.
 | Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
 | The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
 | Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
+| **Search Old Conversations…** in the menu or the island's ⋯, or ⌘F in the launcher | One field over everything you and your agents said on this Mac, in any project: which project, which agent, when, and the line. Click one to read it there. Accents and capitals do not matter, and likely secrets are covered |
+| A session whose branch has a pull request | A quiet **PR #123** on its row, with draft, open, merged, closed or checks failing on its page. A click opens it. Off until you switch on **Settings ▸ General ▸ Show each branch's pull request**; needs GitHub's `gh`, signed in |
 | **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, the cost |
 | Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
 | **Your Day ▸ Year** (or `open agentbar://year`) | **AgentBar Wrapped 2026** plays in the window, with the Agent Arena; Share saves it as a 9:16 video |
@@ -229,7 +231,8 @@ AgentBar is local-only — no telemetry. It checks GitHub Releases for updates e
 hours; everything else stays silent until you switch it on. The first such switch is
 **Settings ▸ Usage**: Claude's own quota, from `api.anthropic.com`
 using the login Claude Code already stored, or from `claude.ai` if you sign in there.
-That switch reports what came back, in a sentence under itself, including every way it
+Another is **Settings ▸ General ▸ Show each branch's pull request**, which asks GitHub through
+your own `gh`. The usage switch reports what came back, in a sentence under itself, including every way it
 can fail; **Check now** asks again on the spot. The simplest way in is **Sign in to Claude…**, which opens claude.ai's own login
 page in a window and keeps the session in AgentBar — no terminal, no token, and no
 reading of your browser's cookies, which AgentBar does not do. If your sessions run under their own `CLAUDE_CONFIG_DIR`, that login is somewhere
@@ -1236,7 +1239,8 @@ Three more switches on the same page, all off by default, ask for Gemini CLI's q
 `cloudcode-pa.googleapis.com`, Cursor's usage at `api2.cursor.sh` and Antigravity's
 quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
 accounts), each with the login that tool stored on this Mac, never refreshed and never
-sent anywhere else. **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
+sent anywhere else. **Show each branch's pull request** in Settings ▸ General, off by default,
+asks GitHub through your own `gh` ([SECURITY.md](SECURITY.md#pull-requests)). **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
 network only once you switch them on.
 Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook

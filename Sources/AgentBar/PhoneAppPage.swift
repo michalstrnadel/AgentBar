@@ -51,8 +51,8 @@ final class PhoneAppPage: NSObject {
         ])
         codeCard = SettingsChrome.card([SettingsChrome.customRow(code(button))])
         accessCard = SettingsChrome.card([
-            SettingsChrome.row("Prompts and tasks from the iPhone", "Tell a session what's next, or start one, also in the "
-                               + "background. Claude Code needs its mod, in Agents.", control: promptBox),
+            SettingsChrome.row("Prompts and tasks from the iPhone", "Tell a session what's next, start one, or search old "
+                               + "conversations. Claude Code needs its mod, in Agents.", control: promptBox),
             SettingsChrome.row("Memory on the iPhone", "Read and change what your agents remember. The old text is kept here.",
                                control: memoryBox),
             SettingsChrome.row("Preview of local pages", "Open the pages your agents serve on this Mac.", control: previewBox),

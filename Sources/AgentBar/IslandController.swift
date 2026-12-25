@@ -226,6 +226,11 @@ final class IslandController: NSObject {
             guard let self, self.mode == .expanded, self.flash == nil else { return }
             self.layout(animated: false)
         }
+        NotificationCenter.default.addObserver(forName: PullRequests.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self, self.mode == .expanded, self.flash == nil else { return }
+            self.layout(animated: false)
+        }
         // A tripwire: the open island's conductor looks at the row it came from.
         NotificationCenter.default.addObserver(forName: EventsIngest.ingested, object: nil, queue: .main) {
             [weak self] note in

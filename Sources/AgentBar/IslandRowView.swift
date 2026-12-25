@@ -123,6 +123,7 @@ final class IslandRowView: NSView {
         if let line = RewindLine(session: session) { topViews.append(line) }
         // A dev server it started: `localhost:5173`, a click from the browser.
         if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session)) { topViews.append(port) }
+        if let pull = PullLine.make(for: session) { topViews.append(pull) }
         topViews.append(chips)
         let top = NSStackView(views: topViews)
         top.orientation = .horizontal
@@ -269,6 +270,9 @@ final class IslandRowView: NSView {
         // The dev server, ahead of the chips: quiet text, at most one port shown.
         if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session), size: 9) {
             chips.insertArrangedSubview(port, at: 0)
+        } else if let pull = PullLine.make(for: session, size: 9) {
+            // One quiet thing at most on this line; the other is on the right-click menu.
+            chips.insertArrangedSubview(pull, at: 0)
         }
         chips.translatesAutoresizingMaskIntoConstraints = false
 
@@ -394,6 +398,11 @@ final class IslandRowView: NSView {
                 ]))
             }
             return out
+        case .idle where s.label == StopOne.stopped:
+            return NSAttributedString(string: "Stopped — click to jump", attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.55),
+            ])
         case .idle, .done:
             return NSAttributedString(string: "Done — click to jump", attributes: [
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
@@ -559,14 +568,17 @@ final class IslandRowView: NSView {
     /// (`SessionMenu`, the Session page), open the last picture it showed
     /// (`ShowMenu`), share the page it serves (`PageShareMenu`) — and, while it collides with another
     /// session, move it to a worktree of its own (`LaneMenu`). One that runs in the
-    /// background can be ended (`DeskMenu`).
+    /// background can be ended (`DeskMenu`), and one that works can be stopped (`StopMenu`).
     override func menu(for event: NSEvent) -> NSMenu? {
-        let handoff = HandoffMenu.shared.menu(for: session,
-                                              runningOut: Handoff.runningOut(session, readings: UsageCenter.shared.readings))
+        let first = HandoffMenu.shared.menu(for: session,
+                                            runningOut: Handoff.runningOut(session, readings: UsageCenter.shared.readings))
+        // Its effort, model and conversation, where the agent lets them be changed.
+        let handoff = ControlMenu.shared.adding(to: first, for: session)
         let menu = RewindMenu.shared.adding(to: ReplayMenu.shared.adding(to: handoff, for: session), for: session)
         // A colliding row can be moved out of the shared checkout (`Lanes`).
         let more = PageShareMenu.adding(to: ShowMenu.adding(to: menu, for: session), for: session, ports: AgentPortsCache.shared.ports(for: session))
-        return DeskMenu.shared.adding(to: LaneMenu.shared.adding(to: SessionMenu.adding(to: more, for: session), for: session), for: session)
+        let whole = DeskMenu.shared.adding(to: LaneMenu.shared.adding(to: PullOpener.adding(to: SessionMenu.adding(to: more, for: session), for: session), for: session), for: session)
+        return StopMenu.shared.adding(to: whole, for: session)
     }
 
     override func accessibilityPerformPress() -> Bool {

@@ -72,7 +72,7 @@ enum Protection {
         } else {
             out.append(Check(id: "protect.snapshots", title: "Rewind points", status: .ok,
                              detail: "On — a point when a turn starts and before a shell command that "
-                                + "changes files in place. The project's own .git is never written."))
+                                + "changes files in place. The project's own .git is never written." + Rewind.takes(base: base)))
         }
 
         let wires = readJSON(base.appendingPathComponent("tripwires.json")) ?? [:]

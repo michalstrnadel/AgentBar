@@ -57,11 +57,13 @@ struct SessionDetail: Equatable {
 
     struct FileChange: Equatable {
         var path: String
-        /// git's letter: A added, M modified, D deleted, T type changed.
+        /// git's letter: A added, M modified, D deleted, R moved, T type changed.
         var status: String
         var added: Int
         var removed: Int
         var binary = false
+        /// Where it was before it was moved.
+        var was: String?
     }
 
     /// A diff from one point to the work tree as it is now.
@@ -147,16 +149,18 @@ struct SessionDetail: Equatable {
         guard let o = v as? [String: Any] else { return nil }
         let ts = (o["sinceTs"] as? NSNumber)?.doubleValue ?? 0
         var c = Changes(since: Date(timeIntervalSince1970: ts / 1000))
-        c.files = (o["files"] as? [[String: Any]] ?? []).compactMap { f in
-            guard let p = f["path"] as? String, !p.isEmpty else { return nil }
-            return FileChange(path: p, status: f["status"] as? String ?? "M", added: int(f["added"]),
-                              removed: int(f["removed"]), binary: f["binary"] as? Bool == true)
-        }
+        c.files = (o["files"] as? [[String: Any]] ?? []).compactMap(fileChange)
         let total = o["total"] as? [String: Any] ?? [:]
         c.total = max(int(total["files"]), c.files.count)
         c.added = int(total["added"])
         c.removed = int(total["removed"])
         return c
+    }
+
+    static func fileChange(_ f: [String: Any]) -> FileChange? {
+        guard let p = f["path"] as? String, !p.isEmpty else { return nil }
+        return FileChange(path: p, status: f["status"] as? String ?? "M", added: int(f["added"]),
+                          removed: int(f["removed"]), binary: f["binary"] as? Bool == true, was: f["was"] as? String)
     }
 
     static func command(_ e: [String: Any]) -> Command? {
@@ -186,6 +190,9 @@ struct SessionDetail: Equatable {
                 let projectTop = detail["top"] as? String ?? r.cwd
                 guard !projectTop.isEmpty, projectTop == top || projectTop == subject.cwd else { continue }
                 out.append(Event(at: at, kind: "rewind", text: r.display))
+            case "stop" where detail["session"] != nil:
+                guard detail["session"] as? String == subject.id else { continue }
+                out.append(Event(at: at, kind: "stop", text: "Stopped by you" + (r.via == "phone" ? ", from the iPhone" : "")))
             case "stop", "resume":
                 guard r.ts >= from, r.ts <= to else { continue }
                 out.append(Event(at: at, kind: r.event, text: r.event == "stop" ? "Every agent stopped" : "Resumed"))

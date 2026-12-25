@@ -30,10 +30,16 @@ final class PhonePush {
         var started = false
         var lastStart = Date.distantPast
         var widget: (state: FleetState, at: Date)?
+        /// Requests the island is to open for, by `LinkAsk.id`, and those it could not.
+        var ring: Set<String> = []
+        var unrung: Set<String> = []
     }
 
     /// A request on the phone's own screen for this long has been seen.
     static let seenAfter: TimeInterval = 20
+    /// All has been still for this long before the Live Activity says that all is finished:
+    /// between two turns it is still for a moment.
+    static let finishedAfter: TimeInterval = 20
     /// iOS lets few silent pushes through; the ones in between go together.
     static let quietGap: TimeInterval = 30
     /// Between two notifications about what the same session shows.
@@ -163,39 +169,44 @@ final class PhonePush {
         let mine = pairings.all.filter { $0.wish != nil }
         guard !mine.isEmpty else { return }
         route.askRelay { [weak self] in self?.onChange?() }
-        let away = isAway(), fleet = fleet(live, asked, t)
+        let away = isAway(), fleet = fleet(live, asked, t).warning(limits)
+        let first = asked.min { $0.ts < $1.ts }.map(Self.id)
         for p in mine {
             guard let w = p.wish else { continue }
             let here = isLive(p.id)
-            waits(p, w, asked, live, here: here, away: away, t)
+            waits(p, w, asked, live, stopped: fleet.paused, here: here, away: away, t)
             if !here, !w.onlyAway || away {
                 for s in live where failed.contains(s.id) && w.wants(.failed, project: PhonePushWords.project(of: s), at: t) {
                     tell(p, PhonePushWords.failed(s, discreet: w.discreet), t)
                 }
             }
             allQuiet(p, w, live, here: here, away: away, t)
-            activity(p, fleet, here: here, away: away, t)
+            activity(p, fleet.naming(first, key: LinkPushSeal.key(pairing: p.key)), here: here, away: away, t)
             widgets(p, fleet, here: here, t)
             takeBack(p, here: here, t)
         }
     }
 
+    /// `LinkAsk.id`
+    private static func id(_ r: ApprovalRequest) -> String { r.fileName + "|" + r.identity }
+
     private static func states(_ s: [Session]) -> [String: Session.State] {
         Dictionary(s.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
     }
 
-    private func waits(_ p: PhonePairing, _ w: LinkPushWish, _ asked: [ApprovalRequest], _ live: [Session], here: Bool, away: Bool, _ t: Date) {
+    private func waits(_ p: PhonePairing, _ w: LinkPushWish, _ asked: [ApprovalRequest], _ live: [Session], stopped: Bool, here: Bool, away: Bool, _ t: Date) {
         var me = phones[p.id] ?? Phone()
         let before = me.told
-        let current = Dictionary(asked.map { ($0.fileName + "|" + $0.identity, $0) }, uniquingKeysWith: { a, _ in a })
+        let current = Dictionary(asked.map { (Self.id($0), $0) }, uniquingKeysWith: { a, _ in a })
         for (id, banner) in me.told where current[id] == nil {
             me.told[id] = nil
             if banner { me.gone.append(id); me.goneSince = me.goneSince ?? t }
         }
         me.showing = me.showing.filter { current[$0.key] != nil }
+        me.ring = me.ring.filter { current[$0] != nil }; me.unrung = me.unrung.filter { current[$0] != nil }
         phones[p.id] = me
         for r in asked.sorted(by: { $0.ts < $1.ts }) {
-            let id = r.fileName + "|" + r.identity
+            let id = Self.id(r)
             guard phones[p.id]?.told[id] == nil else { continue }
             if here {
                 let since = me.showing[id] ?? t
@@ -204,10 +215,14 @@ final class PhonePush {
                 continue
             }
             let project = PhonePushWords.project(of: r, live)
-            guard w.wants(.waits, project: project, at: t), !w.onlyAway || away, sends(p, w.token, t) else { continue }
+            guard w.wants(.waits, project: project, at: t), !w.onlyAway || away else { continue }
+            let rings = w.island == true && !stopped && sends(p, w.activityToken, t) && phones[p.id]?.unrung.contains(id) != true
+            guard rings || sends(p, w.token, t) else { continue }
             // In front of them already, in its own tab, with their hands on the Mac. Held and not
             // told: whoever chose Always and leans back hears of it half a minute later.
             if !away, isLooking(r.sessionId) { continue }
+            // The island opens for it: told, and without a banner to take back.
+            if rings { phones[p.id]?.told[id] = false; phones[p.id]?.ring.insert(id); continue }
             phones[p.id]?.told[id] = true
             tell(p, PhonePushWords.waits(r, project: project, discreet: w.discreet), t)
         }
@@ -295,9 +310,10 @@ final class PhonePush {
     }
 
     /// `retry` hears how long to wait when Apple could not take it now, nil when that is that.
-    private func out(_ push: ApplePush, _ p: PhonePairing, retry: @escaping (TimeInterval?) -> Void = { _ in }) {
+    private func out(_ push: ApplePush, _ p: PhonePairing, sent: @escaping (Bool) -> Void = { _ in }, retry: @escaping (TimeInterval?) -> Void = { _ in }) {
         route.send(push) { [weak self] outcome in
             guard let self else { return }
+            sent(outcome == .sent)
             let old = self.state
             switch outcome {
             case .sent:
@@ -363,19 +379,24 @@ final class PhonePush {
         let over = me.idleSince.map { t.timeIntervalSince($0) >= Notifier.quietSettle } ?? false
         if over { me.started = false }
         // Connected, the app draws it itself.
-        if here { me.fleet = (state, t); return }
+        if here { me.fleet = (state, t); me.ring = []; return }
+        let rings = me.ring
         func push(_ e: ApplePush.ActivityEvent, _ token: String, _ priority: Int) {
-            guard let payload = ApplePush.activity(e, state, now: t, stale: t.addingTimeInterval(Self.staleAfter)) else { return }
-            me.fleet = (state, t)
+            guard let payload = ApplePush.activity(e, state, rings: !rings.isEmpty, now: t, stale: t.addingTimeInterval(Self.staleAfter)) else { return }
+            me.fleet = (state, t); me.ring = []
             out(ApplePush(kind: .liveactivity, token: token, environment: w.environment, payload: payload, priority: priority,
-                          expires: t.addingTimeInterval(e == .end ? 3_600 : 600)), p)
+                          expires: t.addingTimeInterval(e == .end ? 3_600 : 600)), p, sent: { [weak self] ok in
+                // Not heard after all: a notification says it instead.
+                if !ok, !rings.isEmpty { DispatchQueue.main.async { self?.unheard(rings, p.id) } }
+            })
         }
         if !w.activityToken.isEmpty {
             guard sends(p, w.activityToken, t) else { return }
             if over { push(.end, w.activityToken, 10); me.fleet = nil; drop(w.activityToken, of: p.id); return }
+            if let since = me.idleSince, t.timeIntervalSince(since) < Self.finishedAfter { again(in: Self.finishedAfter); return }
             var urgent = true
             if let old = me.fleet {
-                urgent = old.state.waiting != state.waiting || old.state.paused != state.paused
+                urgent = !rings.isEmpty || old.state.waiting != state.waiting || old.state.ask != state.ask || old.state.paused != state.paused || old.state.busy != state.busy
                 let gap = urgent ? Self.urgentGap : state.reads(like: old.state) ? Self.keepGap : Self.routineGap
                 guard t.timeIntervalSince(old.at) >= gap else { if urgent { again(in: Self.urgentGap) }; return }
             }
@@ -385,6 +406,11 @@ final class PhonePush {
             me.started = true; me.lastStart = t
             push(.start, w.startToken, 10)
         }
+    }
+
+    private func unheard(_ asks: Set<String>, _ id: String) {
+        for a in asks where phones[id]?.told[a] == false { phones[id]?.told[a] = nil; phones[id]?.unrung.insert(a) }
+        changed()
     }
 
     private func widgets(_ p: PhonePairing, _ state: FleetState, here: Bool, _ t: Date) {

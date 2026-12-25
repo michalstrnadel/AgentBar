@@ -151,6 +151,32 @@ check "the dry run names the other session" "echo '$DRY' | grep -q '\"id\":\"s2\
 snap restore "$P" "{\"to\":\"$BASE\",\"onlySession\":\"s2\",\"force\":true}" >/dev/null
 check "--only-session undoes s2 only"   "[ -f \"$P/src/b.txt\" ] && [ ! -e \"$P/src/b2.txt\" ] && grep -q 's1 was here' \"$P/src/a.txt\""
 
+echo "== the lines of one file"
+seq 1 40 > "$P/src/long.txt"; seq 1 30 | sed 's/^/row /' > "$P/src/old name.txt"; printf 'a\0b' > "$P/bin.dat"; printf 'gone\n' > "$P/src/gone.txt"
+printf 'x\n' > "$P/src/key.txt"; printf 'one' > "$P/src/tail.txt"
+N=$(npoints); hook prompt s5 ',"prompt":"e"'; wait_points $((N+1)) >/dev/null
+sed -i.bak -e '2s/.*/two/' -e '39s/.*/-- not a header/' "$P/src/long.txt"; mv "$P/src/long.txt.bak" "$P/src/new.txt"
+mv "$P/src/old name.txt" "$P/src/new name.txt"; printf 'a\0c' > "$P/bin.dat"; unlink "$P/src/gone.txt"
+ssh-keygen -q -t ed25519 -N '' -C test -f "$TESTROOT/k"; cat "$TESTROOT/k" >> "$P/src/key.txt" # made for this test
+printf 'two' > "$P/src/tail.txt"; seq 1 2000 > "$P/src/huge.txt"
+G0=$(dotgit_hash "$P")
+LIST="$TESTROOT/list.json"; ONE="$TESTROOT/one.json"
+snap diff "$P" s5 turn > "$LIST"; snap diff "$P" s5 turn src/long.txt > "$ONE"
+of() { snap diff "$P" "${3:-s5}" turn "$1" | field "$2"; }
+in_list() { field "const f=o.files.find(f=>f.path==='$1');[f.status,f.was||'',f.added,f.removed,f.binary].join()" < "$LIST"; }
+check "a moved file is one, with no lines" '[ "$(in_list "src/new name.txt")" = "R,src/old name.txt,0,0,false" ]'
+check "new, deleted, changed, binary"      '[ "$(in_list src/new.txt) $(in_list src/gone.txt) $(in_list src/long.txt) $(in_list bin.dat)" = "A,,40,0,false D,,0,1,false M,,2,2,false M,,0,0,true" ]'
+check "every count agrees"                 '[ "$(snap session "$P" s5 | field "JSON.stringify(o.turn.total)")" = "$(field "JSON.stringify(o.total)" < "$LIST")" ] && [ "$(snap changes "$P" s5 | field o.files)" = "$(field o.total.files < "$LIST")" ]'
+check "one file: where, and what"          '[ "$(field "o.hunks.map(h=>[h.was,h.line,h.lines.filter(l=>l[0]!==\" \").join(\"|\")].join()).join(\";\")" < "$ONE")" = "1,1,-2|+two;36,36,-39|+-- not a header" ]'
+check "a missing last newline is no line"  '[ "$(of src/tail.txt "o.hunks[0].lines.join()")" = "-one,+two" ]'
+check "a deleted file shows what it was"   '[ "$(of src/gone.txt "o.hunks[0].lines.join()")" = "-gone" ]'
+check "a moved file has nothing to show"   '[ "$(of "src/new name.txt" o.hunks.length)" = 0 ]'
+check "binary and too long say so"         '[ "$(of bin.dat "o.file.binary+String(o.hunks)") $(of src/huge.txt "o.long+String(o.hunks)")" = "trueundefined trueundefined" ]'
+check "a private key in it is marked"      '[ "$(of src/key.txt o.key) $(of src/long.txt o.key)" = "true undefined" ]'
+check "a file that did not change is none" '[ "$(of src/a.txt o.gone) $(of ../../etc/hosts o.gone)" = "true true" ]'
+check "who took no turn has no changes"    '[ "$(snap diff "$P" nobody turn | field "o.protected+String(o.files)")" = trueundefined ]'
+check "the project's .git is untouched"    '[ "$(dotgit_hash "$P")" = "$G0" ]'
+
 echo "== CLI"
 check "agentbar rewind --list"          "(cd \"$P\" && node \"$CLI\" rewind --list) | grep -q 'turn'"
 check "agentbar rewind --list --json"   "(cd \"$P\" && node \"$CLI\" rewind --list --json) | field 'o.points.length' | grep -qv '^[0-3]$'"

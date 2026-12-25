@@ -68,6 +68,12 @@ struct Session {
     var costUsd: Double?
     /// Its mod takes prompts from the paired iPhone (`prompts.d`).
     var takesPrompts = false
+    /// What its mod says of its effort, model and compaction (`AgentControls`).
+    var control: ModReport.Control?
+    /// Its hook ends its turn when asked to (`stops`, docs/protocol.md "stops.d"), and
+    /// whether that was asked for (`StopOne`).
+    var takesStop = false
+    var stopping = false
     /// The files it edited lately, newest last (`edits`, a ring of 20 the Claude
     /// Code hook keeps; a Codex row's come from its rollout, `CodexRollout`):
     /// absolute paths and when. Read by `Collisions`.
@@ -139,6 +145,7 @@ struct Session {
         blocked = AutoModeBlock(o["blocked"])
         signals = SessionSignals(o)
         if agentID == "claude" { refused = AutoModeBlock.refusals(o["refused"], fallbackTs: ts) }
+        takesStop = o["stops"] as? Bool ?? false
         edits = Self.edits(o["edits"])
         subagentTypes = (o["subagentRuns"] as? [[String: Any]] ?? []).suffix(8).compactMap {
             ($0["type"] as? String).map { String(Self.displayName($0).prefix(30)) }

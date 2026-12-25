@@ -46,19 +46,23 @@ if [ $rc -eq 0 ]; then ok "validate --strict"; else bad "validate --strict"; ech
 
 audit="$(VALIDATED="$validated" "$NODE" -e '
   const HOOKS = new Set(["session.start", "session.end", "session.measure", "turn.complete",
-    "agent.spawn", "tool.check", "tool.call", "ui.render", "ui.press"]);
+    "agent.spawn", "tool.check", "tool.call", "ui.render", "ui.press",
+    // Only while the phone switch is on: the effort and model picked for this session.
+    "turn.step", "command.run"]);
   const CALLS = new Set(["env.get", "fs.read", "fs.write", "fs.list", "fs.exists", "fs.stat",
     "session.id", "session.usage", "session.cwd", "clock.every", "clock.after", "clock.now",
-    "ui.resolve", "ui.invalidate", "process.run", "prompt.submit"]);
+    "ui.resolve", "ui.invalidate", "process.run", "prompt.submit",
+    "session.compact", "session.model", "config.list", "ui.log"]);
   const ENV = new Set(["AGENTBAR_HOME", "HOME"]);
   let out;
   try { out = JSON.parse(process.env.VALIDATED); } catch { console.log("FAIL validate output is not JSON"); process.exit(0); }
   const notes = (out.contents || []).flatMap(c => c.notes || []);
   const listed = (label) => {
-    const line = notes.find(n => n.includes(` ${label}: `));
-    if (!line) return null;
-    const rest = line.slice(line.indexOf(` ${label}: `) + label.length + 3);
-    if (rest.trim() === "nothing") return [];
+    // A long list comes in several notes, each with the label: every one of them counts.
+    const lines = notes.filter(n => n.includes(` ${label}: `));
+    if (!lines.length) return null;
+    const rest = lines.map(n => n.slice(n.indexOf(` ${label}: `) + label.length + 3))
+      .filter(r => r.trim() !== "nothing").join(", ");
     // "$.fs.write (via writeNow), $.clock.now (via a, b)": drop the "(via …)" parts.
     return rest.replace(/\([^)]*\)/g, "").split(",").map(s => s.trim()).filter(Boolean);
   };

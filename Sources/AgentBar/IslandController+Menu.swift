@@ -27,6 +27,7 @@ extension IslandController {
         items.append(MenuBuilder.yourDayRow())
         items.append(MenuBuilder.usageReportRow())
         items.append(MenuBuilder.awayReportRow())
+        items.append(MenuBuilder.findRow())
         // Open one-use computers, only while there are any.
         items += ComputerMenu.shared.items()
         // The launcher, for the same reason: without this row an Island-only user

@@ -50,7 +50,7 @@ enum MenuBuilder {
                         port.submenu?.delegate = controller // hold live refresh while it is open
                         menu.addItem(port)
                     }
-                    let more = PageShareMenu.items(for: s, ports: AgentPortsCache.shared.ports(for: s)) + [ShowMenu.item(for: s)].compactMap { $0 }
+                    let more = PageShareMenu.items(for: s, ports: AgentPortsCache.shared.ports(for: s)) + [PullOpener.item(for: s), ShowMenu.item(for: s)].compactMap { $0 }
                     for line in more { line.indentationLevel = 1; menu.addItem(line) }
                 }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
@@ -116,6 +116,7 @@ enum MenuBuilder {
         menu.addItem(yourDayRow())
         menu.addItem(usageReportRow())
         menu.addItem(awayReportRow())
+        menu.addItem(findRow())
         menu.addItem(.separator())
 
         // Open one-use computers, only while there are any.

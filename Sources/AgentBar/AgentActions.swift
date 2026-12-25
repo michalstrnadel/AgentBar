@@ -191,6 +191,14 @@ enum AgentActions {
         return ack(written)
     }
 
+    /// A row's right-click: its effort, its model, or its conversation compacted. The menu
+    /// shows what became of it the next time it opens; a beep says nobody took it.
+    static func control(_ c: LinkControl, session: String) {
+        AgentControls.send(c, to: session, among: PhoneHub.shared.sessions(), id: UUID().uuidString, via: "app") { ok, _ in
+            if !ok { NSSound.beep() }
+        }
+    }
+
     /// A dropped answer has no surface of its own — the row just stays pending — so
     /// the beep is the only cue that the click didn't land.
     @discardableResult

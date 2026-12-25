@@ -22,7 +22,8 @@ guarantees worth knowing when auditing:
   "Verifying a download"); and — **only** while
   **Settings ▸ Usage** is ticked, off by default — Claude's own quota, either a `GET`
   to `api.anthropic.com/api/oauth/usage` or, after **Sign in to Claude…**, `claude.ai`
-  (described below). That one reads the
+  (described below); and — **only** with **Show each branch's pull request** on, off by
+  default — GitHub, asked through your own `gh` ("Pull requests" below). The quota one reads the
   OAuth token Claude Code stored (Keychain item `Claude Code-credentials`, so macOS
   raises its own consent dialog the first time — and **only ever in answer to
   *Check now***: that record belongs to another application, its dialog returns
@@ -180,15 +181,21 @@ witness and nothing more:
 
 - Every hook calls `next` and returns exactly what it returned. It never answers a
   `tool.check`, never refuses a `tool.call`, never rewrites a prompt, and writes no
-  file in `answers.d`. A failure in its own bookkeeping is caught and the result is
+  file in `answers.d`. One hook may hand something else to `next` than it was given, and
+  only while the prompts switch is on: `turn.step`, with the model or effort you picked
+  (below). A failure in its own bookkeeping is caught and the result is
   passed through regardless.
 - What it may call is pinned. `Scripts/test/mod-test.sh` runs `claude plugin validate
   --json --strict` in CI and fails if its hooks or calls leave this list:
   hooks `session.start`, `session.end`, `session.measure`, `turn.complete`,
-  `agent.spawn`, `tool.check`, `tool.call`, `ui.render` (the `AbovePrompt` band);
+  `agent.spawn`, `tool.check`, `tool.call`, `ui.render` (the `AbovePrompt` band), and, registered
+  only in a session that starts with the prompts switch on, `turn.step` and `command.run`
+  (which only notices that you typed `/effort` or `/model`);
   calls `env.get` (`AGENTBAR_HOME`, `HOME`), `fs.read/write/list/exists/stat`,
   `session.id/cwd/usage`, `clock.now/after/every`, `ui.resolve/invalidate`,
-  `prompt.submit` (only a prompt from your paired iPhone, below), and
+  `prompt.submit` (only a prompt from your paired iPhone, below), `session.compact`,
+  `session.model`, `config.list` (which models the session offers) and `ui.log` (one line
+  saying what was changed), all four only for a control, and
   `process.run` — only `/usr/bin/open agentbar://focus?…`, from the band's Jump
   button, which can focus a terminal and nothing else (CLAUDE.md rule 2). No network.
 - What it reads is AgentBar's own folder: `state.d/` (its own session's row, to know
@@ -395,7 +402,7 @@ listens on TCP 47831 and answers only a phone it was paired with.
   others, and every other act asks for its own. So somebody you hand the phone to within
   those minutes, with the app open, can go on typing at that desk, and a Return there can
   answer the program's own question.
-  **Deny, Stop and keep-awake are not signed**: someone holding your unlocked phone can
+  **Deny, Stop, also of one agent, and keep-awake are not signed**: someone holding your unlocked phone can
   stop your agents, not let them do anything. A Deny that also says what to do instead is
   an instruction, and is signed like a prompt. So is an answer to an agent's question in
   your own words instead of one of its options.
@@ -410,6 +417,19 @@ listens on TCP 47831 and answers only a phone it was paired with.
   Anything already running as you could write that file and `mods/config.json` too, and
   so prompt a session that has the mod; it could equally edit Claude Code's own
   settings, so this is not a boundary AgentBar claims to hold.
+- **A control** changes a running session: its effort, its model, or its conversation
+  compacted. Behind the same switch as prompts, from the phone signed and under the same
+  Face ID; taking back one that still waits is not signed, because that is a brake. A click in
+  a row's right-click menu on the Mac is the other way, and no link, rule or agent can ask
+  for one. It is a word from a closed list, looked up in what that session itself offers,
+  by the Mac and again by the mod, and never reaches a command line. For **Claude Code**
+  it takes the road of a prompt (`prompts.d`, once, a minute at most) and the mod sends that
+  model or effort in the session's own requests; nothing is saved as a default and limits
+  your organization set still hold for effort. For **Codex** AgentBar connects to the
+  server Codex itself runs its sessions in, over its Unix socket in `~/.codex` (only one
+  your user owns), says `initialize`, `thread/loaded/list`, `thread/read`, `model/list`,
+  `thread/settings/update` with a model or an effort and nothing else, and
+  `thread/compact/start`, and starts no server itself. Each is a ledger row (`control`).
 - **Memory on the iPhone** (`AgentMemoryStore`) shows the files your agents read about you
   and your projects ([docs/memory.md](docs/memory.md) lists them) and lets you change them.
   It has its own switch, which follows the prompts' one until you set it, because an
@@ -420,6 +440,22 @@ listens on TCP 47831 and answers only a phone it was paired with.
   or a repository links to from outside is read only. Text that looks like a secret is
   covered before it is sent, and that file cannot be changed from the phone. The cover is
   made of patterns: a password that looks like an ordinary word gets through to your phone.
+- **An Apple Watch** talks to the iPhone app and never to the Mac. It holds no key. It is sent
+  the words it shows, and a request's own text only if the person lets notifications say it.
+  It can ask for two things, **Deny** and **Stop**, which need no Face ID on the iPhone either.
+  The iPhone takes each once, within 20 seconds, asks the Mac what waits now, and denies only
+  the request whose every word is the one that was shown. There is no Allow, no answer and no
+  resume on it ([docs/watch.md](docs/watch.md)).
+- **Old conversations on the iPhone** (`OldTalks`) searches what you and your agents said, in
+  every Claude Code and Codex transcript on this Mac, and in what AgentBar noted of the
+  others for its 30 days. It is part of **Prompts and tasks from the iPhone**, because who may
+  tell an agent what to do could have it read them out. The Mac looks, and only the lines that match are sent: at most 30, then the page of the
+  conversation you open. The phone names a conversation by an id the Mac works out again from
+  the files that are there, never by a path, and nothing but those transcripts can be opened.
+  Hits and pages have the same cover as memory, put on before a line is shortened, and what is
+  covered cannot be searched for, so a secret cannot be guessed letter by letter. The cover is
+  made of patterns here too. No index is made, nothing found is written down on either side,
+  and the same search on the Mac needs no switch because nothing leaves it.
 - **The log** is sentences made from the ledger and the history, with the same cover.
 - **Preview of local pages** (`PhonePreview`) has its own switch, off by default. It
   carries single HTTP requests to `localhost` on this Mac, and only to a port that a
@@ -443,9 +479,33 @@ listens on TCP 47831 and answers only a phone it was paired with.
   argument, quoted in the one place AgentBar quotes; `!` and `/` are refused as for a
   prompt. Nothing starts while everything is stopped, nothing goes on the clipboard, and
   no key is typed.
+  A **model** may be named with it, only from the list in `AgentModels`: a name that is not on
+  it starts nothing. It goes as two arguments of their own (`--model`, the Mac's own copy of
+  the name).
+- **A photo** you add to a prompt or a new task is made small and drawn again on the phone,
+  so where, when and with what it was taken does not leave it. It goes with the prompt under
+  the same signature and switch. The Mac treats it like marks on a picture (below): 480 KB at
+  most, drawn again, `~/.agentbar/marks/` (0700, the file 0600), and gone when nobody took the
+  prompt, after a week, or as the forty-first. The agent gets the path as text and may ask you
+  before it reads it. The photo picker is the system's and shows the app only the one you
+  choose; the camera opens only on **Take a photo**, and iOS asks for it then, unless you
+  allowed it to scan the pairing code.
 - **A conversation** is read from the session's own transcript only while a phone has it
   open, and sent over that connection. Its last 60 lines, control and invisible
   characters removed.
+- **What an agent changed** (`PhoneChanges`) is worked out only while a conversation is open,
+  from Rewind's own snapshots; nothing in your repository is written. The phone gets the names
+  and counts of the files your project changed since the turn began, and the lines of one
+  file when you open it, never by a path of its own: only a file on the list it was given. What
+  looks like a secret is covered as in a memory. A file that is one by its name (`.env`,
+  `*.pem`, `credentials`…) or holds a private key is listed without its lines, and so is one
+  with more than 1,500 changed lines. Files your `.gitignore` names are not in it at all.
+- **Stopping one agent** (`StopOne`) writes `stops.d/<session>.json`, which that session's hook
+  reads, and in the background presses Escape at that one desk. It can only refuse: no other
+  session is touched, and only a prompt a person wrote to that session lifts it. AgentBar
+  never lifts it by itself, and no link, rule or agent output stops or resumes anything. One
+  limit: an agent that wakes itself on a timer with ordinary words, as Claude Code's `/loop`
+  does, looks like a person writing, and carries on when that time comes.
 - **Notifications** need an Apple push key you add yourself (Settings ▸ iPhone App ▸ Advanced), or a
   relay that holds one. What a notification says is sealed on the Mac with a key derived
   from the pairing and opened on the phone. Apple, and the relay, see: the phone's push
@@ -453,8 +513,13 @@ listens on TCP 47831 and answers only a phone it was paired with.
   Deny can be offered, two hashes keyed by the pairing for grouping and replacing, and
   the line "Something happened on your Mac". A **Live Activity** is different: iOS draws
   it itself, so its counts (working, waiting), whether everything is stopped, three times,
-  and which agents they are (`claude`, `codex`; four at most, for their mascots) are
-  readable to Apple. No project, command or path is in it. With several Macs paired, the
+  which agents they are (`claude`, `codex`; four at most, for their mascots), what kind of
+  thing the first request wants (`command`, `question`), one of the hashes above for it, and
+  a usage limit once it is at 90% are readable to Apple. No project, command or path is in it.
+  **Deny in the opened Dynamic Island** is a notification's Deny: unsigned, for the one
+  request whose hash is shown, checked again by the Mac and in the ledger as `phone`. It is
+  offered only when a single request waits and never on the lock screen, and there is no
+  Allow and no Stop there. A link that opens a request only shows it. With several Macs paired, the
   phone keeps one opening key for each and drops it with its Mac. What you want to be
   told about is kept with the pairing and goes with it.
 - **The push key** (`.p8`) is kept in this Mac's Keychain, for this device only, and is
@@ -473,7 +538,8 @@ listens on TCP 47831 and answers only a phone it was paired with.
   in the app's own container. The last picture of each Mac (for a day, without anything
   that waits for an answer, and without prompts, commands or recaps when the phone has no
   passcode), the last recaps, and the tasks you sent or were writing (the last 20 and
-  those you keep; delete them under New task ▸ Sent before) are in files that iOS keeps
+  those you keep; delete them under New task ▸ Sent before), and what you began to write to a
+  session, with its photo (until it is sent, two weeks at most), are in files that iOS keeps
   encrypted while the phone is locked and leaves out of backups. They go when the Mac is
   forgotten.
 - **Lost phone:** Settings ▸ iPhone App ▸ Remove. It is cut off at once.
@@ -504,6 +570,25 @@ picture into AgentBar. What it hands over is treated as hostile:
   (0700, the file 0600) under a name AgentBar makes. The agent is told the path and nothing of the
   picture's title, which is an agent's text. It goes when the prompt was not taken, after a
   week, or as the forty-first. Any program running as you can read it, as with a prompt.
+
+### Pull requests
+
+**Settings ▸ General ▸ Show each branch's pull request** (`PullRequests`) is off until you
+switch it on, because it is traffic AgentBar does not otherwise make. On, AgentBar runs your
+own GitHub CLI: `gh pr list` for the branch of a session, and nothing else. It reads. It
+cannot merge, comment, push or change anything, and no link, rule or agent can switch it on.
+
+- **What goes out** is the repository's name and the branch's, to the GitHub host you are
+  signed in to with `gh`, and from there back come the number, the state and the checks.
+  AgentBar never reads or passes on the token. A host `gh` is not signed in to is not asked.
+- **When:** only for a session that is on screen, here or on a connected iPhone, in the
+  background, at most every five minutes for a branch, with ten seconds to answer. Without
+  `gh`, or signed out, nothing runs. It cannot ask you anything, and no hook waits for it.
+- **The repository** is read from the project's own `.git/config`; an address that is not
+  plainly `host/owner/name` is not asked about. Any program running as you, an agent too, can
+  edit that file, so it can choose which repository on that host is asked.
+- **The link** is opened only by your click, and only when it is `https`, on that same host,
+  that repository and that number. Nothing an agent wrote becomes a link.
 
 ### Sharing a local page
 

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One push as Apple takes it: where to, what kind, and a payload in which nothing says
@@ -57,7 +56,8 @@ struct ApplePush: Equatable {
     enum ActivityEvent: String { case start, update, end }
 
     /// iOS reads the state itself, so it cannot be sealed: it holds counts and times.
-    static func activity(_ event: ActivityEvent, _ state: FleetState, now: Date, stale: Date) -> Data? {
+    /// `rings` opens the island and sounds, for a request that has no notification.
+    static func activity(_ event: ActivityEvent, _ state: FleetState, rings: Bool = false, now: Date, stale: Date) -> Data? {
         guard let content = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) else { return nil }
         var aps: [String: Any] = ["timestamp": Int(now.timeIntervalSince1970), "event": event.rawValue, "content-state": content]
         switch event {
@@ -70,18 +70,16 @@ struct ApplePush: Equatable {
         case .update:
             aps["stale-date"] = Int(stale.timeIntervalSince1970)
             aps["relevance-score"] = state.waiting > 0 ? 100 : 50
-        case .end: aps["dismissal-date"] = Int(now.timeIntervalSince1970) + 300
+            if event == .update, rings { aps["alert"] = ["title": "AgentBar", "body": LinkPushSeal.cover, "sound": "default"] }
+        // It has said "All finished" for a while by then.
+        case .end: aps["dismissal-date"] = Int(now.timeIntervalSince1970) + 60
         }
         return json(["aps": aps])
     }
 
     static let widgetsChanged = json(["aps": ["content-changed": true]]) ?? Data()
 
-    /// The same for the same thing, and a stranger to Apple: keyed with the phone's own key.
-    static func hashed(_ s: String, key: Data) -> String {
-        HMAC<SHA256>.authenticationCode(for: Data(s.utf8), using: SymmetricKey(data: key)).prefix(16)
-            .map { String(format: "%02x", $0) }.joined()
-    }
+    static func hashed(_ s: String, key: Data) -> String { LinkPushSeal.hashed(s, key: key) }
 
     private static func json(_ o: [String: Any]) -> Data? { try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]) }
 }
@@ -98,6 +96,12 @@ struct FleetState: Codable, Equatable {
     var awakeUntil: Date?
     /// The mascots on the lock screen: ids of agents, who waits first. Four have room.
     var crew: [String]?
+    /// The request that has waited longest: `LinkPushSeal.hashed`, so it differs for each phone.
+    var ask: String?
+    /// What it wants, a `LinkAsk.Kind`.
+    var wants: String?
+    var limit: Int?
+    var limitBy: String?
     var asOf: Date
 
     var busy: Bool { working + waiting > 0 }
@@ -105,10 +109,33 @@ struct FleetState: Codable, Equatable {
     func reads(like o: FleetState) -> Bool { var a = self; a.asOf = o.asOf; return a == o }
 
     static func make(sessions: [Session], requests: [ApprovalRequest], paused: Bool, awakeUntil: Date?, now: Date) -> FleetState {
-        let live = sessions.filter(\.started), waiting = live.filter(\.state.waitsOnHuman).count
-        return FleetState(working: live.filter(\.state.isWorking).count, waiting: waiting, paused: paused,
-                          waitingSince: waiting > 0 ? requests.map(\.ts).min().map { Date(timeIntervalSince1970: $0) } : nil,
-                          awakeUntil: awakeUntil,
-                          crew: Array((live.filter(\.state.waitsOnHuman) + live.filter(\.state.isWorking)).map(\.agentID).prefix(4)), asOf: now)
+        let live = sessions.filter(\.started), waits = live.filter(\.state.waitsOnHuman)
+        let first = waits.isEmpty ? nil : requests.min { $0.ts < $1.ts }
+        // Whose request is named stands first.
+        let crew = waits.filter { $0.id == first?.sessionId } + waits.filter { $0.id != first?.sessionId } + live.filter(\.state.isWorking)
+        return FleetState(working: live.filter(\.state.isWorking).count, waiting: waits.count, paused: paused,
+                          waitingSince: first.map { Date(timeIntervalSince1970: $0.ts) }, awakeUntil: awakeUntil,
+                          crew: crew.map { plain($0.agentID) }.prefix(4).map { $0 }, wants: first.map { PhoneSnapshot.ask($0, project: "").kind.rawValue }, asOf: now)
+    }
+
+    /// An agent's id as it may be read on the way. A bridge can make up any it likes; one that
+    /// is not a short plain word goes as nobody's.
+    static func plain(_ id: String) -> String {
+        id.count <= 24 && !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") } ? id : "other"
+    }
+
+    /// For one phone: which request, by a hash only that phone can match.
+    func naming(_ id: String?, key: Data) -> FleetState {
+        var s = self
+        s.ask = waiting > 0 ? id.map { LinkPushSeal.hashed($0, key: key) } : nil
+        return s
+    }
+
+    /// The fullest limit, once it is nearly used up. By "Provider|window", as `limitEvents` keeps them.
+    func warning(_ limits: [String: Double]) -> FleetState {
+        guard let w = limits.max(by: { $0.value < $1.value }), w.value >= 90 else { return self }
+        var s = self
+        s.limit = Int(min(100, w.value)); s.limitBy = Self.plain(String(w.key.prefix { $0 != "|" }).lowercased())
+        return s
     }
 }

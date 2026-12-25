@@ -53,6 +53,11 @@ struct ModReport: Equatable {
     var ended = false
     var context: Context?
     var rateLimits: [RateLimit] = []
+    /// When an answer brought `rateLimits` (since 1.78): a session left open writes its
+    /// file for other reasons too, and that does not make its percentages any newer.
+    var limitsAt: TimeInterval?
+    /// How new the limits are; an older mod says only when it wrote.
+    var limitsTime: TimeInterval { min(limitsAt ?? ts, ts) }
     var subagents = 0
     /// The subagents behind `subagents`, oldest first (since 1.60.0).
     var agents: [Subagent] = []
@@ -65,6 +70,8 @@ struct ModReport: Equatable {
     var held: Held?
     /// It takes prompts handed over by the paired iPhone (`prompts.d`).
     var prompts = false
+    /// What it says of effort, model and compaction, while it takes prompts.
+    var control: Control?
 
     /// One subagent at work: its kind, its task in the Agent call's own few words,
     /// its model, and since when.
@@ -74,6 +81,30 @@ struct ModReport: Equatable {
         var model = ""
         var background = false
         var since: TimeInterval = 0
+    }
+
+    struct Control: Equatable {
+        struct Item: Equatable { var kind: LinkControl.Kind; var value: String? }
+        struct End: Equatable {
+            var id: String
+            var item: Item
+            var ok: Bool
+            var why = ""
+            var ts: TimeInterval = 0
+            var before: Int?
+            var after: Int?
+        }
+        /// It can change the model and the effort, not only compact.
+        var tunes = false
+        var models: [String] = []
+        /// As Claude Code asks for them, and as they go out instead.
+        var model = ""
+        var effort = ""
+        var pickedModel: String?
+        var pickedEffort: String?
+        var waits: [Item] = []
+        var compacting = false
+        var last: End?
     }
 
     struct Held: Equatable {
@@ -126,12 +157,15 @@ struct ModReport: Equatable {
         r.context = context(o["context"])
         r.rateLimits = (o["rate_limits"] as? [Any] ?? []).prefix(maxRateLimits)
             .compactMap(rateLimit)
+        let limitsAt = Session.plausibleTime(o["limits_at"])
+        if limitsAt > 0 { r.limitsAt = limitsAt }
         r.subagents = int(o["subagents"]).map { min(max($0, 0), 999) } ?? 0
         r.agents = (o["agents"] as? [Any] ?? []).prefix(8).compactMap(subagent)
         r.failedAgents = int(o["failed_agents"]).map { min(max($0, 0), 999) } ?? 0
         if let c = number(o["cost_usd"]), c >= 0, c < 1e6 { r.costUsd = c }
         r.held = held(o["held"])
         r.prompts = bool(o["prompts"])
+        if r.prompts { r.control = control(o["controls"]) }
         var seen = Set<String>()
         // The newest end of the ring: a file listing more than the mod keeps
         // loses the oldest, the way the mod's own ring would have.
@@ -157,6 +191,37 @@ struct ModReport: Equatable {
         if let t = number(o["tokens"]), t >= 0, t < 1e9 { c.tokens = Int(t) }
         if let w = number(o["window"]), w > 0, w < 1e9 { c.window = Int(w) }
         return c.percent == nil && c.tokens == nil && c.window == nil ? nil : c
+    }
+
+    /// A model's or a level's name: short, and nothing that is not one.
+    static func word(_ any: Any?) -> String? {
+        guard let s = any as? String, !s.isEmpty, s.count <= 64,
+              s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._:/@[]".contains($0)) }) else { return nil }
+        return s
+    }
+
+    private static func control(_ any: Any?) -> Control? {
+        guard let o = any as? [String: Any] else { return nil }
+        func item(_ any: Any?) -> Control.Item? {
+            guard let o = any as? [String: Any], let k = (o["kind"] as? String).flatMap(LinkControl.Kind.init) else { return nil }
+            return .init(kind: k, value: word(o["value"]))
+        }
+        func tokens(_ any: Any?) -> Int? { number(any).flatMap { $0 >= 0 && $0 < 1e9 ? Int($0) : nil } }
+        var c = Control()
+        c.tunes = bool(o["tunes"])
+        c.models = (o["models"] as? [Any] ?? []).prefix(8).compactMap(word)
+        c.model = word(o["model"]) ?? ""
+        c.effort = word(o["effort"]) ?? ""
+        let picked = o["picked"] as? [String: Any]
+        c.pickedModel = word(picked?["model"])
+        c.pickedEffort = word(picked?["effort"])
+        c.waits = (o["waits"] as? [Any] ?? []).prefix(3).compactMap(item)
+        c.compacting = bool(o["compacting"])
+        if let l = o["last"] as? [String: Any], let i = item(l) {
+            c.last = .init(id: text(l["id"], cap: 64), item: i, ok: bool(l["ok"]), why: text(l["why"], cap: 32),
+                           ts: Session.plausibleTime(l["ts"]), before: tokens(l["before"]), after: tokens(l["after"]))
+        }
+        return c
     }
 
     private static func held(_ any: Any?) -> Held? {

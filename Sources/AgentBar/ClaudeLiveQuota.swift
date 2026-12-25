@@ -51,7 +51,8 @@ final class ClaudeLiveQuota {
     func update(_ reports: [ModReport], now: Date = Date()) {
         let withLimits = reports.filter { !$0.rateLimits.isEmpty }
         lock.lock()
-        if let newest = withLimits.max(by: { $0.ts < $1.ts }), newest.ts >= lastKnown?.ts ?? 0 {
+        if let newest = withLimits.max(by: { $0.limitsTime < $1.limitsTime }),
+           newest.limitsTime >= lastKnown?.limitsTime ?? 0 {
             lastKnown = newest
         }
         current = withLimits
@@ -80,12 +81,12 @@ final class ClaudeLiveQuota {
     static func snapshot(from reports: [ModReport], now: Date) -> ClaudeQuota.Snapshot? {
         let t = now.timeIntervalSince1970
         // A report from the future is a clock that is wrong, not news from later.
-        let fresh = reports.filter { t - $0.ts < maxAge && $0.ts - t < 300 }
-        for report in fresh.sorted(by: { $0.ts > $1.ts }) {
+        let fresh = reports.filter { t - $0.limitsTime < maxAge && $0.limitsTime - t < 300 }
+        for report in fresh.sorted(by: { $0.limitsTime > $1.limitsTime }) {
             let w = windows(report.rateLimits, now: now)
             if !w.isEmpty {
                 return ClaudeQuota.Snapshot(windows: w, account: nil,
-                                            at: Date(timeIntervalSince1970: report.ts))
+                                            at: Date(timeIntervalSince1970: report.limitsTime))
             }
         }
         return nil

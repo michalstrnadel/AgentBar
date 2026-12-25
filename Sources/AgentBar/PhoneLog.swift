@@ -65,6 +65,7 @@ enum PhoneLog {
         func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
         var kind = LinkEvent.Kind.alarm, title = "", seconds: Double?
         switch r.event {
+        case "stop" where d["session"] != nil: (kind, title) = (.stopped, "Stopped one agent")
         case "stop":
             (kind, title) = (.stopped, PauseSwitch.tripped(r.via) ?? "Stopped every agent")
         case "resume":
@@ -76,6 +77,7 @@ enum PhoneLog {
         case "prompt":
             let text = clean(d["text"] as? String ?? "")
             (kind, title) = d["started"] == nil ? (.prompt, "Sent “\(text)”") : (.started, text.isEmpty ? "Started an agent" : "Started “\(text)”")
+        case "control": (kind, title) = (.prompt, d["change"] as? String ?? "Changed an agent")
         case "awake":
             let c = d["change"] as? String ?? ""
             (kind, title) = (.awake, c == "off" ? "Let the Mac sleep" : c.hasPrefix("on") ? "Asked the Mac to stay awake" : "Kept the Mac awake longer")

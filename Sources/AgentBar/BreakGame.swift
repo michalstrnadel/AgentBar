@@ -439,5 +439,6 @@ struct SplitMix64: Equatable {
     }
 
     /// In [0, 1).
-    mutating func unit() -> Double { Double(next() >> 11) / Double(1 << 53) }
+    /// Not `1 << 53`: an older Apple Watch has a 32-bit `Int`, where that is nothing.
+    mutating func unit() -> Double { Double(next() >> 11) / 0x1p53 }
 }

@@ -56,4 +56,23 @@ extension LauncherPanel {
         if s.entrypoint == "cloud" { return "⏎ opens \(name) where it runs" }
         return "⏎ jumps to \(name)" + (s.state.waitsOnHuman ? " — what it asks goes back to its terminal" : "")
     }
+
+    // MARK: - Old conversations
+
+    /// Not a list under the field: that would read every transcript at each letter of a task.
+    func findButton() -> NSButton {
+        let b = NSButton(title: "Search old conversations  ⌘F", target: self, action: #selector(findOld))
+        b.isBordered = false
+        b.font = .systemFont(ofSize: 11)
+        b.contentTintColor = .secondaryLabelColor
+        b.toolTip = "Look for these words in what you and your agents have said"
+        return b
+    }
+
+    /// With what is typed, unless somebody else wrote it.
+    @objc func findOld() {
+        let words = fromLink || handedFrom != nil ? "" : field.stringValue
+        close()
+        WrapWindow.shared.showFind(words)
+    }
 }

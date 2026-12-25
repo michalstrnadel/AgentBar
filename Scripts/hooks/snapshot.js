@@ -9,7 +9,9 @@
 //   <root>/snapshots/<repo-id>.git    a shadow git repository; GIT_WORK_TREE is the
 //                                     project. Points are commits on refs/heads/timeline.
 //   <root>/snapshots/<repo-id>.tape   JSONL, one line per shell command seen, redacted.
-//   <root>/snapshots/<repo-id>.json   {top, lastPoint, lastTs, lastReason}, for the app.
+//   <root>/snapshots/<repo-id>.json   {top, lastPoint, lastTs, lastReason, common, ...},
+//                                     for the app and for the cleaning (`clean`).
+//   <root>/snapshots/.clean.json      what the last cleaning did and what is left.
 //
 // The rules it keeps:
 //   - The project's own .git is never written. The one call into it is
@@ -32,8 +34,15 @@ const SNAP_DIR = path.join(ROOT, "snapshots");
 const OFF_FILE = path.join(ROOT, "rewind-off");
 const DEFAULT_BUDGET_MS = 300;
 const STALE_LOCK_MS = 60 * 1000;
+const DAY_MS = 86400000;
+
+// How long points are kept, and what every project's store may take together.
 const RETENTION_DAYS = 14;
-const CAP_BYTES = 2 * 1024 * 1024 * 1024;
+// A folder that is gone and was made to go: a linked worktree whose repository is
+// still here (its commits are in that repository; only what was never committed is
+// lost), or a system temporary folder. Three days outlast a weekend.
+const SHORT_RETENTION_DAYS = 3;
+const LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 
 // Heavy, regenerable trees. The project's own .gitignore files apply as well,
 // because they live in the work tree; these are for projects that forgot.
@@ -42,6 +51,14 @@ const EXCLUDES = [
   "DerivedData/", ".next/", ".nuxt/", ".turbo/", ".gradle/", "Pods/", ".cache/",
   ".DS_Store", "*.pyc",
 ];
+
+// The bytes as they are on disk, whatever the project's .gitattributes say: no line
+// endings changed, no filter run. With Git LFS switched on for the whole Mac, a plain
+// `git add` put a pointer in the store and the file itself in `<store>/lfs`, where no
+// pruning reached it and where a restore needed git-lfs on the PATH.
+// Points taken this way say `raw` in their body; older ones are read back with the
+// filters they were written with (`restore`).
+const RAW_ATTRIBUTES = "* -text !eol -filter -ident !working-tree-encoding\n";
 
 // ---------------------------------------------------------------- git plumbing
 
@@ -58,13 +75,13 @@ function cleanEnv(extra = {}) {
   return Object.assign(env, extra);
 }
 
-function git(args, { env, cwd, deadline, input } = {}) {
-  const timeout = deadline ? Math.max(1, deadline - Date.now()) : 120000;
+function git(args, { env, cwd, deadline, input, timeoutMs = 120000, encoding = "utf8" } = {}) {
+  const timeout = deadline ? Math.max(1, deadline - Date.now()) : timeoutMs;
   const r = cp.spawnSync("git", [
     "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
     "-c", "core.quotepath=off", "-c", "advice.addEmbeddedRepo=false",
     "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", ...args,
-  ], { env, cwd, input, timeout, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, encoding: "utf8" });
+  ], { env, cwd, input, timeout, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, encoding });
   const timedOut = !!(r.error && r.error.code === "ETIMEDOUT");
   return { ok: r.status === 0 && !r.error, out: r.stdout || "", err: r.stderr || "", timedOut };
 }
@@ -72,6 +89,11 @@ function git(args, { env, cwd, deadline, input } = {}) {
 // ---------------------------------------------------------------- repositories
 
 const repoId = (top) => crypto.createHash("sha256").update(top).digest("hex").slice(0, 16);
+
+function storeFor(top, id) {
+  return { top, id, shadow: path.join(SNAP_DIR, id + ".git"),
+           tape: path.join(SNAP_DIR, id + ".tape"), meta: path.join(SNAP_DIR, id + ".json") };
+}
 
 // The project a cwd belongs to, or null. Only a git work tree counts, and never the
 // home directory or / themselves: a shadow of a home is a disk-filler, not a net.
@@ -85,13 +107,7 @@ function repoFor(cwd, deadline) {
   let top = r.out.trim();
   try { top = fs.realpathSync(top); } catch { return null; }
   if (!top || top === "/" || top === fs.realpathSync(os.homedir())) return null;
-  const id = repoId(top);
-  return {
-    top, id,
-    shadow: path.join(SNAP_DIR, id + ".git"),
-    tape: path.join(SNAP_DIR, id + ".tape"),
-    meta: path.join(SNAP_DIR, id + ".json"),
-  };
+  return storeFor(top, repoId(top));
 }
 
 // A repo from its id, for callers that have no cwd (the app's report, --purge).
@@ -99,8 +115,7 @@ function repoById(id) {
   if (!/^[0-9a-f]{16}$/.test(id || "")) return null;
   const meta = readJSON(path.join(SNAP_DIR, id + ".json"));
   if (!meta || !meta.top) return null;
-  return { top: meta.top, id, shadow: path.join(SNAP_DIR, id + ".git"),
-           tape: path.join(SNAP_DIR, id + ".tape"), meta: path.join(SNAP_DIR, id + ".json") };
+  return storeFor(meta.top, id);
 }
 
 function shadowEnv(repo) {
@@ -123,15 +138,91 @@ function ensureShadow(repo, deadline) {
   ensureSnapDir();
   if (fs.existsSync(path.join(repo.shadow, "HEAD"))) return true;
   const env = cleanEnv();
-  if (!git(["init", "--bare", "-q", repo.shadow], { env, deadline }).ok) return false;
+  if (!git(["init", "--bare", "-q", "--template=", repo.shadow], { env, deadline }).ok) return false;
   const cfg = (k, v) => git(["--git-dir", repo.shadow, "config", k, v], { env, deadline });
   cfg("core.bare", "false");
   cfg("gc.auto", "0");
   cfg("core.logAllRefUpdates", "false");
   fs.mkdirSync(path.join(repo.shadow, "info"), { recursive: true });
   fs.writeFileSync(path.join(repo.shadow, "info", "exclude"), EXCLUDES.join("\n") + "\n");
+  fs.writeFileSync(attributes(repo), RAW_ATTRIBUTES);
   writeMeta(repo, {});
   return true;
+}
+
+const attributes = (repo) => path.join(repo.shadow, "info", "attributes");
+const isRaw = (repo) => fs.existsSync(attributes(repo));
+
+// A store from before raw points. Its index holds what the filters made of the files
+// and would go on doing so for every file that does not change, so it is built anew,
+// unless the project has no attributes and the filters never had a say. That reads
+// the whole project, so only the detached turn snapshot does it, under its lock.
+function makeRaw(repo) {
+  const names = git(["ls-files", "-z"], { env: shadowEnv(repo), cwd: repo.shadow });
+  if (!names.ok || names.out.split("\0").some((n) => path.basename(n) === ".gitattributes")) {
+    try { fs.unlinkSync(path.join(repo.shadow, "index")); } catch {}
+  }
+  fs.mkdirSync(path.dirname(attributes(repo)), { recursive: true });
+  fs.writeFileSync(attributes(repo), RAW_ATTRIBUTES);
+}
+
+// What the cleaning has to know about a folder that may be gone by then: the git
+// directory it shares with its other worktrees, whether it is one of them, and the
+// disk it is on when that is not the home's. File reads only, no git.
+function origin(top) {
+  const out = {};
+  try {
+    const dot = path.join(top, ".git");
+    let dir = dot;
+    if (!fs.statSync(dot).isDirectory()) {
+      dir = path.resolve(top, fs.readFileSync(dot, "utf8").replace(/^gitdir:/, "").trim());
+      try {
+        dir = path.resolve(dir, fs.readFileSync(path.join(dir, "commondir"), "utf8").trim());
+        out.linked = true;
+      } catch {} // a submodule: a repository of its own
+    }
+    out.common = fs.realpathSync(dir);
+  } catch {}
+  try {
+    const dev = fs.statSync(top).dev;
+    if (dev !== fs.statSync(os.homedir()).dev && dev !== fs.statSync("/").dev) {
+      let at = top;
+      while (fs.statSync(path.dirname(at)).dev === dev) at = path.dirname(at);
+      out.mount = at;
+    }
+  } catch {}
+  return out;
+}
+
+// The first point of a worktree is a whole copy of a project that another store of
+// the same repository mostly has. Its object files are hard-linked, the way
+// `git clone --local` does it: git never changes an object file, only adds and
+// removes, so each store stays whole on its own whatever happens to the others or
+// to the repository. `git add` still writes every object that is missing, so a
+// half-finished linking costs space, never a point.
+function linkFromSibling(repo) {
+  const { common } = origin(repo.top);
+  if (!common) return;
+  let best = null, bestTs = 0;
+  for (const r of repos()) {
+    if (r.id === repo.id) continue;
+    const m = readJSON(r.meta) || {};
+    if ((m.common || path.join(r.top, ".git")) === common && m.lastTs > bestTs) { best = r; bestTs = m.lastTs; }
+  }
+  if (!best) return;
+  const from = path.join(best.shadow, "objects"), to = path.join(repo.shadow, "objects");
+  for (const dir of fs.readdirSync(from)) {
+    if (!/^([0-9a-f]{2}|pack)$/.test(dir)) continue;
+    let names = [];
+    try { names = fs.readdirSync(path.join(from, dir)).filter((n) => !n.startsWith("tmp_") && !n.startsWith(".")); } catch { continue; }
+    // git finds a pack by its .idx, so that comes last.
+    names.sort((a, b) => a.endsWith(".idx") - b.endsWith(".idx"));
+    fs.mkdirSync(path.join(to, dir), { recursive: true });
+    for (const n of names) {
+      if (n.endsWith(".idx") && !fs.existsSync(path.join(to, dir, n.slice(0, -4) + ".pack"))) continue;
+      try { fs.linkSync(path.join(from, dir, n), path.join(to, dir, n)); } catch {}
+    }
+  }
 }
 
 // ---------------------------------------------------------------- small files
@@ -151,8 +242,14 @@ function writeMeta(repo, fields) {
   try { writeAtomic(repo.meta, JSON.stringify(Object.assign(prev, { top: repo.top }, fields)) + "\n"); } catch {}
 }
 
+const isAlive = (pid) => {
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+};
+
 // One snapshot per repository at a time. A lock left by a process that was killed
 // (a timed-out snapshot) is stale after a minute, and so is git's own index.lock.
+// While its process lives it holds for ten: a big project's first point takes a while.
 function lock(repo) {
   const file = path.join(repo.shadow, "agentbar.lock");
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -162,7 +259,8 @@ function lock(repo) {
     } catch (e) {
       if (e.code !== "EEXIST") return null;
       try {
-        if (Date.now() - fs.statSync(file).mtimeMs < STALE_LOCK_MS) return null;
+        const age = Date.now() - fs.statSync(file).mtimeMs;
+        if (age < STALE_LOCK_MS || (age < 10 * STALE_LOCK_MS && isAlive(Number(fs.readFileSync(file, "utf8"))))) return null;
         fs.unlinkSync(file);
         const idx = path.join(repo.shadow, "index.lock");
         if (fs.existsSync(idx)) fs.unlinkSync(idx);
@@ -188,6 +286,9 @@ function snapshot({ cwd, repo, session = "", agent = "", reason = "turn", cmd, b
   const env = shadowEnv(repo);
   try {
     const o = { env, cwd: repo.top, deadline };
+    // Nothing waits on the detached snapshot, so what takes longer is done there.
+    if (!deadline && !isRaw(repo)) makeRaw(repo);
+    if (!deadline && !fs.existsSync(path.join(repo.shadow, "index"))) { try { linkFromSibling(repo); } catch {} }
     const add = git(["add", "-A", "--ignore-errors", "--", "."], o);
     if (add.timedOut) return abandon(repo);
     const tree = git(["write-tree"], o);
@@ -202,6 +303,7 @@ function snapshot({ cwd, repo, session = "", agent = "", reason = "turn", cmd, b
     const ts = Date.now();
     const body = { session, agent, reason, ts };
     if (cmd) body.cmd = redact(cmd);
+    if (isRaw(repo)) body.raw = true;
     const title = [reason, agent || "?", (session || "").slice(0, 8)].filter(Boolean).join(" · ");
     const commit = git(["commit-tree", treeId, ...(headId ? ["-p", headId] : []), "-F", "-"],
       Object.assign({}, o, { input: `${title}\n\n${JSON.stringify(body)}\n` }));
@@ -209,7 +311,7 @@ function snapshot({ cwd, repo, session = "", agent = "", reason = "turn", cmd, b
     const point = commit.out.trim();
     const upd = git(["update-ref", "refs/heads/timeline", point, ...(headId ? [headId] : [])], o);
     if (!upd.ok) return upd.timedOut ? abandon(repo) : { skipped: "error", error: upd.err.trim() };
-    writeMeta(repo, { lastPoint: point, lastTs: ts, lastReason: reason });
+    writeMeta(repo, Object.assign({ lastPoint: point, lastTs: ts, lastReason: reason }, origin(repo.top)));
     return { point, tree: treeId, repo: repo.id };
   } finally {
     release();
@@ -474,7 +576,9 @@ function nameStatus(repo, from, to) {
 }
 
 function numstat(repo, from, to) {
-  const r = git(["diff-tree", "-r", "--no-renames", "--numstat", from, to], { env: shadowEnv(repo), cwd: repo.top });
+  // A file that only moved is one file and no lines, here and in `fileStat`. A restore
+  // goes by `nameStatus`, where it is two.
+  const r = git(["diff-tree", "-r", "-M", "--numstat", from, to], { env: shadowEnv(repo), cwd: repo.top });
   let added = 0, removed = 0, files = 0;
   if (!r.ok) return null;
   for (const line of r.out.split("\n")) {
@@ -502,24 +606,81 @@ function changes({ cwd, session }) {
 
 // The same diff, file by file: what the Session page lists. Paths come out of git
 // with -z, so a name with a tab or a quote in it is not mangled. At most `max`
-// files are listed; the totals still count every one.
+// files are listed; the totals still count every one. A moved file says where it `was`.
 function fileStat(repo, from, to, max = 300) {
   const names = nameStatus(repo, from, to);
-  const r = git(["diff-tree", "-r", "-z", "--no-renames", "--numstat", from, to], { env: shadowEnv(repo), cwd: repo.top });
+  const r = git(["diff-tree", "-r", "-z", "-M", "--numstat", from, to], { env: shadowEnv(repo), cwd: repo.top });
   if (!names || !r.ok) return null;
   const status = new Map(names.map((n) => [n.path, n.status]));
   const files = [];
   let added = 0, removed = 0, count = 0;
-  for (const rec of r.out.split("\0")) {
-    const m = rec.match(/^(\d+|-)\t(\d+|-)\t([\s\S]+)$/);
+  const parts = r.out.split("\0");
+  for (let i = 0; i < parts.length; i++) {
+    const m = parts[i].match(/^(\d+|-)\t(\d+|-)\t([\s\S]*)$/);
     if (!m) continue;
+    // With -z a moved file has no name here: the old and the new one follow.
+    const was = m[3] === "" ? parts[++i] : undefined, name = m[3] === "" ? parts[++i] : m[3];
     count++;
     const a = m[1] === "-" ? 0 : Number(m[1]), d = m[2] === "-" ? 0 : Number(m[2]);
     added += a; removed += d;
-    if (files.length < max) files.push({ path: m[3], status: status.get(m[3]) || "M", added: a, removed: d, binary: m[1] === "-" });
+    if (files.length < max) files.push({ path: name, status: was ? "R" : status.get(name) || "M", added: a, removed: d, binary: m[1] === "-", ...(was ? { was } : {}) });
   }
   files.sort((x, y) => (y.added + y.removed) - (x.added + x.removed) || (x.path < y.path ? -1 : 1));
   return { from, files, total: { files: count, added, removed } };
+}
+
+// The lines of one file, or, without a file, the list: for the paired iPhone and the
+// Session page, which ask when somebody opens it. `from` is the session's newest turn
+// point, or its oldest point with `whole`. Read-only like `changes`. A file is one of the
+// changed ones or nothing: a path is never looked up on the disk.
+const MOST_LINES = 1500, MOST_BYTES = 200 * 1024;
+function diff({ cwd, session, whole = false, file }) {
+  const repo = repoFor(cwd);
+  if (!repo) return { protected: false, reason: "not-git" };
+  const mine = session ? points(repo, { limit: 400, session }) : [];
+  const from = whole ? mine[mine.length - 1] : mine.find((p) => p.reason === "turn");
+  const base = { protected: true };
+  if (!from) return base;
+  const now = currentTree(repo);
+  if (!now) return Object.assign(base, { busy: true });
+  base.sinceTs = from.ts;
+  if (!file) return Object.assign(base, fileStat(repo, from.id, now));
+  const one = ((fileStat(repo, from.id, now, Infinity) || {}).files || []).find((f) => f.path === file);
+  if (!one) return Object.assign(base, { gone: true });
+  Object.assign(base, { file: one });
+  if (one.binary) return base;
+  if (one.added + one.removed > MOST_LINES) return Object.assign(base, { long: true });
+  const o = { env: shadowEnv(repo), cwd: repo.top };
+  const names = [one.was, one.path].filter(Boolean);
+  // A private key anywhere in the file, also outside the lines that changed.
+  const holds = (tree, name) => /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(git(["cat-file", "blob", `${tree}:${name}`], o).out);
+  if (holds(from.id, one.was || one.path) || holds(now, one.path)) base.key = true;
+  const r = git(["diff-tree", "-r", "-p", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "-U3", from.id, now, "--", ...names], o);
+  if (!r.ok) return Object.assign(base, { gone: true });
+  if (Buffer.byteLength(r.out) > MOST_BYTES) return Object.assign(base, { long: true });
+  return Object.assign(base, { hunks: hunks(r.out) });
+}
+
+// A patch of one file as hunks: where each begins on both sides, and its lines with their
+// sign in front. Counted off the header, so a line that looks like a header stays a line.
+function hunks(patch) {
+  const out = [];
+  let left = 0, right = 0;
+  for (const line of patch.split("\n")) {
+    if (left <= 0 && right <= 0) {
+      const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (!m) continue;
+      left = m[2] === undefined ? 1 : Number(m[2]);
+      right = m[4] === undefined ? 1 : Number(m[4]);
+      out.push({ was: Number(m[1]), line: Number(m[3]), lines: [] });
+      continue;
+    }
+    if (line[0] === "\\") continue; // "\ No newline at end of file"
+    if (line[0] !== "+") left--;
+    if (line[0] !== "-") right--;
+    out[out.length - 1].lines.push(line.replace(/\r$/, ""));
+  }
+  return out;
 }
 
 // One session's side of its project, for the Session page and `agentbar session`:
@@ -609,6 +770,76 @@ function resolvePoint(repo, ref) {
   return anc.ok ? id : null;
 }
 
+function sha256File(p) {
+  const h = crypto.createHash("sha256"), buf = Buffer.alloc(1 << 20);
+  const fd = fs.openSync(p, "r");
+  try { for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n)); }
+  finally { fs.closeSync(fd); }
+  return h.digest("hex");
+}
+
+// The Git LFS pointers among `paths` in a point from before raw points:
+// path -> {exec, sha, file}, `file` being the store's own copy of the bytes.
+function lfsPointers(repo, point, paths) {
+  const o = { env: shadowEnv(repo), cwd: repo.top }, wanted = new Set(paths), found = new Map();
+  const small = [];
+  for (const line of git(["ls-tree", "-r", "-z", "-l", point], o).out.split("\0")) {
+    const m = line.match(/^(\d+) blob ([0-9a-f]+) +(\d+)\t([\s\S]+)$/);
+    if (m && Number(m[3]) < 1024 && wanted.has(m[4])) small.push({ exec: m[1] === "100755", id: m[2], path: m[4] });
+  }
+  if (!small.length) return found;
+  const all = git(["cat-file", "--batch"], Object.assign({ input: small.map((f) => f.id).join("\n") + "\n", encoding: "latin1" }, o)).out;
+  let at = 0;
+  for (const f of small) {
+    const eol = all.indexOf("\n", at), size = Number(all.slice(at, eol).split(" ")[2]);
+    if (eol < 0 || !Number.isFinite(size)) break;
+    const text = all.slice(eol + 1, eol + 1 + size);
+    at = eol + size + 2;
+    const sha = text.startsWith("version https://git-lfs.github.com/spec/") && (text.match(/^oid sha256:([0-9a-f]{64})$/m) || [])[1];
+    if (sha) found.set(f.path, { exec: f.exec, sha, file: path.join(repo.shadow, "lfs", "objects", sha.slice(0, 2), sha.slice(2, 4), sha) });
+  }
+  return found;
+}
+
+// Write `paths` of `point` into the work tree. A point from before raw points needs
+// the filters it was written with: for that one checkout, under the lock, the raw
+// attributes step aside, with an index of its own so the store's stays raw. LFS files
+// come straight from the store's copy, without git-lfs.
+function writeFiles(repo, point, paths, raw, lfs) {
+  const o = { env: shadowEnv(repo), cwd: repo.top };
+  const plain = paths.filter((p) => !lfs.has(p));
+  const checkout = (extra) => (!plain.length ? { ok: true } :
+    git([...extra, "checkout", point, "--pathspec-from-file=-", "--pathspec-file-nul"],
+      Object.assign({}, o, { input: plain.join("\0") + "\0" })));
+  if (raw) return checkout([]);
+  const release = lock(repo);
+  if (!release) return { ok: false, err: "the project is being snapshotted; try again" };
+  const aside = attributes(repo) + ".aside", index = path.join(repo.shadow, "index.old");
+  const wasRaw = isRaw(repo);
+  let r;
+  try {
+    if (wasRaw) fs.renameSync(attributes(repo), aside);
+    o.env = Object.assign({}, o.env, { GIT_INDEX_FILE: index });
+    r = checkout(["-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=cat", "-c", "filter.lfs.required=false"]);
+  } finally {
+    if (wasRaw) fs.renameSync(aside, attributes(repo));
+    try { fs.unlinkSync(index); } catch {}
+    release();
+  }
+  if (!r.ok) return r;
+  try {
+    for (const p of paths) {
+      const f = lfs.get(p), abs = path.join(repo.top, p);
+      if (!f) continue;
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.rmSync(abs, { force: true });
+      fs.copyFileSync(f.file, abs);
+      fs.chmodSync(abs, f.exec ? 0o755 : 0o644);
+    }
+  } catch (e) { return { ok: false, err: String(e.message || e) }; }
+  return r;
+}
+
 // Restore the work tree to point `to`. Options: dryRun, onlySession, force (skip the
 // working-session check), via (who asked: "cli" | "app").
 function restore({ cwd, repo, to, dryRun = false, onlySession, force = false, via = "cli" }) {
@@ -657,7 +888,18 @@ function restore({ cwd, repo, to, dryRun = false, onlySession, force = false, vi
     changes = changes.filter((c) => mine.has(c.path) && !others.has(c.path));
   }
 
-  const refused = changes.filter((c) => !safePath(repo.top, c.path)).map((c) => c.path);
+  // A point from before raw points holds a pointer where the present holds the file:
+  // only the files whose bytes differ are a change.
+  const raw = sessionOf(repo, target).raw === true;
+  const lfs = raw ? new Map() : lfsPointers(repo, target, changes.map((c) => c.path));
+  changes = changes.filter((c) => {
+    const f = lfs.get(c.path), abs = path.join(repo.top, c.path);
+    if (!f) return true;
+    try { return !fs.lstatSync(abs).isFile() || sha256File(abs) !== f.sha; } catch { return true; }
+  });
+
+  const refused = changes.filter((c) => !safePath(repo.top, c.path)
+    || (lfs.has(c.path) && !fs.existsSync(lfs.get(c.path).file))).map((c) => c.path);
   const apply = changes.filter((c) => !refused.includes(c.path));
 
   // What no restore can take back: commands in the range that reached outside.
@@ -677,7 +919,6 @@ function restore({ cwd, repo, to, dryRun = false, onlySession, force = false, vi
   };
   if (dryRun) return result;
 
-  const env = shadowEnv(repo);
   for (const rel of result.removed) {
     const abs = path.join(repo.top, rel);
     try { fs.rmSync(abs, { force: true }); } catch {}
@@ -689,8 +930,7 @@ function restore({ cwd, repo, to, dryRun = false, onlySession, force = false, vi
     }
   }
   if (result.restored.length) {
-    const r = git(["checkout", target, "--pathspec-from-file=-", "--pathspec-file-nul"],
-      { env, cwd: repo.top, input: result.restored.join("\0") + "\0" });
+    const r = writeFiles(repo, target, result.restored, raw, lfs);
     if (!r.ok) return Object.assign(result, { ok: false, error: "Restoring files failed: " + r.err.trim() + ` — your work as it was is point ${before.point.slice(0, 8)}.` });
   }
   writeEvent({ kind: "rewind", via, repo: repo.id, top: repo.top, to: target, before: before.point,
@@ -710,7 +950,19 @@ function writeEvent(fact) {
 
 // ---------------------------------------------------------------- housekeeping
 
-function dirSize(p) {
+// Deleting a store: out of the way in one step, so a hook that comes at that moment
+// starts a new one instead of writing into half of the old one; then the files.
+function purge(repo) {
+  const gone = path.join(SNAP_DIR, `.gone-${repo.id}-${process.pid}-${Date.now()}`);
+  try { fs.renameSync(repo.shadow, gone); } catch {}
+  for (const p of [gone, repo.tape, repo.meta]) {
+    try { fs.rmSync(p, { recursive: true, force: true }); } catch {}
+  }
+}
+
+// What a store takes on disk. A file shared by hard links counts once in all the
+// stores together, its share in each.
+function storeBytes(repo) {
   let total = 0;
   const walk = (d) => {
     let ents = [];
@@ -718,44 +970,229 @@ function dirSize(p) {
     for (const e of ents) {
       const f = path.join(d, e.name);
       if (e.isDirectory()) walk(f);
-      else { try { total += fs.statSync(f).size; } catch {} }
+      else { try { const s = fs.lstatSync(f); total += s.blocks * 512 / s.nlink; } catch {} }
     }
   };
-  walk(p);
+  walk(repo.shadow);
+  try { total += fs.lstatSync(repo.tape).blocks * 512; } catch {}
   return total;
 }
 
-// Drop points older than the retention, and the oldest beyond the size cap. The
-// kept chain is re-rooted (its ids change; the ledger keeps the old ones as history).
-function prune(repo, { days = RETENTION_DAYS, capBytes = CAP_BYTES } = {}) {
-  const all = points(repo, { limit: 100000 }).reverse(); // oldest first
-  if (!all.length) return { kept: 0, dropped: 0 };
-  const cutoff = Date.now() - days * 86400000;
-  let keepFrom = all.findIndex((p) => p.ts >= cutoff);
-  if (keepFrom < 0) keepFrom = all.length - 1; // keep at least the newest
-  if (dirSize(repo.shadow) > capBytes) keepFrom = Math.max(keepFrom, Math.floor(all.length / 2));
-  if (keepFrom === 0) return { kept: all.length, dropped: 0 };
+// Every point, oldest first. Asked of the store alone: the project may be gone.
+function chain(repo) {
+  const r = git(["log", "refs/heads/timeline", "--format=%x1e%H%x1f%B"], { env: cleanEnv({ GIT_DIR: repo.shadow }), cwd: repo.shadow });
+  if (!r.ok) return [];
+  return r.out.split("\x1e").filter((x) => x.trim()).map((rec) => {
+    const [id, msg] = rec.split("\x1f");
+    const body = parseBody(msg.split("\n\n").slice(1).join("\n\n"));
+    return { id, ts: body.ts || 0, session: body.session || "", raw: body.raw === true };
+  }).reverse();
+}
+
+// "here", "gone", or "away": on a disk that is not mounted, or not ours to look at.
+// Only a plain "no such file" on a mounted disk is gone.
+function whereabouts(top, meta) {
+  try { fs.lstatSync(top); return "here"; } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return "away"; }
+  const disk = meta.mount || (top.match(/^(\/Volumes\/[^/]+|\/mnt\/[^/]+|\/(?:run\/)?media\/[^/]+\/[^/]+)\//) || [])[1];
+  if (!disk) return "gone";
+  try { return fs.lstatSync(disk).dev !== fs.lstatSync(path.dirname(disk)).dev ? "gone" : "away"; } catch { return "away"; }
+}
+
+const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"];
+
+// Was this folder made to go? See SHORT_RETENTION_DAYS. Stores from before `common`
+// was written down are known by where agents put their worktrees.
+function isPassing(top, meta, tempRoots) {
+  if (tempRoots.some((t) => top.startsWith(t + path.sep))) return true;
+  const main = meta.common ? (meta.linked ? meta.common : null)
+    : (top.match(/^(.+?)\/(?:\.claude\/worktrees|\.worktrees)\/[^/]+$/) || [])[1];
+  if (!main) return false;
+  return fs.existsSync(path.join(main, meta.common ? "HEAD" : ".git"));
+}
+
+// The sessions running now: their ids and folders. A state.d that cannot be read is
+// an error, not "nobody", so the cleaning stops there.
+function liveSessions() {
+  const dir = path.join(ROOT, "state.d"), ids = new Set(), cwds = [];
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  for (const n of names) {
+    if (!n.endsWith(".json")) continue;
+    const row = readJSON(path.join(dir, n)) || {};
+    if (row.pid && !isAlive(Number(row.pid))) continue;
+    ids.add(n.slice(0, -5));
+    if (row.sessionId) ids.add(String(row.sessionId));
+    if (row.cwd) cwds.push(String(row.cwd));
+  }
+  return { ids, inside: (top) => cwds.some((c) => c === top || c.startsWith(top + path.sep)) };
+}
+
+// Forget the points before `from`. The timeline is cut the way a shallow clone is:
+// one file names the point history now begins at, so every id stays what it was and
+// a snapshot at the same moment is not disturbed. The objects go in `sweep`.
+function cut(repo, points, from) {
   const release = lock(repo);
-  if (!release) return { busy: true };
+  if (!release) return false;
+  const file = path.join(repo.shadow, "shallow");
+  let before = null;
+  try { before = fs.readFileSync(file, "utf8"); } catch {}
   try {
-    const env = shadowEnv(repo);
-    const o = { env, cwd: repo.top };
-    let parent = "";
-    for (const p of all.slice(keepFrom)) {
-      const msg = git(["log", "-1", "--format=%B", p.id], o).out;
-      const tree = git(["rev-parse", p.id + "^{tree}"], o).out.trim();
-      const c = git(["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-F", "-"], Object.assign({}, o, { input: msg }));
-      if (!c.ok) return { error: c.err.trim() };
-      parent = c.out.trim();
+    writeAtomic(file, points[from].id + "\n");
+    // An index a `gc` made of the whole history; git does without it from now on.
+    fs.rmSync(path.join(repo.shadow, "objects", "info", "commit-graph"), { force: true });
+    const left = chain(repo);
+    if (!left.length || left[0].id !== points[from].id) {
+      if (before === null) fs.unlinkSync(file); else writeAtomic(file, before);
+      return false;
     }
-    git(["update-ref", "refs/heads/timeline", parent], o);
-    git(["reflog", "expire", "--expire=now", "--all"], o);
-    git(["gc", "--prune=now", "--quiet"], o);
-    writeMeta(repo, { lastPoint: parent });
-    const tape = readTape(repo, all[keepFrom].ts);
+    const tape = readTape(repo, points[from].ts);
     try { writeAtomic(repo.tape, tape.map((e) => JSON.stringify(e)).join("\n") + (tape.length ? "\n" : "")); } catch {}
-    return { kept: all.length - keepFrom, dropped: keepFrom };
-  } finally { release(); }
+    return true;
+  } catch { return false; } finally { release(); }
+}
+
+// Give back what no point needs: the objects of points that were cut, the versions
+// only a status line ever looked at, halves left by a snapshot that ran out of time,
+// and the LFS copies once the last point that names one is gone. Without the lock, so
+// no hook finds the store busy: git keeps whatever was touched within `grace`.
+function sweep(repo, points, wasCut, grace) {
+  const o = { env: cleanEnv({ GIT_DIR: repo.shadow }), cwd: repo.shadow, timeoutMs: 30 * 60 * 1000 };
+  git(["prune", "--expire=" + grace], o);
+  if (wasCut) {
+    // Only a store an older AgentBar pruned has packs. One that others share is left:
+    // packing it anew would take the space a second time.
+    const dir = path.join(repo.shadow, "objects", "pack");
+    let packs = [];
+    try { packs = fs.readdirSync(dir).filter((n) => n.endsWith(".pack")); } catch {}
+    if (packs.length && packs.every((n) => { try { return fs.statSync(path.join(dir, n)).nlink === 1; } catch { return false; } })) {
+      git(["-c", "pack.threads=1", "gc", "--quiet", "--prune=" + grace], o);
+    }
+  }
+  const lfs = path.join(repo.shadow, "lfs");
+  if (points.length && points.every((p) => p.raw) && fs.existsSync(lfs)) {
+    const release = lock(repo);
+    if (release) try { if (isRaw(repo) && chain(repo).every((p) => p.raw)) fs.rmSync(lfs, { recursive: true, force: true }); } catch {} finally { release(); }
+  }
+}
+
+// The cleaning, over every project's store. Never called from a hook; the app runs it
+// once a day at the lowest priority. It may be killed at any moment: each step leaves
+// every store whole, and the next run goes on from there.
+//
+//  1. A store whose folder is gone goes 14 days after its last point (or after the
+//     folder was first missed, when that is later), 3 days after its last point when
+//     the folder was made to go.
+//  2. Points older than 14 days go.
+//  3. While all stores together are over the limit, the oldest go first.
+//
+// The newest point of a folder that is here, or on a disk that is away, never goes;
+// nor does a folder a session is running in. The limit also spares every point a
+// running session made. Rule 1 does not in a worktree or a temporary folder: a session
+// that runs for days makes and removes many, and would keep them all.
+function clean({ via = "app", days = RETENTION_DAYS, shortDays = SHORT_RETENTION_DAYS, limitBytes = LIMIT_BYTES,
+                 budgetMs = 20 * 60 * 1000, grace = "1.hour.ago", tempRoots = TEMP_ROOTS } = {}) {
+  if (!fs.existsSync(SNAP_DIR)) return { ok: true, done: true, bytes: 0, freed: 0, projects: 0, points: 0 };
+  const lockFile = path.join(SNAP_DIR, ".clean.lock"), stateFile = path.join(SNAP_DIR, ".clean.json");
+  const holder = Number((() => { try { return fs.readFileSync(lockFile, "utf8"); } catch { return 0; } })());
+  if (isAlive(holder)) return { ok: true, busy: true };
+  try { fs.unlinkSync(lockFile); } catch {}
+  try { fs.writeFileSync(lockFile, String(process.pid), { flag: "wx" }); } catch { return { ok: true, busy: true }; }
+  try { os.setPriority(19); } catch {}
+  try {
+    const now = Date.now(), late = () => Date.now() - now > budgetMs;
+    const state = readJSON(stateFile) || {}, missed = {}, swept = {};
+    const live = liveSessions();
+    const out = { ok: true, done: true, freed: 0, projects: 0, points: 0 };
+
+    // What a purge that was cut short left behind.
+    for (const n of fs.readdirSync(SNAP_DIR)) {
+      if (n.startsWith(".gone-")) try { fs.rmSync(path.join(SNAP_DIR, n), { recursive: true, force: true }); } catch {}
+    }
+
+    let stores = repos().map((repo) => {
+      const meta = readJSON(repo.meta) || {}, s = { repo, points: chain(repo), where: whereabouts(repo.top, meta) };
+      s.common = meta.common || path.join(repo.top, ".git");
+      s.live = s.points.some((p) => live.ids.has(p.session));
+      s.last = s.points.length ? s.points[s.points.length - 1].ts : meta.lastTs || 0;
+      if (!s.last) { try { s.last = fs.statSync(repo.shadow).mtimeMs; } catch {} }
+      if (s.where === "gone") {
+        s.passing = isPassing(repo.top, meta, tempRoots);
+        s.keepDays = shortDays;
+        if (!s.passing) {
+          s.keepDays = days;
+          missed[repo.id] = (state.missed || {})[repo.id] || now;
+          s.last = Math.max(s.last, missed[repo.id]);
+        }
+        // An abandoned first snapshot: there is no point in it to go back to.
+        if (!s.points.length) s.keepDays = Math.min(s.keepDays, 1);
+      }
+      s.bytes = storeBytes(repo);
+      return s;
+    });
+    const sum = () => stores.reduce((n, s) => n + s.bytes, 0);
+    const before = sum();
+    const measure = (s) => { for (const x of stores) if (x === s || x.common === s.common) x.bytes = storeBytes(x.repo); };
+
+    const drop = (s, forLimit) => {
+      if (s.live && (forLimit || !s.passing)) return;
+      // Looked at again: the folder may be back, or a session may have begun there.
+      if (liveSessions().inside(s.repo.top) || whereabouts(s.repo.top, readJSON(s.repo.meta) || {}) !== "gone") return;
+      purge(s.repo);
+      stores = stores.filter((x) => x !== s);
+      delete missed[s.repo.id];
+      out.projects++; out.points += s.points.length;
+      measure(s);
+    };
+    const trim = (s, cutoff, sparing) => {
+      let from = s.points.findIndex((p) => p.ts >= cutoff);
+      if (from < 0) from = s.points.length - 1;
+      if (sparing) { const l = s.points.findIndex((p) => live.ids.has(p.session)); if (l >= 0) from = Math.min(from, l); }
+      if (from <= 0 || !cut(s.repo, s.points, from)) return false;
+      s.points = s.points.slice(from);
+      out.points += from;
+      return true;
+    };
+
+    for (const s of stores.slice()) {
+      if (late()) { out.done = false; break; }
+      if (s.where === "gone" && s.last < now - s.keepDays * DAY_MS) drop(s, false);
+    }
+    for (const s of stores) {
+      const was = (state.swept || {})[s.repo.id] || 0;
+      if (was) swept[s.repo.id] = was;
+      if (late()) { out.done = false; continue; }
+      if (s.where === "gone") continue; // it goes as a whole
+      const wasCut = trim(s, now - days * DAY_MS, false);
+      if (!wasCut && was > s.last) continue; // nothing new since the last sweep
+      sweep(s.repo, s.points, wasCut, grace);
+      swept[s.repo.id] = now;
+      measure(s);
+    }
+    // Over the limit: everything past a week, then past three days, then a day, then
+    // the rest. In each step folders that are gone go before a project's history does.
+    // What a running session holds in folders that are gone goes by itself in days: no
+    // project loses its history to make up for that.
+    const held = () => stores.reduce((n, s) => n + (s.where === "gone" && s.live ? s.bytes : 0), 0);
+    for (const age of [7, 3, 1, 0]) {
+      if (sum() <= limitBytes) break;
+      const cutoff = now - age * DAY_MS, oldest = (s) => (s.points[0] || s).ts || s.last;
+      const order = stores.slice().sort((a, b) => (b.where === "gone") - (a.where === "gone")
+        || (a.where === "gone" ? a.last - b.last : oldest(a) - oldest(b)));
+      for (const s of order) {
+        if (sum() <= limitBytes) break;
+        if (late()) { out.done = false; break; }
+        if (s.where === "gone") { if (s.last <= cutoff) drop(s, true); }
+        else if (sum() - held() > limitBytes && trim(s, cutoff, true)) { sweep(s.repo, s.points, true, grace); measure(s); }
+      }
+    }
+
+    out.bytes = Math.round(sum());
+    out.freed = Math.max(0, Math.round(before - out.bytes));
+    writeAtomic(stateFile, JSON.stringify({ ts: now, bytes: out.bytes, limit: limitBytes, missed, swept }) + "\n");
+    // Counts only: a ledger row can be shown elsewhere, a path is nobody's business.
+    if (out.points || out.projects) writeEvent({ kind: "clean", via, projects: out.projects, points: out.points, bytes: out.freed });
+    return out;
+  } finally { try { fs.unlinkSync(lockFile); } catch {} }
 }
 
 function repos() {
@@ -764,16 +1201,10 @@ function repos() {
   return names.filter((n) => n.endsWith(".json")).map((n) => repoById(n.slice(0, -5))).filter(Boolean);
 }
 
-function purge(repo) {
-  for (const p of [repo.shadow, repo.tape, repo.meta]) {
-    try { fs.rmSync(p, { recursive: true, force: true }); } catch {}
-  }
-}
-
 module.exports = {
   BRAND, ROOT, SNAP_DIR, OFF_FILE, DEFAULT_BUDGET_MS,
   repoFor, repoById, repos, snapshot, onPrompt, onShell, isShellTool, isRisky, external,
-  redact, readTape, points, changes, sessionDetail, restore, prune, purge, commands,
+  redact, readTape, points, changes, diff, sessionDetail, restore, clean, purge, commands,
 };
 
 // ---------------------------------------------------------------- process entry
@@ -791,16 +1222,18 @@ if (require.main === module) {
       say(changes({ cwd: arg, session: rest[0] }));
     } else if (verb === "session") {
       say(sessionDetail({ cwd: arg, session: rest[0] || "" }));
+    } else if (verb === "diff") {
+      say(diff({ cwd: arg, session: rest[0] || "", whole: rest[1] === "whole", file: rest[2] }));
     } else if (verb === "points") {
       const repo = repoFor(arg);
       say(repo ? { repo: repo.id, top: repo.top, points: points(repo, { limit: 200 }) } : { points: [] });
     } else if (verb === "restore") {
       const opts = JSON.parse(rest[0] || "{}");
       say(restore(Object.assign({ cwd: arg, to: opts.to }, opts)));
-    } else if (verb === "prune") {
-      say(repos().map((r) => Object.assign({ repo: r.id }, prune(r))));
+    } else if (verb === "clean") {
+      say(clean({ via: arg || "app" }));
     } else {
-      process.stderr.write("usage: snapshot.js run <job> | changes <cwd> [session] | session <cwd> <session> | points <cwd> | restore <cwd> <json> | prune\n");
+      process.stderr.write("usage: snapshot.js run <job> | changes <cwd> [session] | session <cwd> <session> | diff <cwd> <session> turn|whole [file] | points <cwd> | restore <cwd> <json> | clean [via]\n");
       process.exit(2);
     }
   } catch (e) {

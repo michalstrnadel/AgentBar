@@ -1,4 +1,4 @@
 {
-  "description": "AgentBar: observe-only hooks that write mods.d/<session_id>.json, and an optional AbovePrompt line when another session waits on you.",
+  "description": "AgentBar: observe-only hooks that write mods.d/<session_id>.json, and an optional AbovePrompt line when another session waits on you. While prompts from the iPhone are on, turn.step may carry the model and effort the person picked.",
   "modules": ["./register.js"]
 }

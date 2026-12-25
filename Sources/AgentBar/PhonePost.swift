@@ -10,7 +10,7 @@ final class PhonePost {
     /// Waiting bytes at which a newer picture would only make things later.
     static let full = 64 * 1024
 
-    private enum Slot: CaseIterable { case snapshot, screen, talk, trail, usage }
+    private enum Slot: CaseIterable { case snapshot, screen, talk, trail, usage, found }
     private let backlog: () -> Int
     private let send: (MacMessage) -> Void
     private var held: [Slot: () -> Void] = [:]
@@ -61,6 +61,7 @@ final class PhonePost {
 
     func trail(_ new: LinkTrail) { post(.trail) { [self] in send(.trail(new)) } }
     func usage(_ new: LinkUsageDetail) { post(.usage) { [self] in send(.usage(new)) } }
+    func found(_ new: LinkFound) { post(.found) { [self] in send(.found(new)) } }
 
     private func post(_ slot: Slot, _ work: @escaping () -> Void) {
         guard backlog() < Self.full else { held[slot] = work; return }

@@ -28,10 +28,11 @@ locks. All timestamps (`ts`) are Unix seconds.
   wire-enabled   integrations that start off and were switched on, one id per line (writer: frontends)
   mods.d/      one JSON per Claude Code session the AgentBar mod sees (writer: the mod; reader: frontends)
   mods/        installed copy of the AgentBar Claude Code mod, and its config.json (writer: frontends)
+  stops.d/     one JSON per session the person stopped by itself (writer: frontends; reader: hooks; mode 0700). See "stops.d"
   prompts.d/   one JSON per session with a prompt from the paired iPhone waiting (writer: frontends; reader: the mod; mode 0700)
   memory-backups/  an agent's instruction file as it was before the paired iPhone changed it, newest 60 (writer: the app; mode 0700)
   shows/       what agents showed the person: a picture and a json each, 40 at most, a week at most (writer: the app; mode 0700)
-  marks/       pictures the person drew on from the iPhone, for the agent that showed them: 40 at most, a week at most (writer: the app; mode 0700)
+  marks/       pictures the person sent or drew on from the iPhone, for the agent they were for: 40 at most, a week at most (writer: the app; mode 0700)
   shows/in/    requests of `agentbar show` and their answers (writer: the CLI and the app; see "shows/in")
   shares/      config and process note of pages being shared right now (writer: the app; mode 0700). Internal
   phone-told.json  which requests the paired iPhone was notified of, by id, so a restart does not say it twice (writer: the macOS app; 0600). Internal
@@ -188,10 +189,11 @@ Rules:
   root, not in `mods.d`, whose existence reads as the mod having been there).
   Concurrent `PermissionDenied` hooks race on the row like every other event, so a
   refusal can be lost; the ledger is not promised to hold every one.
-- `subagentRuns` (optional): `[{id, type, ts, open?}]`, the subagents working for
+- `subagentRuns` (optional): `[{id, type, ts, open?, busy?}]`, the subagents working for
   this session, newest last, at most 8. A writer adds or refreshes one on each tool
   event that carries `agent_id` (`type` from `agent_type`, `"subagent"` when absent),
-  drops entries older than 120 s, and clears the list on a new prompt and on the
+  marks it `busy: true` from a tool's start to its end (since 1.78), drops entries
+  older than 120 s (1800 s while `busy`), and clears the list on a new prompt and on the
   turn's end (failed or not). Where the agent announces them (Claude Code's
   `SubagentStart` / `SubagentStop`), a start adds one with `open: true`, which is
   kept for up to 1800 s without news, and a stop removes it; both merge into the
@@ -218,6 +220,8 @@ Rules:
 - `comebacks` (optional): how many comebacks the session has had in all, an integer
   that only grows. Kept across prompts; Your Day sums the newest count of each
   session (history's `comebacks`).
+- `stops` (optional): `true` when the writer honours `stops.d` for this session, so that a
+  frontend may offer to stop it by itself.
 - `edits` (optional): `[{path, ts}]`, the files the session changed lately — an
   `Edit`, `Write`, `MultiEdit` or `NotebookEdit` that went through, absolute paths
   only (≤ 1024 chars), one entry per path (a new edit moves it to the end), newest
@@ -784,7 +788,8 @@ Claude Code 2.1.287 and later loads **mods**: plugins whose code runs inside its
 process, sees every tool call, and may approve one before a prompt exists. The
 AgentBar mod (`Scripts/mods/claude`, opt-in: Settings ▸ Agents ▸ Claude Code mod, or
 `agentbar wire claude-mod`) **observes only** — every hook passes Claude Code's own
-result through unchanged — and writes one file per session:
+result through unchanged, but for the model and effort the person picked
+([prompts.d](#promptsd--a-prompt-the-person-typed-on-their-paired-iphone)) — and writes one file per session:
 `mods.d/<session_id>.json`, where `session_id` is the same id the session's
 `state.d` row is named by.
 
@@ -794,6 +799,7 @@ result through unchanged — and writes one file per session:
  "context":{"percent":16,"tokens":31310,"window":200000},
  "rate_limits":[{"kind":"five_hour","percent_used":62,"resets_at":"2026-10-04T23:00:00.000Z"},
                 {"kind":"seven_day","percent_used":28,"resets_at":"2026-10-10T05:00:00.000Z"}],
+ "limits_at":1791146580,
  "subagents":0,
  "decisions":[{"id":"toolu_013T…","ts":1791146581,"tool":"Bash",
                "input":{"command":"git status --short"},
@@ -809,7 +815,9 @@ result through unchanged — and writes one file per session:
   Code compacts below the model's `window` (at 400,000 tokens of a million, by default);
   `percent` is then of the limit, as in Claude Code's own status line. `rate_limits` is empty off a
   subscription and until the session's first turn has been measured; `resets_at` is
-  ISO 8601 as Claude Code gives it. `percent_used` is 0–100 and may pass 100 on an exceeded spend limit.
+  ISO 8601 as Claude Code gives it. `limits_at` (since 1.78) is when an answer brought them, in
+  seconds: a session left open rewrites its file for other reasons, so a reader comparing sessions
+  goes by `limits_at` and by `ts` only without it. `percent_used` is 0–100 and may pass 100 on an exceeded spend limit.
 - `decisions` is a ring of the newest 200 verdicts Claude Code reached **without a
   prompt**: `allow` or `deny`, never `ask` (an `ask` reaches the person, and from
   there `requests.d`). Most were reached before a prompt was due. One kind comes
@@ -857,6 +865,16 @@ result through unchanged — and writes one file per session:
   been written since `since` — a later write means the call moved on — and MUST NOT
   offer to answer it: there is no request, only the pane in the terminal. A
   `PreToolUse` hook slower than 3 seconds reads as held too.
+- `controls`, present only beside `prompts: true`: what the person can change, and how it
+  went. `tunes`: model and effort can be changed, not only the conversation compacted (false
+  in a session that started before the switch was on). `models`: of `opus`, `sonnet`,
+  `haiku`, `fable`, those its own menu offers. `model`, `effort`: as Claude Code asks for
+  them, left out until known. `picked: {model?, effort?}`: what goes out instead. `waits`:
+  `{kind, value?}` for each that waits for the turn to end. `compacting`. `last`: `{id, kind,
+  value?, ok, why?, ts, before?, after?}`, `why` one of `cancelled`, `expired`,
+  `not-offered`, `no-answer`, `hook`, `failed`; `before` and `after` are tokens. An
+  organization's limit is applied after the mod: what an answer really ran with is in
+  Claude Code's transcript.
 - `ended` is set when Claude Code ends the session. The mod cannot delete a file, so
   a frontend removes `mods.d/<id>.json` once the `state.d` row is gone and either
   `ended` is true or `ts` is more than 24 hours old.
@@ -887,6 +905,24 @@ and only when `session` is its own, `ts` is under 60 seconds away, and `text` is
 submitting it writes `prompt_ack: <id>` into its sidecar: the receipt comes first, so a
 crash loses a prompt rather than sending it twice.
 
+Instead of `text` the file may carry a **control**, taken under the same conditions and
+with the same receipt:
+
+| `control` | |
+| --- | --- |
+| `{"kind": "effort", "value": "low"}` | or `medium`, `high`, `xhigh`, `max` |
+| `{"kind": "model", "value": "opus"}` | or `sonnet`, `haiku`, `fable`, if `controls.models` has it |
+| `{"kind": "compact"}` | no `value` |
+| `{"kind": "cancel", "value": "effort"}` | or `model`, `compact`: takes back one that waits |
+
+Anything else, or one with `text` beside it, is ignored. One that comes during a turn waits
+for its end, an hour at most, and a second of the same kind replaces the first. Model and
+effort then hold for the main conversation's requests until the session ends, for as long as
+Claude Code itself asks for what it asked for when they were picked: a fallback model, a
+skill with its own effort, or `/model` and `/effort` in the terminal go before them. Not
+saved anywhere, so a `--resume` starts without them. Claude Code's own status line, its
+compaction and subagents that inherit do not know of them.
+
 ## The iPhone link: memory, log, machine, preview
 
 The messages are `PhoneMessage` and `MacMessage` in `PhoneLink/LinkModels.swift`, their
@@ -899,6 +935,10 @@ types in `LinkDesk.swift`. What the types do not say:
   answered with `takesChanges` again, and that with a whole `snapshot`; for the other two the
   phone asks for the screen or the talk again. A phone that never says it gets the whole each
   time, and a Mac that does not know the word ignores it.
+- A session's `controls` (`LinkControls`) are what can be changed about it now; none means
+  nothing can. `efforts` and `models` come from the session, so a phone shows them as they
+  are and sends one back (`control`). The `result` says only that the session took it: what
+  is so, what waits and how the last one ended is in the next `controls`.
 - `wantMemories` is answered with `memories`, everywhere first, then project by project as
   last used. Empty while `snapshot.memoryAllowed` is false. `wantMemory(id)` is answered with
   `memory`; `missing` says why there is no text. `saveMemory` sends the whole new text and the
@@ -1186,15 +1226,20 @@ snapshots/
   .key                 32 random bytes, 0600: the tape's redaction key
   <repo-id>.git/       a bare git repository; GIT_WORK_TREE is the project
   <repo-id>.tape       JSONL, one line per shell command run in the project
-  <repo-id>.json       {"top", "lastPoint", "lastTs", "lastReason"} — what the app shows
+  <repo-id>.json       {"top", "lastPoint", "lastTs", "lastReason", "common", "linked"?, "mount"?}
+  .clean.json          {"ts", "bytes", "limit", "missed", "swept"}: the last cleaning
+  .clean.lock          the pid of the cleaning that runs now
 ```
+
+`common` is the project's git directory, shared by all its worktrees; `linked` is true
+in a linked worktree; `mount` is the disk's mount point when that is not the home's disk.
 
 - `<repo-id>` is the first 16 hex digits of the SHA-256 of the project's real
   top-level path (`git rev-parse --show-toplevel`, symlinks resolved). Only git work
   trees get one, and never the home directory or `/`.
 - A **point** is a commit on `refs/heads/timeline`. Line 1 of its message is for
   people (`turn · claude · 3f2a1b9c`); the body is JSON `{session, agent, reason,
-  ts, cmd?}`, `reason` one of `turn`, `pre-shell`, `before-rewind`. `ts` is in
+  ts, cmd?, raw?}`, `reason` one of `turn`, `pre-shell`, `before-rewind`. `ts` is in
   **milliseconds** here (two points can land in one second). A work tree that has
   not changed makes no new point.
 - **When:** at a turn's start, in a detached process; and before a shell command
@@ -1210,6 +1255,15 @@ snapshots/
   `risky: true`, `protected` and either `point` or `why` (`timeout`, `busy`). `cmd`
   is redacted before it is written: credentials become `[secret:<hmac8>]`, keyed by
   `.key`, so one secret is always the same marker and never the secret.
+- **The bytes as they are:** a store's `info/attributes` switches off line-ending
+  changes, filters, `ident` and encodings, so a point holds what was on disk, Git LFS
+  files included, and says `raw: true`. Points from before 1.78 lack it: they went through
+  the filters, and LFS files lie in `<repo-id>.git/lfs`. A restore of one puts the
+  filters back for that checkout and copies LFS files from there; git-lfs is not needed.
+  An older store turns raw at its next turn.
+- **Worktrees share:** the first turn's point in a new store hard-links the object files of
+  the store of the same `common` that has the latest point. Object files are never
+  changed, so each store is whole without the others and without the repository.
 - **Restore** snapshots the present first (`before-rewind`), so it can be undone;
   writes only inside the work tree; refuses a path whose existing parent resolves
   outside it (a symlinked directory); refuses while a session whose `cwd` is in the
@@ -1217,30 +1271,55 @@ snapshots/
   forces it. It reports the sessions with points in the range, and every tape line in
   the range whose command reached outside the project (a push, the network, a
   database, a cloud CLI) as **not undone**.
-- **Retention:** points older than 14 days, and the oldest half once a project's
-  store passes 2 GB, are dropped by `snapshot.js prune` (the app runs it once a day).
-  Pruning re-roots the kept chain, so point ids change; old ids in the ledger stay as
-  history. The macOS app excludes `snapshots/` from Time Machine.
+- **Retention:** `snapshot.js clean` (once a day from the app, at background priority;
+  `agentbar rewind --prune` by hand; never a hook):
+  1. A store whose folder is gone is deleted 14 days after its last point, or after a
+     cleaning first missed the folder when that is later (`missed`). A linked worktree
+     whose repository is still here, and a folder in a system temporary directory, go
+     3 days after the last point: what was committed is in the repository, and three
+     days outlast a weekend. A store without a point goes after a day.
+  2. Points older than 14 days are dropped.
+  3. While all stores together take more than 10 GB, the oldest go first.
+
+  Never dropped: the newest point of a folder that exists, or that is on a disk that is
+  not mounted or cannot be read (only "no such file" counts as gone); the store of a
+  gone folder a running session's `cwd` is in; by rule 3, any point of a running session,
+  so the total can stay over 10 GB for a while (what running sessions hold in folders
+  that are gone does not cost another project its points); by rule 1, the store of an
+  ordinary project with a point of a running session. If `state.d` cannot be read,
+  nothing is cleaned.
+  Dropping points cuts the timeline with git's `shallow` file, so ids stay as they are;
+  unreachable objects untouched for an hour are then removed. A run stops after 20
+  minutes and may be killed at any moment; the next goes on. What went is a `clean` fact.
+  The macOS app excludes `snapshots/` from Time Machine.
 - `rewind-off` stops new points and tape lines; existing points stay until
   `agentbar rewind --purge`.
 - **Reading one session** (`snapshot.js session <cwd> <session>`, which the Session
   page and `agentbar session` call): the project's points, the session's tape lines
   each with `external` (what no rewind takes back), and file by file what changed
   since the session's newest `turn` point (`turn`) and since its oldest point
-  (`overall`) — `{from, sinceTs, files: [{path, status, added, removed, binary}],
-  total: {files, added, removed}}`, at most 300 files listed, every one counted. The
+  (`overall`) — `{from, sinceTs, files: [{path, status, added, removed, binary, was?}],
+  total: {files, added, removed}}`, at most 300 files listed, every one counted. A
+  moved file is one, `status: "R"`, and `was` is its old name. The
   diff is the project's, another session's work in it included. It writes nothing
   but the shadow index.
+- **Reading one file** (`snapshot.js diff <cwd> <session> turn|whole [file]`, which the
+  paired iPhone and the Session page call): without a file the list as above for that one
+  span; with one, `file` and `hunks: [{was, line, lines}]`, each line with its sign in
+  front, or `long: true` (over 1,500 changed lines or 200 KB), `gone: true` (not a changed
+  file), `busy: true`. `key: true` marks a file that holds a private key. As read-only as
+  the rest.
 
 ## events.d — facts for the ledger
 
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`, `clean`, `control`), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
-frozen), `unstoppable`; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
+frozen), `unstoppable`, or for a stop of one session (`stops.d`) `session` and `agent`
+instead; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
 `wire` (`policy:protect`, `policy:refuse`, `loop`, `burn`, `canary`), `session`,
 `agent`, `what` (a path, a command cut to 200 characters, or where a decoy lives —
 never a decoy's value), `rule`, `action` (`refused`, `paused`); for `tamper`: `file`
@@ -1254,7 +1333,9 @@ iPhone): `session`, `text` (its first 300 characters), and for a new task starte
 others): `port`, `change` (`started`, with `minutes` and `limited`; `ended`, with `why`),
 `top`, and never the link or an address; for `desk` (a background session): `change`
 (`ended`), `desk`, `session`, `agent`. A `prompt` typed at one, or that started one, has `desk`
-too; for `computer` (a one-use computer): `change`, and `why` it ended. A frontend that cannot seal (the CLI on Linux) leaves the
+too; for `computer` (a one-use computer): `change`, and `why` it ended; for `clean` (rewind's
+backups cleaned): `projects` (stores deleted), `points`, `bytes` freed: counts, never a path; for `control` (a
+running agent's effort, model or conversation): `session`, `agent`, `change` ("Asked for high effort"). A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1269,8 +1350,8 @@ A ledger reader names each row by what it records — `decision`, or the event �
 holds an event row to its kind: one this version does not know, one whose `detail`
 says another kind, or a `rewind` without `to`, a `trip` without `wire` or `action`,
 a `tamper` without `file` or `change`, a `prompt` without `session` or `text`, an
-`awake` without `change`, a `memory` without `file` or `change`, is a gap in what the record proves (partial),
-`awake` without `change`, a `share` without `port` or `change`, is a gap in what the record proves (partial),
+`awake` without `change`, a `memory` without `file` or `change`, a `control` without `session` or `change`,
+a `share` without `port` or `change`, a `clean` without `points` or `bytes`, is a gap in what the record proves (partial),
 never a break. `agentbar ledger verify --json` carries the counts as `kinds`.
 
 ## hooks.baseline.json — AgentBar's hooks, as last written
@@ -1321,6 +1402,31 @@ processes in `frozen` and removes the file.
 `status`, `plan`); the CLI's `agentbar stop` / `agentbar resume` and the app call
 it. A pause is a refusal and never an allow, so it is not an exception to "AgentBar
 answers nothing by itself". No `agentbar://` link may stop or resume.
+
+## stops.d — the stop of one session
+
+`<root>/stops.d/<session>.json` stops one session, `<session>` being the name of its
+row in `state.d`. Its content is JSON — `since` (ms), `via` (`app`, `phone`), `now`
+(it was interrupted at its desk as well) — but a hook reads only that it exists.
+
+A bridge that honours it writes **`stops: true`** in its rows, and a frontend offers the
+stop only where a row says so. While the file exists, that bridge:
+
+| Harness | Before a tool | After a tool | At the turn's end |
+|---|---|---|---|
+| Claude Code | `continue: false`, `stopReason`, and a `deny` | `continue: false` | row `idle`, `Stopped` |
+| Codex, Copilot | a `deny` alone | nothing | row `idle`, `Stopped` |
+| Gemini CLI | `continue: false`, `stopReason`, `decision: "deny"` | `continue: false` | row `idle`, `Stopped` |
+
+Codex 0.157.0 finds the whole answer invalid when `continue` stands beside a refusal, and
+runs the tool. Claude Code says no `Stop` after `continue: false`, so its bridge writes the
+row at once; a subagent's end leaves the parent's row alone.
+
+The bridge removes the file when the person writes to the session (`UserPromptSubmit`,
+`BeforeAgent`) and when the session ends. A Claude Code prompt that begins with `<` is the
+harness's own (a finished background task) and lifts nothing. Frontends MUST NOT remove the
+file of a session that is still there. Bridges without a prompt event (Cursor, Antigravity)
+cannot tell when to lift a stop and do not take part. `paused` comes first where both exist.
 
 ## usage.json — what the usage block knows
 

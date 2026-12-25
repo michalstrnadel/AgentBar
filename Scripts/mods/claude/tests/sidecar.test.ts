@@ -340,6 +340,30 @@ describe('what Claude Code measures', () => {
     expect(JSON.stringify(file)).not.toContain('percentUsed')
   })
 
+  test('limits seen at the start are not reported again as new; the next answer is', async ($, on) => {
+    const old = [{ kind: 'seven_day', percentUsed: 32 }]
+    const context = { tokens: 77181, window: 1000000, percent: 8 }
+    const world = worldOf(on, { usage: { context, rateLimits: old } })
+    const measure = (tokens: number, percentUsed: number) => $.session.measure({
+      context: { ...context, tokens }, rateLimits: [{ kind: 'seven_day', percentUsed }], changed: ['context', 'rateLimits'],
+    } as never)
+    await $.session.start(SESSION)
+    await measure(77181, 32)
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).rate_limits).toEqual([])
+    expect(sidecarOf(world).limits_at).toBe(undefined)
+
+    await measure(78000, 64)
+    await world.clock.advance(1000)
+    const said = sidecarOf(world)
+    expect(said.rate_limits).toEqual([{ kind: 'seven_day', percent_used: 64 }])
+    expect(said.limits_at).toBe(S0 + 1)
+    // Written again later for another reason: the limits are as old as they were.
+    await measure(78000, 64)
+    await world.clock.advance(60000)
+    expect(sidecarOf(world).limits_at).toBe(S0 + 1)
+  })
+
   test('the share is of the window Claude Code compacts at, as its status line says it', async ($, on) => {
     const usage = { context: { window: 1000000, breakdown: { rawMaxTokens: 400000, isAutoCompactEnabled: true } }, rateLimits: [] }
     const world = worldOf(on, { usage })

@@ -25,11 +25,15 @@ measures itself. Contract: [`docs/protocol.md`, "mods.d"](../../../docs/protocol
   draws one line above the prompt when *another* session waits on you, with a Jump
   button that opens `agentbar://focus?session=<id>`.
 - Optionally (off unless the same file says `{"prompts": true}`) submits a prompt you
-  typed and confirmed in the AgentBar iPhone app, in the session you picked.
+  typed and confirmed in the AgentBar iPhone app, in the session you picked, and changes
+  that session's effort or model, or compacts it, when you pick that in AgentBar. A changed
+  effort or model holds until the session ends, is written to no settings file, and says so
+  in one line of the conversation; `/effort` or `/model` in the terminal takes over again.
 
 ## What it never does
 
-- Answer anything. Every hook returns exactly what Claude Code (and every hook
+- Answer anything. Every hook but `turn.step`, whose request may carry the model and effort
+  you picked, gets and returns exactly what Claude Code (and every hook
   beneath it) returned; a failure in the mod's own bookkeeping is caught and
   changes nothing. It never writes `answers.d/`, never approves, denies or asks.
 - Reach the network, read your environment beyond `HOME` and `AGENTBAR_HOME`, or

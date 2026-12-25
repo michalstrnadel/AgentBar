@@ -23,11 +23,12 @@ enum DeskHub {
             guard !paused else { done(false, stopped); return }
             let blank = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             guard let text = blank ? "" : PhonePrompts.clean(raw) else { done(false, "A task cannot start with ! or /"); return }
+            guard AgentModels.arguments(how.model, for: agent) != nil else { done(false, AgentModels.unknown); return }
             var takes = true
             desks.open({
                 guard let f = folder(project, sessions: sessions) else { return .failure(.init(why: "That folder is not there any more")) }
                 guard let a = Launcher.launchableAgents().first(where: { $0.id == agent }),
-                      let argv = Launcher.argv(for: .init(agent: a, cwd: f.cwd, prompt: text))
+                      let argv = Launcher.argv(for: .init(agent: a, cwd: f.cwd, prompt: text, model: how.model))
                 else { return .failure(.init(why: "The Mac has no command for that agent")) }
                 takes = a.takesPrompt || text.isEmpty
                 return .success(.init(agent: a, cwd: f.cwd, project: f.name, argv: argv, lane: how.lane))

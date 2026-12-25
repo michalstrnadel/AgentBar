@@ -145,6 +145,21 @@ private func session(_ fields: [String: Any]) throws -> Session {
                                    resetsAt: nil, now: now) == nil)              // going down
     }
 
+    /// Sessions answered at the same moment say 64, 63, 64: one pace, not three starts.
+    @Test func aPointBackAndForthKeepsTheHistory() throws {
+        let pace = UsagePace()
+        let reset = Date().addingTimeInterval(365 * 86_400)
+        for m in 0..<20 {
+            let used = 40 + Double(m) - (m % 4 == 3 ? 2 : 0)
+            pace.record([UsageCenter.Reading(provider: "Codex", text: "",
+                windows: [UsageWindow(name: "5h", usedPercent: used, resetsAt: reset)])],
+                now: 1_000_000 + Double(m) * 60)
+        }
+        let f = try #require(pace.forecast(provider: "Codex", window: UsageWindow(name: "5h", usedPercent: 58, resetsAt: reset),
+                                           now: 1_001_140))
+        #expect(abs(f.perHour - 60) < 6)
+    }
+
     @Test func aResetClearsTheHistory() {
         let pace = UsagePace()
         let reset = Date().addingTimeInterval(365 * 86_400)

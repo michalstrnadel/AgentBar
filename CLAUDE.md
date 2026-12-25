@@ -93,7 +93,11 @@ open "build/AgentBar.app"
    the person turns it on (`mods/config.json`), one line, only while **another**
    session waits on them, gone the moment none does — and its one button focuses that
    session, never answers it. The mod itself observes and answers nothing (see
-   SECURITY.md); a hook in it that returned anything but `next`'s result would be a
+   SECURITY.md) — except that it hands over a prompt typed on the paired iPhone and changes
+   that one session's model or effort, or compacts it, when the person picked exactly that
+   in AgentBar, and only while the prompts switch is on. No link, rule or agent output may
+   pick it, and no default is saved. Any other hook in it that returned anything but
+   `next`'s result would be a
    rule 3 violation, not a feature.
    **Take a break** (`BreakGame`, `HuntGame`, `IslandController+Game`) is the island
    itself, opened into one of two small games (`GameChoice`: the space bugs, or Bug

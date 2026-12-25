@@ -83,7 +83,7 @@ final class EventsIngest {
     /// how to say (it is still removed: the file was read, and a newer AgentBar will
     /// have written its own row).
     static func row(_ fact: [String: Any], id: String) -> DecisionLedger.Record? {
-        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer"].contains(kind)
+        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control"].contains(kind)
         else { return nil }
         var r = DecisionLedger.Record()
         let ms = (fact["ts"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
@@ -106,6 +106,7 @@ final class EventsIngest {
 
     static func summary(_ kind: String, _ f: [String: Any]) -> String {
         switch kind {
+        case "stop" where f["session"] != nil: return "Stopped one session"
         case "desk":
             return "Background session \(f["change"] as? String ?? "changed") from the iPhone"
         case "rewind":
@@ -122,6 +123,8 @@ final class EventsIngest {
             return "Tripwire \(wire)" + ((f["action"] as? String).map { " · \($0)" } ?? "")
         case "prompt":
             return (f["started"] == nil ? "Prompt" : "Task started") + " from the iPhone: " + String(ApprovalRequest.oneLine(f["text"] as? String ?? "").prefix(80))
+        case "control":
+            return (f["change"] as? String ?? "Changed") + " in " + (f["agent"] as? String ?? "an agent") + (f["via"] as? String == "phone" ? " from the iPhone" : "")
         case "awake":
             return "Keep Mac Awake from the iPhone: " + (f["change"] as? String ?? "")
         case "memory":
@@ -135,6 +138,10 @@ final class EventsIngest {
                 + (f["limited"] as? Bool == true ? " with chosen addresses" : " with anyone who has the link")
         case "computer":
             return "One-use computer " + (f["change"] as? String ?? "") + ((f["why"] as? String).map { ": " + $0 } ?? "")
+        case "clean":
+            func n(_ k: String) -> Int { (f[k] as? NSNumber)?.intValue ?? 0 }
+            return "Old rewind points cleaned: \(n("points")) point\(n("points") == 1 ? "" : "s"), "
+                + "\(Rewind.size(Double(n("bytes")))) freed"
         default:
             return kind.capitalized
         }

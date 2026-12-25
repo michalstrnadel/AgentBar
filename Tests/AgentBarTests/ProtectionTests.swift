@@ -86,6 +86,22 @@ import Testing
         #expect(decoys.detail?.contains("DECOYVALUE") == false)
     }
 
+    @Test func theRewindRowSaysWhatTheBackupsTake() throws {
+        #expect(try check("protect.snapshots", in: run()).detail?.contains("Backups") == false)
+        try put(".agentbar/snapshots/.clean.json", #"{"ts":1,"bytes":3210000000}"#)
+        #expect(try check("protect.snapshots", in: run()).detail?.hasSuffix(" Backups take 3.2 GB.") == true)
+        #expect(Rewind.size(48_600_000) == "49 MB")
+    }
+
+    /// The row says how much went, and never which folder: the ledger can be shown elsewhere.
+    @Test func aCleaningIsARowWithoutAPath() throws {
+        let r = try #require(EventsIngest.row(["kind": "clean", "ts": 1000, "via": "app", "projects": 2, "points": 9,
+                                               "bytes": 1_500_000_000], id: "event:c"))
+        #expect(r.display == "Old rewind points cleaned: 9 points, 1.5 GB freed")
+        #expect(r.cwd.isEmpty && r.project.isEmpty && !r.detail.contains("/"))
+        #expect(PhoneLog.all(ledger: [r], history: [], awake: [], rules: [:]).isEmpty)
+    }
+
     @Test func noGitMeansNoRewindPoints() throws {
         let checks = Protection.run(home: home, base: base, managedSettings: noManaged, gitPath: "/nonexistent/git")
         let c = try check("protect.snapshots", in: checks)
