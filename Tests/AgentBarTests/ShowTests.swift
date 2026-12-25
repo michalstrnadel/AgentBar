@@ -181,6 +181,8 @@ import Testing
         let s = ShowStore(dir: temporaryFolder("inbox"))
         s.onChange = {}
         let i = ShowInbox(store: s)
+        // The main queue is shared with the whole suite, and WebKit answers there.
+        i.patience = 90
         i.sessions = { [] }
         i.ports = { _, done in done(ports) }
         i.start()
@@ -193,7 +195,7 @@ import Testing
         var o: [String: Any] = ["id": id, "ts": Int(Date().timeIntervalSince1970), "pid": 0, "cwd": "/w/shop", "kind": "picture"]
         o.merge(more) { _, b in b }
         try JSONSerialization.data(withJSONObject: o).write(to: f("json"), options: .atomic)
-        #expect(await eventually(45) { FileManager.default.fileExists(atPath: f("out").path) })
+        #expect(await eventually(120) { FileManager.default.fileExists(atPath: f("out").path) })
         // Nothing of the request stays.
         #expect(await eventually { !["json", "now", "img"].contains { FileManager.default.fileExists(atPath: f($0).path) } })
         return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: f("out"))) as? [String: Any])
@@ -218,6 +220,7 @@ import Testing
     @Test(.enabled(if: ShowTests.node != nil)) func theCommandAndTheAppAgree() async throws {
         let home = temporaryFolder("cli"), i = ShowInbox(store: ShowStore(dir: home.appendingPathComponent("shows"))), file = home.appendingPathComponent("shot.png")
         i.store.onChange = {}
+        i.patience = 90
         i.sessions = { [] }
         i.start()
         defer { i.stop() }
@@ -230,7 +233,7 @@ import Testing
             p.environment = ["HOME": home.path, "AGENTBAR_HOME": home.path, "PATH": "/usr/bin:/bin", "AGENTBAR_SHOW_CLAIM_MS": "30000"]
             p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
             try p.run()
-            #expect(await eventually(60) { !p.isRunning })
+            #expect(await eventually(120) { !p.isRunning })
             return p.terminationStatus
         }
         #expect(try await run([file.path, "--title", "Cart", "--note", "Dark"]) == 0)
@@ -303,7 +306,7 @@ import Testing
         p.loadLimit = 0.6
         var out: Result<ShowPage.Shot, ShowRequest.Refusal>?
         p.take { out = $0 }
-        #expect(await eventually(3) { out != nil })
+        #expect(await eventually(30) { out != nil })
         #expect(out.map(refused) == true)
     }
 

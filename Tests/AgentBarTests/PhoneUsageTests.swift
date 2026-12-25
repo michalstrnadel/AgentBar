@@ -188,7 +188,8 @@ import Testing
         let phone = PhoneOnAPipe(), pairings = PhonePairings(file: file)
         pairings.add(phone.pairing)
         let hub = PhoneHub(pairings: pairings, port: 0)
-        hub.adopt(phone.mac)
+        // As from a relay: a stranger at the door has only six seconds.
+        hub.adopt(phone.mac, fromRelay: phone.pairing.id)
         phone.connect()
         _ = try await phone.until { if case .pong = $0 { true } else { nil } }
         phone.say(.wantUsage); phone.say(.wantUsage)

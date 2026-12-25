@@ -71,7 +71,7 @@ private func git(_ args: [String], _ dir: URL) { _ = WorkDiff.git(args, in: dir.
 
 @MainActor @Suite(.serialized) struct ComputerTests {
     private func until(_ what: @autoclosure () -> Bool) async throws {
-        for _ in 0..<1000 where !what() { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<6000 where !what() { try await Task.sleep(for: .milliseconds(10)) }
         #expect(what())
     }
 
@@ -788,6 +788,8 @@ private func git(_ args: [String], _ dir: URL) { _ = WorkDiff.git(args, in: dir.
         let s = Script()
         var a = ComputerApple(tool: "/c")
         a.shell = { _, args, _, _, _, _, _, _, _ in s.run(args) }
+        // A hundred real waits held the main queue for 17 s on CI, and pages other tests load ran out of time.
+        a.pause = {}
         a.attach = { _, args, _ in #expect(args == ComputerApple.desk(ComputerSpec(name: "n", image: "i", owner: "o", nets: []))); return FakeLine() }
         let spec = ComputerSpec(name: "n", image: "i", owner: "o", nets: ["203.0.113.0/24"])
         _ = try a.start(spec)

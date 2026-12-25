@@ -66,6 +66,8 @@ All notable changes to AgentBar are documented here. This project follows
 - **Claude's limits no longer jump back to an old figure.** A session left open for days could
   repeat its last percentage as if it were new, and the forecast then said the week would run
   out within the hour. Limits now go by when Claude answered.
+- **A Codex row's context is the figure Codex shows.** It read three to five points higher,
+  because Codex leaves its own system prompt out of the count.
 - **An agent waiting for a long command is still counted.** It dropped out of the number of
   subagents after two minutes of one build or test run.
 - **Who used up a limit adds up.** The split by project started over whenever two sessions

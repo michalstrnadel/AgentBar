@@ -38,7 +38,11 @@ final class PhonePreview: NSObject, URLSessionDataDelegate {
         init(_ id: String, _ phone: Phone, _ request: URLRequest) { self.id = id; self.phone = phone; self.request = request }
     }
 
-    private lazy var session = URLSession(configuration: Self.configuration(), delegate: self, delegateQueue: .main)
+    /// How long a server may stay silent.
+    private let patience: TimeInterval
+    init(patience: TimeInterval = 20) { self.patience = patience }
+
+    private lazy var session = URLSession(configuration: Self.configuration(patience: patience), delegate: self, delegateQueue: .main)
     private var running: [Fetch] = []
     private var line: [Fetch] = []
     private var pump: Timer?
@@ -49,15 +53,15 @@ final class PhonePreview: NSObject, URLSessionDataDelegate {
 
     /// Nothing remembered between requests, and no proxy: a system one would send
     /// `localhost` somewhere else.
-    static func configuration() -> URLSessionConfiguration {
+    static func configuration(patience: TimeInterval = 20) -> URLSessionConfiguration {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
         c.urlCredentialStorage = nil
         c.connectionProxyDictionary = [:]
-        c.timeoutIntervalForRequest = 20
-        c.timeoutIntervalForResource = 60
+        c.timeoutIntervalForRequest = patience
+        c.timeoutIntervalForResource = patience * 3
         c.httpMaximumConnectionsPerHost = atOnce
         return c
     }

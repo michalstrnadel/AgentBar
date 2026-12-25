@@ -61,8 +61,9 @@ final class Wire: LinkPipe {
         if signed { c.proof = try signing.signature(for: LinkSigning.message(binding: channel!.binding, id: id, body: c.body)).derRepresentation }
         say(.command(c))
     }
+    /// A minute: the main queue, where the hub answers, is shared with the whole suite.
     func until<T>(_ pick: (MacMessage) -> T?) async throws -> T? {
-        for _ in 0 ..< 200 { if let x = got.compactMap(pick).last { return x }; try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 1_200 { if let x = got.compactMap(pick).last { return x }; try await Task.sleep(for: .milliseconds(50)) }
         return nil
     }
 }

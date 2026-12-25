@@ -20,6 +20,9 @@ final class ShowInbox {
     var ports: (_ sessions: [Session], _ done: @escaping ([String: [Int]]) -> Void) -> Void = ShowInbox.scan
     var parents: () -> [Int32: Int32] = ListeningSockets.parentTable
 
+    /// How long a page may take to load; drawing it has 20 seconds more.
+    var patience: TimeInterval = 15
+
     private var watch: FolderWatch?
     private var prunedMarks = Date.distantPast
     private var queue: [ShowRequest] = []
@@ -107,6 +110,7 @@ final class ShowInbox {
                     self.finish(r, false, "No agent on this Mac serves localhost:\(port)"); return
                 }
                 let p = ShowPage(port: port, path: path, width: w, height: h, full: full)
+                p.loadLimit = self.patience; p.limit = self.patience + 20
                 self.page = p
                 p.take { [weak self] shot in
                     guard let self else { return }

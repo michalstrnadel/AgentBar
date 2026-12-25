@@ -199,7 +199,7 @@ import Testing
         #expect(b.running)
         #expect(await start(b).0 == false)
         #expect(b.share.unshare(port: 3_000, via: "phone") && b.share.shares.isEmpty && !b.share.unshare(port: 3_000))
-        #expect(await eventually(4) { !b.running })
+        #expect(await eventually(30) { !b.running })
         #expect(b.facts.map { $0["change"] as? String } == ["started", "ended"])
         let text = String(describing: b.facts)
         #expect(!text.contains("trycloudflare") && !text.contains("example.com"))
@@ -214,7 +214,7 @@ import Testing
         """)
         #expect(await start(b).0)
         b.share.endAll("AgentBar quit", quitting: true)
-        #expect(await eventually(6) { !b.running })
+        #expect(await eventually(30) { !b.running })
     }
 
     @Test func itIsRefusedBeforeAnythingRuns() async throws {
@@ -258,7 +258,7 @@ import Testing
         let b = try Bench(limits: false)
         #expect(await start(b, 3_000, 30, ["ann@example.com"]).0 == false)
         #expect(b.share.shares.isEmpty && b.facts.map { $0["change"] as? String } == ["started", "ended"])
-        #expect(await eventually(4) { !b.running })
+        #expect(await eventually(30) { !b.running })
     }
 
     /// A link that is shown before its name is known makes the visitor's own network
@@ -345,7 +345,7 @@ import Testing
         #expect(t.start(tool: b.tool.path, port: 1, mails: []))
         #expect(await eventually { heard } && b.running)
         t.stop()
-        #expect(await eventually(4) { !b.running })
+        #expect(await eventually(30) { !b.running })
     }
 
     @Test func onlyWhatIsProvenOursIsEnded() async throws {
@@ -364,7 +364,7 @@ import Testing
         #expect(!PageShareTunnel.cleanUp(f) && b.running)
         try Data(text.utf8).write(to: note)
         b.share.cleanUp()
-        #expect(await eventually(4) { !b.running })
+        #expect(await eventually(30) { !b.running })
         #expect(!FileManager.default.fileExists(atPath: f.path) && b.facts.count == 1)
         t.stop()
     }

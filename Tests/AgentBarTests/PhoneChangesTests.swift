@@ -75,7 +75,8 @@ import Testing
         let phone = PhoneOnAPipe(), pairings = PhonePairings(file: store), hub = PhoneHub(pairings: pairings, port: 0)
         pairings.add(phone.pairing)
         hub.sessions = { [s, cloud] }
-        hub.adopt(phone.mac)
+        // As from a relay: a stranger at the door has only six seconds.
+        hub.adopt(phone.mac, fromRelay: phone.pairing.id)
         phone.connect()
         #expect(try await phone.until { if case .pong = $0 { true } else { nil } } == true)
         func opened(_ id: String, _ path: String) async throws -> LinkChangedFile? {

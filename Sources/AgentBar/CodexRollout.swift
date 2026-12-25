@@ -11,16 +11,17 @@ import Foundation
 ///   `token_count` whose `info` holds `total_token_usage` (cumulative for the
 ///   thread), `last_token_usage` (that one request) and `model_context_window`
 ///   (258 400 on every line measured). `info` is `null` on a few lines; those say
-///   nothing and the figure before them stands. The fill is
-///   `last_token_usage.total_tokens / model_context_window`: what the last request
-///   put into the window (its whole input) plus what it wrote back, which is what
-///   the next request starts from. `total_token_usage` is a running sum over every
-///   request — tens of millions on a long thread — and is no measure of a window.
-///   Codex counts cached input *inside* `input_tokens` (cached never exceeded input
-///   on any of 961 lines), so input plus cached would count the cache twice.
-///   Codex's own "context left" is believed to subtract a fixed baseline for its
-///   system prompt before dividing; that is not applied here, so this figure can
-///   read a few points higher than Codex's own. A compaction shows as the drop it
+///   nothing and the figure before them stands. What fills the window is
+///   `last_token_usage.total_tokens`: what the last request put into it (its whole
+///   input) plus what it wrote back, which is what the next request starts from.
+///   `total_token_usage` is a running sum over every request — tens of millions on a
+///   long thread — and is no measure of a window. Codex counts cached input *inside*
+///   `input_tokens` (cached never exceeded input on any of 961 lines), so input plus
+///   cached would count the cache twice.
+///   The percent is Codex's own, so the two never disagree: it leaves 12 000 tokens
+///   for its system prompt and tools out of both the fill and the window, and rounds
+///   what is left (`percent_of_context_window_remaining` in its `protocol.rs`, read
+///   in 0.157). A compaction shows as the drop it
 ///   is, which is what `ContextTrend` resets on.
 ///
 /// - **Subagents** (0.153+). A `spawn_agent` call is followed by an `event_msg` /
@@ -87,15 +88,20 @@ struct CodexRollout: Equatable {
         }
     }
 
-    /// `last_token_usage.total_tokens` over `model_context_window` (see above).
+    /// What Codex always has in the window and does not count (its `BASELINE_TOKENS`).
+    static let baseline = 12_000.0
+
+    /// A hundred less what Codex says is left (see above).
     static func percent(_ info: [String: Any]?) -> Int? {
         guard let info,
-              let window = number(info["model_context_window"]), window > 0,
+              let window = number(info["model_context_window"]), window > baseline,
               let last = info["last_token_usage"] as? [String: Any] else { return nil }
         let used = number(last["total_tokens"])
             ?? (number(last["input_tokens"]).map { $0 + (number(last["output_tokens"]) ?? 0) })
         guard let used, used >= 0 else { return nil }
-        return Int(min(100, max(0, (used / window * 100).rounded())))
+        let room = window - baseline
+        let left = max(0, room - max(0, used - baseline))
+        return 100 - Int((left / room * 100).rounded())
     }
 
     private mutating func activity(_ item: [String: Any], at: TimeInterval?) {

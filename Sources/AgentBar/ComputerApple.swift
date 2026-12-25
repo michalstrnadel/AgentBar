@@ -14,6 +14,9 @@ struct ComputerApple: ComputerEngine {
         -> ComputerShell.Result = { ComputerShell.run($0, $1, environment: $2, feed: $3, into: $4, limit: $5, timeout: $6, line: $7, stop: $8) }
     var attach: (String, [String], [String: String]) throws -> ComputerLine = { try ComputerWire(tool: $0, args: $1, environment: $2) }
 
+    /// Between two looks at whether the fence stands.
+    var pause: () -> Void = { usleep(100_000) }
+
     var id: String { "apple" }
     var name: String { "Apple container" }
 
@@ -73,7 +76,7 @@ struct ComputerApple: ComputerEngine {
         var fenced = false
         for _ in 0..<100 where !fenced {
             fenced = container(["exec", spec.name, "pgrep", "-x", "sleep"], timeout: 10).ok
-            if !fenced { usleep(100_000) }
+            if !fenced { pause() }
         }
         guard fenced else {
             _ = remove(spec.name)

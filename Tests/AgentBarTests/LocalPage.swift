@@ -76,7 +76,7 @@ final class LocalPage {
 }
 
 /// Waits for something the main queue does.
-@MainActor func eventually(_ seconds: Double = 10, _ what: () -> Bool) async -> Bool {
+@MainActor func eventually(_ seconds: Double = 60, _ what: () -> Bool) async -> Bool {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end { if what() { return true }; try? await Task.sleep(nanoseconds: 30_000_000) }
     return what()

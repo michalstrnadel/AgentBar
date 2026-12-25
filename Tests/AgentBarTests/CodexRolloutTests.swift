@@ -24,14 +24,21 @@ import Testing
     /// total, which is tens of millions, and not input plus cached, which counts
     /// the cache twice.
     @Test func contextIsTheLastRequestOverTheWindow() {
-        let r = CodexRollout([tokens(last: 129_200, input: 129_149, cached: 120_000)])
+        let r = CodexRollout([tokens(last: 135_200, input: 135_149, cached: 120_000)])
         #expect(r.contextPercent == 50)
+    }
+
+    /// What Codex 0.157 itself says of the same numbers: 100 less its "context left".
+    @Test func itIsTheFigureCodexShows() {
+        for (used, percent) in [(5_000, 0), (12_000, 0), (28_672, 7), (107_180, 39), (121_689, 45), (258_400, 100)] {
+            #expect(CodexRollout([tokens(last: used)]).contextPercent == percent, "\(used)")
+        }
     }
 
     @Test func theNewestReportWinsAndANullInfoSaysNothing() {
         let r = CodexRollout([
-            tokens(last: 25_840),
-            tokens(last: 77_520),
+            tokens(last: 36_640),
+            tokens(last: 85_920),
             #"{"timestamp":"t","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{}}}"#,
         ])
         #expect(r.contextPercent == 30)
@@ -48,7 +55,7 @@ import Testing
     /// A compaction shows as the drop it is — and the drop is what resets the
     /// compacts-soon forecast.
     @Test func aCompactionDrops() {
-        let r = CodexRollout([tokens(last: 230_000), turn("task_started"), tokens(last: 20_000)])
+        let r = CodexRollout([tokens(last: 231_319), turn("task_started"), tokens(last: 31_071)])
         #expect(r.contextPercent == 8)
     }
 
@@ -57,7 +64,7 @@ import Testing
     @Test func theForecastWorksForACodexRow() {
         let trend = ContextTrend()
         var row = Session(preview: .thinking, agentID: "codex", project: "p", label: "")
-        for last in [180_000, 196_000, 212_000] {   // 70%, 76%, 82%
+        for last in [184_480, 199_264, 214_048] {   // 70%, 76%, 82%
             row.state = .thinking
             row = CodexRolloutReader.apply(CodexRollout([tokens(last: last)]), to: row)
             trend.observe([row])
@@ -147,11 +154,11 @@ import Testing
             try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
         }
         let reader = CodexRolloutReader()
-        try write(turn("task_started") + "\n" + tokens(last: 25_840) + "\n", append: false)
+        try write(turn("task_started") + "\n" + tokens(last: 36_640) + "\n", append: false)
         #expect(reader.read(url)?.contextPercent == 10)
 
         // Half a line: not read until its newline lands.
-        let next = tokens(last: 51_680)
+        let next = tokens(last: 61_280)
         try write(String(next.prefix(40)))
         #expect(reader.read(url)?.contextPercent == 10)
         try write(String(next.dropFirst(40)) + "\n" + activity("started", "/root/a") + "\n")
@@ -159,7 +166,7 @@ import Testing
         #expect(reader.read(url)?.agents.count == 1)
 
         // Replaced by a shorter file: read again from the start.
-        try write(tokens(last: 12_920) + "\n", append: false)
+        try write(tokens(last: 24_320) + "\n", append: false)
         #expect(reader.read(url)?.contextPercent == 5)
         #expect(reader.read(url)?.agents.isEmpty == true)
     }

@@ -79,12 +79,16 @@ private final class DevServer: @unchecked Sendable {
 }
 
 @Suite @MainActor struct PhonePreviewTests {
+    /// The answers come on the main queue, which the whole suite shares: on a small CI
+    /// machine it was busy for longer than a page is given.
+    private func patient() -> PhonePreview { PhonePreview(patience: 180) }
+
     private func ask(_ s: DevServer, _ path: String, id: String = "1", method: String = "GET", headers: [String: String] = [:], body: Data? = nil) -> LinkFetch {
         LinkFetch(id: id, port: s.port, method: method, path: path, headers: headers, body: body)
     }
 
     @Test func aPageComesBackAndTheServerSeesLocalhost() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         v.fetch(ask(s, "/a?b=1", method: "POST",
                     headers: ["Host": "evil.example", "Origin": "agentbar-page://x", "Referer": "agentbar-page://x/from?q=1", "Connection": "X-Mine",
                               "X-Mine": "no", "Cookie": "c=2", "Upgrade": "websocket"], body: Data("hello".utf8)),
@@ -106,7 +110,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func aServerNoAgentStartedIsOnlyLookedAt() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         v.fetch(ask(s, "/a", method: "POST"), for: p.end, allowed: true, ports: [s.port], mayChange: false)
         try await p.done("1")
         #expect(p.of("1").first?.error != nil && s.asked.isEmpty)
@@ -116,7 +120,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func aRedirectIsThePhonesToFollow() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         v.fetch(ask(s, "/go"), for: p.end, allowed: true, ports: [s.port])
         try await p.done("1")
         #expect(p.of("1").first?.status == 302)
@@ -125,7 +129,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func aLargeAnswerComesInPiecesThatWaitForTheLink() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         p.backlog = 1 << 20
         v.fetch(ask(s, "/big"), for: p.end, allowed: true, ports: [s.port])
         try await p.wait { s.asked.count == 1 }
@@ -139,7 +143,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func tooLargeIsCutWithAReason() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         v.fetch(ask(s, "/huge"), for: p.end, allowed: true, ports: [s.port])
         try await p.done("1")
         #expect(p.of("1").last?.error == "It is larger than 32 MB")
@@ -147,7 +151,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func onlyAnAgentsPortAndOnlyWhenAllowed() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         v.fetch(ask(s, "/", id: "off"), for: p.end, allowed: false, ports: [s.port])
         v.fetch(ask(s, "/", id: "port"), for: p.end, allowed: true, ports: [])
         v.fetch(ask(s, "@example.com/", id: "path"), for: p.end, allowed: true, ports: [s.port])
@@ -161,7 +165,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func sixAtOnceAndNoneAfterThePhoneLeft() async throws {
-        let s = try await DevServer(), p = Phone(), v = PhonePreview()
+        let s = try await DevServer(), p = Phone(), v = patient()
         for i in 0..<9 { v.fetch(ask(s, "/slow\(i)", id: "\(i)"), for: p.end, allowed: true, ports: [s.port]) }
         try await p.wait { p.got.filter(\.done).count == 9 }
         #expect(p.got.allSatisfy { $0.error == nil })
@@ -178,7 +182,7 @@ private final class DevServer: @unchecked Sendable {
     }
 
     @Test func aServerThatIsGoneSaysSo() async throws {
-        let p = Phone(), v = PhonePreview()
+        let p = Phone(), v = patient()
         v.fetch(LinkFetch(id: "1", port: 20_999, method: "GET", path: "/", headers: [:]), for: p.end, allowed: true, ports: [20_999])
         try await p.done("1")
         #expect(p.got.last?.error == "Nothing answered on port 20999")
