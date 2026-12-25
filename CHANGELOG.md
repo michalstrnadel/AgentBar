@@ -3,7 +3,7 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.77.1 - 2026-12-25
 
 ### Fixed
 - **Context says what Claude Code says.** Claude Code compacts a conversation at about 400,000
