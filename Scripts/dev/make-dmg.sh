@@ -23,6 +23,18 @@ volname="AgentBar"
 [[ -d "$app" && -x "$app/Contents/MacOS/AgentBar" ]] || { echo "make-dmg: not an AgentBar.app: $app" >&2; exit 1; }
 codesign --verify --deep --strict "$app" || { echo "make-dmg: the app's signature does not verify" >&2; exit 1; }
 
+# A volume that has just appeared is looked over by the system (Spotlight, XProtect),
+# and until that ends hdiutil says "Resource busy". It passes: try again, then say why.
+patiently() {
+  local said
+  for _ in 1 2 3 4 5 6 7 8; do
+    said="$("$@" 2>&1)" && return 0
+    sleep 4
+  done
+  echo "make-dmg: $1 $2 failed: $said" >&2
+  return 1
+}
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/agentbar-dmg.XXXXXX")"
 mnt=""
 trap '[[ -n "$mnt" ]] && hdiutil detach "$mnt" -quiet >/dev/null 2>&1; rm -rf "$work"' EXIT
@@ -62,7 +74,7 @@ tiffutil -cathidpicheck "$work/background.png" "$work/background@2x.png" \
 cp "$app/Contents/Resources/AppIcon.icns" "$stage/.VolumeIcon.icns" 2>/dev/null || true
 
 size_mb=$(( $(du -sm "$stage" | cut -f1) + 20 ))
-hdiutil create -quiet -volname "$volname" -srcfolder "$stage" -fs HFS+ \
+patiently hdiutil create -ov -volname "$volname" -srcfolder "$stage" -fs HFS+ \
   -format UDRW -size "${size_mb}m" "$work/rw.dmg"
 # Under /Volumes, where Finder knows it as a disk.
 mnt="$(hdiutil attach -readwrite -noverify -noautoopen "$work/rw.dmg" | awk -F'\t' '/\/Volumes\// {print $NF}' | tail -1)"
@@ -101,7 +113,7 @@ for _ in 1 2 3 4 5; do [[ -f "$mnt/.DS_Store" ]] && break; sleep 1; done
 [[ -f "$mnt/.DS_Store" ]] || { echo "make-dmg: Finder did not save the window layout" >&2; exit 1; }
 chmod -Rf go-w "$mnt" 2>/dev/null || true
 sync
-hdiutil detach -quiet "$mnt"
+patiently hdiutil detach "$mnt"
 mnt=""
 
 rm -f "$out"

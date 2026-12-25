@@ -140,7 +140,12 @@ grep -qx "Authority=$SIGN_ID" <<<"$DMG_SIG" || fail "the disk image is not signe
 mkdir -p "$WORK/mnt"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$WORK/mnt" "$DMG"
 ditto -c -k --sequesterRsrc --keepParent "$WORK/mnt/AgentBar.app" "$WORK/dmg-app.zip"
-hdiutil detach -quiet "$WORK/mnt"
+# A volume just mounted can be busy for a moment (make-dmg.sh says why).
+for i in 1 2 3 4 5 6 7 8; do
+  hdiutil detach -quiet "$WORK/mnt" && break
+  [ "$i" = 8 ] && fail "the disk image does not unmount: $WORK/mnt"
+  sleep 4
+done
 AGENTBAR_SIGN_ID="$SIGN_ID" Scripts/dev/verify-release.sh "$WORK/ci/AgentBar.app.zip" "$WORK/dmg-app.zip"
 
 # ---- Publish -------------------------------------------------------------------
