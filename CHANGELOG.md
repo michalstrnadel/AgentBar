@@ -3,6 +3,30 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- **Context says what Claude Code says.** Claude Code compacts a conversation at about 400,000
+  tokens, not at the model's million, and AgentBar showed 22% where the terminal showed 57%. The
+  warning before a compaction now comes in time too. It needs the AgentBar mod, and a session
+  started after the update.
+- **Opus 5.6 and Sonnet 5.6 have their prices**, so work with them no longer counts as $0.00.
+  The days before the update are right too. Mythos 5 has its price, and cache reads of
+  Fable 5.1 and Mythos 5.1 cost what they should.
+- **What Claude Code caches for an hour is priced as that**, twice the input price and not the
+  five-minute rate, so dollars are higher and closer. Past days are corrected as far back as
+  their transcripts are still on this Mac, five weeks at most.
+- **A model without a known price is never $0.** On the Mac, in the menu, the widget,
+  `agentbar usage` and on the iPhone, a sum says "over $12.40" when some tokens have no known
+  price, and shows tokens when none has.
+- **What used it names your project** when the agent worked in `.worktrees`, `.open-next`,
+  `dist` or another hidden or build folder of it.
+- **VoiceOver reads what each switch in Settings is for.**
+- **Your Day on the iPhone** says in how many sessions the cost was measured, when not in all.
+- **iPhone: notifications set to Always reach you on the sofa.** A request that came while its
+  terminal was in front on the Mac was never sent; now it follows once you have not touched the
+  Mac for half a minute.
+
 ## 1.77.0 - 2026-12-24
 
 ### Added

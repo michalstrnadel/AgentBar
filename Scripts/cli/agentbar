@@ -1675,42 +1675,47 @@ function spend(summary, days) {
     keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
   }
   const want = new Set(keys);
-  const perDay = Object.fromEntries(keys.map((k) => [k, { cost: 0, tokens: 0 }]));
+  const perDay = Object.fromEntries(keys.map((k) => [k, { cost: 0, tokens: 0, unpriced: 0 }]));
   const models = {}, projects = {};
   let cost = 0, tokens = 0, unpriced = 0;
   for (const r of summary.rows) {
     if (!want.has(r.day)) continue;
     const c = typeof r.cost === "number" ? r.cost : 0;
-    if (typeof r.cost !== "number") unpriced += r.tokens;
-    cost += c; tokens += r.tokens;
-    perDay[r.day].cost += c; perDay[r.day].tokens += r.tokens;
+    const u = typeof r.cost === "number" ? 0 : r.tokens;
+    unpriced += u; cost += c; tokens += r.tokens;
+    perDay[r.day].cost += c; perDay[r.day].tokens += r.tokens; perDay[r.day].unpriced += u;
     for (const [m, k] of [[models, r.model], [projects, r.project || "elsewhere"]]) {
-      m[k] = m[k] || { cost: 0, tokens: 0 }; m[k].cost += c; m[k].tokens += r.tokens;
+      m[k] = m[k] || { cost: 0, tokens: 0, unpriced: 0 }; m[k].cost += c; m[k].tokens += r.tokens; m[k].unpriced += u;
     }
   }
   const rank = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v }))
-    .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
+    .sort((a, b) => (unpriced ? 0 : b.cost - a.cost) || b.tokens - a.tokens);
   return { days: keys.map((k) => ({ day: k, ...perDay[k] })), cost, tokens, unpriced,
            models: rank(models), projects: rank(projects) };
 }
 
 const dollars = (v) => "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2));
 
+// "$12.40", "over $12.40" where some tokens have no known price, "3.4M tokens" where
+// none has: a sum never leaves work out in silence (the app's CostSummary.spent).
+const spent = (s) => !s.unpriced ? dollars(s.cost)
+  : s.unpriced >= s.tokens || s.cost < 0.005 ? `${compact(s.tokens)} tokens` : `over ${dollars(s.cost)}`;
+
 function printSpend(summary) {
   const d1 = spend(summary, 1), d7 = spend(summary, 7), d30 = spend(summary, 30);
   if (!d30.tokens) return;
   const blocks = "▁▂▃▄▅▆▇█";
-  const vals = d30.days.map((d) => (d30.cost > 0 ? d.cost : d.tokens));
+  const vals = d30.days.map((d) => (d30.unpriced ? d.tokens : d.cost));
   const top = Math.max(...vals, 1e-9);
   const spark = vals.map((v) => (v > 0 ? blocks[Math.min(7, Math.floor((v / top) * 7.999))] : " ")).join("");
   console.log("");
-  console.log(`${bold("Spend".padEnd(9))}today ${dollars(d1.cost)} · 7 days ${dollars(d7.cost)} · 30 days ${dollars(d30.cost)}`);
+  console.log(`${bold("Spend".padEnd(9))}today ${spent(d1)} · 7 days ${spent(d7)} · 30 days ${spent(d30)}`);
   console.log(" ".repeat(9) + dim(spark) + dim("  30 days, newest right"));
   const m = d30.models[0], p = d30.projects[0];
-  const tops = [m && `${m.name} ${dollars(m.cost)}`, p && `${p.name} ${dollars(p.cost)}`].filter(Boolean).join(" · ");
+  const tops = [m && `${m.name} ${spent(m)}`, p && `${p.name} ${spent(p)}`].filter(Boolean).join(" · ");
   if (tops) console.log(" ".repeat(9) + dim("most: " + tops));
   let note = "Estimated at API list prices from this Mac's agent logs.";
-  if (d30.unpriced) note += ` ${compact(d30.unpriced)} tokens from unpriced models not counted in dollars.`;
+  if (d30.unpriced) note += ` ${compact(d30.unpriced)} tokens have no known price: not in the dollars, and the bars show tokens.`;
   console.log(" ".repeat(9) + dim(note));
 }
 

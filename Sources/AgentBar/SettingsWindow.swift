@@ -1882,6 +1882,9 @@ final class ShortcutRecorder: NSButton {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// Its label is the row's; the chord is what it is set to.
+    override func accessibilityValue() -> Any? { title }
+
     func reload() {
         combo = KeyCombo.stored(defaultsKey, fallback: fallback)
         title = combo.display

@@ -47,6 +47,7 @@ const HOLD_MS = 3000;
 
 // Band
 const CONFIG_EVERY_MS = 30000;
+const LIMIT_EVERY_MS = 300000;    // how long a compaction limit is taken for granted
 const POLL_EVERY_MS = 2000;
 const STALE_S = 600;              // a state.d row older than this is not "waiting" any more
 const PROMPT_TTL_S = 60;          // a prompt not picked up by then is not sent at all
@@ -69,7 +70,9 @@ const S = {
   root: null,          // state root, resolved once per session.start
   sessionId: null,     // the state.d row name this session writes under
   cwd: "",
-  context: null,       // { percent?, tokens?, window? }
+  context: null,       // { percent?, tokens?, window?, limit? }
+  measured: null,      // the last context Claude Code measured, as it gave it
+  limit: null,         // where the context is compacted: { tokens, window, at }
   rateLimits: [],      // [{ kind, percent_used, resets_at? }]
   decisions: [],       // ring, oldest first
   seen: new Set(),     // tool_use_ids already in the ring (bounded with it)
@@ -174,10 +177,17 @@ export const attribute = (r) => {
 
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 
-export const contextOf = (c) => {
+// `limit`: the window Claude Code compacts at, which on a model with a large one is
+// well below it. `percent` is of that, as the status line and /context say it: against
+// the model's whole window a session would read 40% and be compacted a moment later.
+export const contextOf = (c, limit) => {
   if (!c || typeof c !== "object") return null;
   const out = {};
   if (finite(c.percent)) out.percent = c.percent;
+  if (finite(limit) && limit > 0 && finite(c.window) && limit < c.window) {
+    out.limit = limit;
+    if (finite(c.tokens)) out.percent = Math.min(100, Math.round((c.tokens / limit) * 100));
+  }
   if (finite(c.tokens)) out.tokens = c.tokens;
   if (finite(c.window) && c.window > 0) out.window = c.window;
   return Object.keys(out).length ? out : null;
@@ -244,6 +254,8 @@ export const snapshot = (now) => {
 const resetSession = () => {
   S.sessionId = null;
   S.context = null;
+  S.limit = null;
+  S.measured = null;
   S.rateLimits = [];
   S.decisions = [];
   S.seen = new Set();
@@ -484,8 +496,10 @@ async function onStart($, e) {
   try {
     // At start Claude Code knows the window and little else: keep what it has,
     // never a zero for what it does not.
-    const usage = await $.session.usage();
-    S.context = contextOf(usage && usage.context) || S.context;
+    const usage = await $.session.usage({ breakdown: "summary" });
+    const context = usage && usage.context;
+    S.limit = limitOf(context, await $.clock.now());
+    S.context = contextOf(context, S.limit && S.limit.tokens) || S.context;
     const limits = rateLimitsOf(usage && usage.rateLimits);
     if (limits.length) S.rateLimits = limits;
   } catch { /* the next session.measure brings them */ }
@@ -495,9 +509,37 @@ async function onStart($, e) {
   await refreshBand($);
 }
 
+const limitOf = (c, at) => {
+  const b = c && c.breakdown;
+  if (!b || !finite(b.rawMaxTokens)) return null;
+  // Nothing is compacted at a limit that is switched off.
+  return { tokens: b.isAutoCompactEnabled === false ? null : b.rawMaxTokens, window: c.window, at };
+};
+
+// The limit follows the model and a setting, neither of which says so here: asked again
+// when the window is another, and now and then. "summary" counts locally and sends nothing.
+async function refreshLimit($, context) {
+  const now = await $.clock.now();
+  const old = S.limit;
+  if (old && old.window === context.window && now - old.at < LIMIT_EVERY_MS) return;
+  // Before the answer, so that one that fails or is slow is not asked for each time.
+  S.limit = { tokens: old && old.window === context.window ? old.tokens : null, window: context.window, at: now };
+  const session = S.sessionId;
+  const usage = await $.session.usage({ breakdown: "summary" });
+  const limit = limitOf(usage && usage.context, now);
+  if (limit && session === S.sessionId) S.limit = limit;
+}
+
 function onMeasure($, e) {
-  const ctx = contextOf(e.context);
-  if (ctx) S.context = ctx;
+  if (e.context && finite(e.context.window)) {
+    S.measured = e.context;
+    // The newest figure against the newest limit, whichever of the two came last.
+    refreshLimit($, e.context).catch(() => {}).then(() => {
+      if (!S.measured) return;
+      S.context = contextOf(S.measured, S.limit && S.limit.tokens) || S.context;
+      schedule($);
+    }).catch(() => {});
+  }
   const limits = rateLimitsOf(e.rateLimits);
   // An empty list off a subscription is news; an absent one is not.
   if (Array.isArray(e.rateLimits)) S.rateLimits = limits;

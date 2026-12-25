@@ -21,19 +21,17 @@ import Foundation
 /// compacted or the person ran `/clear`; what came before says nothing about the
 /// conversation that follows.
 ///
-/// **Where it compacts is an assumption.** The mod reports `context.percent` and
-/// nothing about the auto-compact point, and Claude Code does not publish it as a
-/// number (it keeps a reserve that has changed between versions). `compactsAt` is
-/// 90%: a margin under 100% on the early side, so the warning comes a turn too
-/// soon rather than a turn too late. If the mod ever reports the threshold, it
-/// should replace this constant.
+/// **Where it compacts is a round figure.** The mod's `context.percent` is of the
+/// window Claude Code compacts at, and it does so a reserve before the end of it: at
+/// about 367,000 of 400,000 tokens (92%), and later in a larger window. `compactsAt` is
+/// 90%, so the warning comes a turn too soon rather than a turn too late.
 ///
 /// Fed from the store's ticks (`main.swift`), like `SessionTimeline`; only what
 /// was seen while the app ran counts.
 final class ContextTrend {
     static let shared = ContextTrend()
 
-    /// Assumed auto-compact point, in percent of the window (see above).
+    /// Assumed auto-compact point, in percent of that window (see above).
     static let compactsAt = 90
     /// How many turns ahead a forecast may reach.
     static let horizon = 3

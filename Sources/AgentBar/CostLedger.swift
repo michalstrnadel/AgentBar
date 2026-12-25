@@ -26,9 +26,15 @@ final class CostLedger {
 
     struct Bucket: Codable, Equatable {
         var input = 0, output = 0, cacheWrite = 0, cacheRead = 0
-        var weight: Weight { Weight(input: input, output: output, cacheWrite: cacheWrite, cacheRead: cacheRead) }
+        /// The part of `cacheWrite` kept for an hour, which costs more. Optional: a file from
+        /// before it was counted, or a log that does not say, goes on without it.
+        var cacheWriteHour: Int?
+        var weight: Weight {
+            Weight(input: input, output: output, cacheWrite: cacheWrite, cacheWriteHour: min(cacheWriteHour ?? 0, cacheWrite), cacheRead: cacheRead)
+        }
         mutating func add(_ w: Weight) {
             input += w.input; output += w.output; cacheWrite += w.cacheWrite; cacheRead += w.cacheRead
+            if w.cacheWriteHour > 0 { cacheWriteHour = (cacheWriteHour ?? 0) + w.cacheWriteHour }
         }
     }
 
@@ -55,6 +61,10 @@ final class CostLedger {
         var recent: [String: Bucket]?
         /// Since when they are whole: a log read before they were kept is not read again.
         var recentSince: Double?
+        /// Whether names kept before `projectName` knew build folders were put right.
+        var renamed: Bool?
+        /// Whether what was counted before `cacheWriteHour` has it, as far as logs go back.
+        var hours: Bool?
     }
 
     /// A quarter of an hour of one session with one model.
@@ -97,10 +107,12 @@ final class CostLedger {
         scanning = true
         queue.async { [weak self] in
             guard let self else { return }
-            if !self.loaded { self.load(); self.loaded = true }
+            let first = !self.loaded
+            if first { self.load(); self.loaded = true }
             let changed = self.pass()
             if changed { self.save() }
-            if changed || !FileManager.default.fileExists(atPath: Self.summaryURL.path) {
+            // The first one of a run too: an update may have brought a price.
+            if changed || first || !FileManager.default.fileExists(atPath: Self.summaryURL.path) {
                 Self.writeSummary(Self.decode(self.state.buckets))
             }
             let snap = Self.decode(self.state.buckets), recent = self.state.recent ?? [:], since = self.state.recentSince ?? .infinity
@@ -122,10 +134,16 @@ final class CostLedger {
             state.recentSince = state.files.isEmpty ? 0 : now.timeIntervalSince1970
             state.recent = [:]
         }
+        if state.files.isEmpty && state.buckets.isEmpty { state.renamed = true }
         let old = now.timeIntervalSince1970 - Self.recentDays * 86400
         state.recent = state.recent?.filter { (Double($0.key.prefix { $0 != "\u{1F}" }) ?? 0) >= old }
         var live = Set<String>()
-        for (file, provider) in Self.logFiles(modifiedAfter: horizon) {
+        let logs = Self.logFiles(modifiedAfter: horizon)
+        if state.hours == nil {
+            if !seen.isEmpty { addHours(logs.filter { $0.1 == "Claude" }.map(\.0)); changed = true }
+            state.hours = true
+        }
+        for (file, provider) in logs {
             live.insert(file.path)
             let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? UInt64) ?? 0
             var mark = state.files[file.path] ?? FileMark(offset: 0)
@@ -237,25 +255,60 @@ final class CostLedger {
         return nil
     }
 
+    /// One answer in a transcript. Nil for any other line, and for one that used nothing.
+    private static func message(_ line: Data) -> (id: UInt64?, at: Date, model: String, project: String?, weight: Weight)? {
+        guard line.range(of: needleAssistant) != nil, let u = usageObject(line),
+              let at = field(line, #""timestamp":""#, last: true).flatMap(WeightReader.parseISO)
+        else { return nil }
+        let write = u["cache_creation_input_tokens"] as? Int ?? 0
+        let hour = (u["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"] as? Int ?? 0
+        let w = Weight(input: u["input_tokens"] as? Int ?? 0, output: u["output_tokens"] as? Int ?? 0,
+                       cacheWrite: write, cacheWriteHour: max(0, min(hour, write)),
+                       cacheRead: u["cache_read_input_tokens"] as? Int ?? 0)
+        let model = field(line, #""model":""#) ?? "unknown"
+        guard model != "<synthetic>", !w.isEmpty else { return nil }
+        let id = field(line, #""id":""#, after: #""message":{"#).map { hash($0 + "|" + (field(line, #""requestId":""#, last: true) ?? "")) }
+        return (id, at, model, field(line, #""cwd":""#, last: true).map(projectName), w)
+    }
+
+    private static let needleHour = Data(#""ephemeral_1h_input_tokens":"#.utf8)
+
+    /// Once: says of the tokens already counted which were cached for an hour, from the
+    /// transcripts still on disk. Only answers in `seen` were counted, each is taken once,
+    /// and a bucket never gets more than it wrote: no token is added, only its price. Days
+    /// whose logs are gone stay at the five-minute rate.
+    private func addHours(_ files: [URL]) {
+        var done = Set<UInt64>()
+        for file in files {
+            let session = Self.sessionID(file)
+            _ = Self.lines(in: file, from: 0) { line in
+                guard line.range(of: Self.needleHour) != nil, let m = Self.message(line), let id = m.id,
+                      seen.contains(id), done.insert(id).inserted, m.weight.cacheWriteHour > 0 else { return }
+                func fill(_ d: inout [String: Bucket], _ key: (String) -> String) {
+                    var left = m.weight.cacheWriteHour
+                    // Under no project is what `rename` could not place.
+                    for k in Set([m.project ?? "", ""]).sorted(by: >).map(key) {
+                        guard let b = d[k] else { continue }
+                        let take = min(left, b.cacheWrite - (b.cacheWriteHour ?? 0))
+                        if take > 0 { d[k]?.cacheWriteHour = (b.cacheWriteHour ?? 0) + take; left -= take }
+                    }
+                }
+                let day = Self.dayString(m.at)
+                fill(&state.buckets) { Self.encode(Key(day: day, provider: "Claude", model: m.model, project: $0)) }
+                if state.recent != nil { fill(&state.recent!) { Self.sliceKey(m.at, "Claude", m.model, $0, session) } }
+            }
+        }
+    }
+
     private func readClaude(_ file: URL, mark: inout FileMark) -> Bool {
         var changed = false
         let session = Self.sessionID(file)
         mark.offset = Self.lines(in: file, from: mark.offset) { line in
-            guard line.range(of: Self.needleAssistant) != nil, let u = Self.usageObject(line),
-                  let at = Self.field(line, #""timestamp":""#, last: true).flatMap(WeightReader.parseISO)
-            else { return }
-            let w = Weight(input: u["input_tokens"] as? Int ?? 0, output: u["output_tokens"] as? Int ?? 0,
-                           cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
-                           cacheRead: u["cache_read_input_tokens"] as? Int ?? 0)
-            let model = Self.field(line, #""model":""#) ?? "unknown"
-            guard model != "<synthetic>", !w.isEmpty else { return }
-            if let id = Self.field(line, #""id":""#, after: #""message":{"#) {
-                let h = Self.hash(id + "|" + (Self.field(line, #""requestId":""#, last: true) ?? ""))
-                guard seen.insert(h).inserted else { return }
-            }
-            let project = Self.field(line, #""cwd":""#, last: true).map(Self.projectName) ?? mark.project ?? ""
+            guard let m = Self.message(line) else { return }
+            if let id = m.id { guard seen.insert(id).inserted else { return } }
+            let project = m.project ?? mark.project ?? ""
             mark.project = project
-            add(Key(day: Self.dayString(at), provider: "Claude", model: model, project: project), w, at: at, session: session)
+            add(Key(day: Self.dayString(m.at), provider: "Claude", model: m.model, project: project), m.weight, at: m.at, session: session)
             changed = true
         }
         return changed
@@ -297,8 +350,12 @@ final class CostLedger {
         state.buckets[Self.encode(key), default: Bucket()].add(w)
         let t = at.timeIntervalSince1970
         guard Date().timeIntervalSince1970 - t < Self.recentDays * 86400 else { return }
-        let slot = String(Int(t / Self.sliceLength) * Int(Self.sliceLength))
-        state.recent?[[slot, key.provider, key.model, key.project, session].joined(separator: "\u{1F}"), default: Bucket()].add(w)
+        state.recent?[Self.sliceKey(at, key.provider, key.model, key.project, session), default: Bucket()].add(w)
+    }
+
+    private static func sliceKey(_ at: Date, _ provider: String, _ model: String, _ project: String, _ session: String) -> String {
+        let slot = String(Int(at.timeIntervalSince1970 / sliceLength) * Int(sliceLength))
+        return [slot, provider, model, project, session].joined(separator: "\u{1F}")
     }
 
     /// The session a log belongs to: Claude names the file by it, or for a subagent the
@@ -349,7 +406,49 @@ final class CostLedger {
         guard let data = try? Data(contentsOf: Self.url),
               let s = try? JSONDecoder().decode(State.self, from: data), s.v == State.version else { return }
         state = s
+        if state.renamed == nil { Self.rename(&state) }
         seen = Set(s.seen)
+    }
+
+    /// Names kept from before `projectName` saw through build folders. The path is gone,
+    /// and reading the logs again would lose the days whose logs are. What the last days
+    /// hold by session goes to the project that session worked in otherwise; the rest to
+    /// no project, which is true and not a made-up name.
+    static func rename(_ state: inout State) {
+        let sep = "\u{1F}"
+        func parts(_ k: String) -> [String] { k.split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init) }
+        func wrong(_ p: String) -> Bool { [".worktrees", ".open-next", ".next", ".build"].contains(p) || buildFolders.contains(p) }
+        var homes: [String: [String: Int]] = [:]
+        for (k, b) in state.recent ?? [:] {
+            let p = parts(k)
+            if p.count == 5, !p[3].isEmpty, !wrong(p[3]) { homes[p[4], default: [:]][p[3], default: 0] += b.weight.total }
+        }
+        for (k, b) in state.recent ?? [:] {
+            var p = parts(k)
+            guard p.count == 5, wrong(p[3]), let t = Double(p[0]) else { continue }
+            let old = encode(Key(day: dayString(Date(timeIntervalSince1970: t)), provider: p[1], model: p[2], project: p[3]))
+            let home = homes[p[4]]?.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? ""
+            p[3] = home
+            state.recent?[k] = nil
+            state.recent?[p.joined(separator: sep), default: Bucket()].add(b.weight)
+            guard var day = state.buckets[old], !home.isEmpty else { continue }
+            // Never more than the day has: the quarter hours may have been counted apart.
+            let w = Weight(input: min(b.input, day.input), output: min(b.output, day.output),
+                           cacheWrite: min(b.cacheWrite, day.cacheWrite), cacheRead: min(b.cacheRead, day.cacheRead))
+            day.input -= w.input; day.output -= w.output; day.cacheWrite -= w.cacheWrite; day.cacheRead -= w.cacheRead
+            state.buckets[old] = day == Bucket() ? nil : day
+            var q = parts(old); q[3] = home
+            state.buckets[q.joined(separator: sep), default: Bucket()].add(w)
+        }
+        for (k, b) in state.buckets {
+            var p = parts(k)
+            guard p.count == 4, wrong(p[3]) else { continue }
+            p[3] = ""
+            state.buckets[k] = nil
+            state.buckets[p.joined(separator: sep), default: Bucket()].add(b.weight)
+        }
+        for (f, m) in state.files where m.project.map(wrong) == true { state.files[f]?.project = nil }
+        state.renamed = true
     }
 
     private func save() {
@@ -363,16 +462,21 @@ final class CostLedger {
         if !fm.fileExists(atPath: Self.url.path) { try? fm.moveItem(at: tmp, to: Self.url) }
     }
 
-    /// The project a working directory belongs to. A worktree an agent made for a
-    /// subagent (`<repo>/.claude/worktrees/agent-…`) is still that repo's work, so it
-    /// is counted under the repo, not under a name nobody chose.
+    /// Folders a build makes. Only as the end of a path: in the middle, "build" may be
+    /// where somebody keeps projects.
+    private static let buildFolders: Set<String> = ["build", "dist", "node_modules", "DerivedData"]
+
+    /// The project a working directory belongs to. A worktree an agent made
+    /// (`<repo>/.claude/worktrees/agent-…`, `<repo>/.worktrees/…`), a hidden folder
+    /// (`<repo>/.open-next`) and a build folder are still that repo's work, so they
+    /// are counted under the repo, not under a name nobody chose. One right in the
+    /// home folder (`~/.claude`) belongs to no project and keeps its own name.
     static func projectName(_ cwd: String) -> String {
-        for marker in ["/.claude/worktrees/", "/.worktrees/", "/.git/worktrees/"] {
-            if let r = cwd.range(of: marker) {
-                return URL(fileURLWithPath: String(cwd[..<r.lowerBound])).lastPathComponent
-            }
-        }
-        return URL(fileURLWithPath: cwd).lastPathComponent
+        var parts = cwd.split(separator: "/").map(String.init)
+        let home = ["Users", "home", "Volumes"].contains(parts.first ?? "") ? 2 : 1
+        if let i = parts.indices.first(where: { $0 > home && parts[$0].hasPrefix(".") }) { parts.removeSubrange(i...) }
+        while parts.count > home + 1, let last = parts.last, buildFolders.contains(last) { parts.removeLast() }
+        return parts.last ?? cwd
     }
 
     // MARK: - For the CLI
@@ -443,6 +547,14 @@ final class CostLedger {
         return decode(l.state.buckets)
     }
 
+    /// What a state kept from before, its ids seen, becomes with these logs on disk.
+    static func hoursForTest(_ s: State, claude: [URL]) -> State {
+        let l = CostLedger()
+        l.state = s; l.seen = Set(s.seen)
+        l.addHours(claude)
+        return l.state
+    }
+
     static func slicesForTest(claude: [URL]) -> [Slice] {
         let l = CostLedger()
         l.state.recent = [:]
@@ -453,8 +565,9 @@ final class CostLedger {
 
 /// Questions the report asks of the buckets. Pure, so it can be tested without logs.
 struct CostSummary: Equatable {
-    struct Day: Equatable { var day: String; var cost: Double; var tokens: Int }
-    struct Rank: Equatable { var name: String; var cost: Double; var tokens: Int }
+    /// `unpriced`: those of its tokens that no known price covers, so not in `cost`.
+    struct Day: Equatable { var day: String; var cost: Double; var tokens: Int; var unpriced = 0; var spent: String { CostSummary.spent(cost, tokens, unpriced: unpriced) } }
+    struct Rank: Equatable { var name: String; var cost: Double; var tokens: Int; var unpriced = 0; var spent: String { CostSummary.spent(cost, tokens, unpriced: unpriced) } }
 
     var cost: Double = 0
     var tokens = 0
@@ -465,6 +578,16 @@ struct CostSummary: Equatable {
     var projects: [Rank] = []
 
     var hasData: Bool { tokens > 0 }
+    var spent: String { Self.spent(cost, tokens, unpriced: unpricedTokens) }
+    /// Dollars, or nil when no token of it has a known price.
+    var knownCost: Double? { tokens > 0 && unpricedTokens >= tokens ? nil : cost }
+
+    /// A sum that leaves nothing out in silence: "$12.40", "over $12.40" where some
+    /// tokens have no known price, "3.4M tokens" where none has.
+    static func spent(_ cost: Double, _ tokens: Int, unpriced: Int) -> String {
+        guard unpriced > 0 else { return dollars(cost) }
+        return unpriced >= tokens || cost < 0.005 ? "\(UsageCenter.compact(tokens)) tokens" : "over \(dollars(cost))"
+    }
 
     /// `provider` nil is every provider. `days` counts today, so 30 is today and the 29 before.
     static func make(_ buckets: [CostLedger.Key: CostLedger.Bucket], provider: String? = nil,
@@ -475,26 +598,33 @@ struct CostSummary: Equatable {
         }
         let wanted = Set(dayKeys)
         var s = CostSummary()
-        var perDay: [String: (Double, Int)] = [:]
-        var models: [String: (Double, Int)] = [:]
-        var projects: [String: (Double, Int)] = [:]
+        typealias Sum = (cost: Double, tokens: Int, unpriced: Int)
+        var perDay: [String: Sum] = [:]
+        var models: [String: Sum] = [:]
+        var projects: [String: Sum] = [:]
         for (k, b) in buckets where wanted.contains(k.day) && (provider == nil || k.provider == provider) {
             let w = b.weight
             let tokens = w.total
             let cost = ModelPrices.cost(model: k.model, w)
-            if cost == nil { s.unpricedTokens += tokens }
-            let c = cost ?? 0
+            let c = cost ?? 0, unpriced = cost == nil ? tokens : 0
+            func add(_ d: inout [String: Sum], _ key: String) {
+                let old = d[key] ?? (0, 0, 0)
+                d[key] = (old.cost + c, old.tokens + tokens, old.unpriced + unpriced)
+            }
             s.cost += c
             s.tokens += tokens
-            perDay[k.day, default: (0, 0)].0 += c; perDay[k.day, default: (0, 0)].1 += tokens
-            models[k.model, default: (0, 0)].0 += c; models[k.model, default: (0, 0)].1 += tokens
-            let p = k.project.isEmpty ? "elsewhere" : k.project
-            projects[p, default: (0, 0)].0 += c; projects[p, default: (0, 0)].1 += tokens
+            s.unpricedTokens += unpriced
+            add(&perDay, k.day)
+            add(&models, k.model)
+            add(&projects, k.project.isEmpty ? "elsewhere" : k.project)
         }
-        s.days = dayKeys.map { Day(day: $0, cost: perDay[$0]?.0 ?? 0, tokens: perDay[$0]?.1 ?? 0) }
-        func ranked(_ d: [String: (Double, Int)]) -> [Rank] {
-            d.map { Rank(name: $0.key, cost: $0.value.0, tokens: $0.value.1) }
-                .sorted { ($0.cost, $0.tokens) > ($1.cost, $1.tokens) }
+        s.days = dayKeys.map { Day(day: $0, cost: perDay[$0]?.cost ?? 0, tokens: perDay[$0]?.tokens ?? 0, unpriced: perDay[$0]?.unpriced ?? 0) }
+        // By dollars only where every token has them, or the unpriced would come last
+        // however much they were.
+        let priced = s.unpricedTokens == 0
+        func ranked(_ d: [String: Sum]) -> [Rank] {
+            d.map { Rank(name: $0.key, cost: $0.value.cost, tokens: $0.value.tokens, unpriced: $0.value.unpriced) }
+                .sorted { priced ? ($0.cost, $0.tokens) > ($1.cost, $1.tokens) : ($0.tokens, $0.cost) > ($1.tokens, $1.cost) }
         }
         s.models = ranked(models)
         s.projects = ranked(projects)

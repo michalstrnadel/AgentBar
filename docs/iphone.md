@@ -57,7 +57,8 @@ what you decided, with one filter and a search. Two small games are at its end.
 Slide along the chart to read any moment; tap a project to see its sessions and its part of
 the chart. The provider reports how much is used, and when it resets. Which project used it is
 an estimate from the logs on your Mac (for agents without logs, from who was working), and
-dollars are API prices, not your bill. After an update the Mac starts to count by the quarter
+dollars are API prices, not your bill. Where a model has no known price yet, the page says "over
+$12.40" or shows tokens, never $0. After an update the Mac starts to count by the quarter
 hour, so tokens for the five hours are missing at first, and for a week the projects come from
 who was working.
 
@@ -92,7 +93,10 @@ What you can be told about: something waits for you, a turn failed, a tripwire f
 agent shows you something, everything has finished, a usage limit is close or back. Only what
 waits for you is time-sensitive, so only that comes through a Focus or a scheduled summary.
 By default only while you are away from
-the Mac: its screen is locked or nobody has touched it for a while. Nothing is sent while
+the Mac: its screen is locked or nobody has touched it for a while. Under **Send them** in the
+app's notification settings choose **Always** to get them on the sofa too. With **Always**, a
+request whose own terminal tab is in front of you waits until you have not touched the Mac for
+half a minute. The Mac hears of a change at once, or as soon as the iPhone reaches it. Nothing is sent while
 the app is open, because you are looking at it. A request answered elsewhere takes its
 notification back.
 

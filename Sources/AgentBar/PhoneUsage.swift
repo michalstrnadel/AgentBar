@@ -212,11 +212,18 @@ struct UsageDetailMaker {
     // MARK: - Tokens and dollars
 
     struct Sum {
-        var tokens = 0, cost: Double?
+        var tokens = 0, cost: Double?, unpriced = 0
+        /// Tokens without a known price, said only when there are any.
+        var left: Int? { unpriced > 0 ? unpriced : nil }
         mutating func add(_ model: String, _ w: Weight) {
             tokens += w.total
-            if let c = ModelPrices.cost(model: model, w) { cost = (cost ?? 0) + c }
+            if let c = ModelPrices.cost(model: model, w) { cost = (cost ?? 0) + c } else { unpriced += w.total }
         }
+        mutating func add(_ s: Sum) {
+            tokens += s.tokens; unpriced += s.unpriced
+            if let c = s.cost { cost = (cost ?? 0) + c }
+        }
+        static func of(_ all: some Sequence<Sum>) -> Sum { all.reduce(into: Sum()) { $0.add($1) } }
     }
     struct Tally {
         var projects: [String: Sum] = [:], sessions: [Who: Sum] = [:], models: [String: Sum] = [:]
@@ -248,15 +255,21 @@ struct UsageDetailMaker {
         return out.all.tokens > 0 ? out : nil
     }
 
+    /// The most first: by dollars only where every token has a price.
+    private static func ranked(_ d: [String: Sum]) -> [(key: String, value: Sum)] {
+        let priced = d.values.allSatisfy { $0.unpriced == 0 }
+        func size(_ s: Sum) -> Double { priced ? s.cost ?? 0 : Double(s.tokens) }
+        return d.sorted { (size($0.value), $0.value.tokens, $1.key) > (size($1.value), $1.value.tokens, $0.key) }
+    }
+
     private func fill(_ span: inout LinkUsageDetail.Span, _ logs: Tally?) {
         guard let logs else { return }
-        span.tokens = logs.all.tokens; span.cost = logs.all.cost.map(Self.cents)
-        let ranked = logs.models.sorted { ($0.value.cost ?? 0, $0.value.tokens, $1.key) > ($1.value.cost ?? 0, $1.value.tokens, $0.key) }
-        span.models = ranked.prefix(Self.models).map { .init(name: ModelPrices.displayName($0.key), tokens: $0.value.tokens, cost: $0.value.cost.map(Self.cents)) }
+        span.tokens = logs.all.tokens; span.cost = logs.all.cost.map(Self.cents); span.unpriced = logs.all.left
+        let ranked = Self.ranked(logs.models)
+        span.models = ranked.prefix(Self.models).map { .init(name: ModelPrices.displayName($0.key), tokens: $0.value.tokens, cost: $0.value.cost.map(Self.cents), unpriced: $0.value.left) }
         if ranked.count > Self.models {
-            let rest = ranked.dropFirst(Self.models)
-            let costs = rest.compactMap(\.value.cost)
-            span.models.append(.init(name: "Others", tokens: rest.reduce(0) { $0 + $1.value.tokens }, cost: costs.isEmpty ? nil : Self.cents(costs.reduce(0, +))))
+            let rest = Sum.of(ranked.dropFirst(Self.models).map(\.value))
+            span.models.append(.init(name: "Others", tokens: rest.tokens, cost: rest.cost.map(Self.cents), unpriced: rest.left))
         }
     }
 
@@ -265,7 +278,7 @@ struct UsageDetailMaker {
         let named = shared.projects.filter { $0.key != Self.unseen }.sorted { ($0.value.last ?? 0, $1.key) > ($1.value.last ?? 0, $0.key) }
         func course(_ c: [Double]) -> [Double] { kept.map { Self.tenth(c[$0]) } }
         func taker(_ id: String, _ name: String, _ c: [Double], _ s: Sum?) -> LinkUsageDetail.Taker {
-            .init(id: id, name: name, used: Self.tenth(c.last ?? 0), tokens: s?.tokens, cost: s?.cost.map(Self.cents), course: course(c), sittings: [])
+            .init(id: id, name: name, used: Self.tenth(c.last ?? 0), tokens: s?.tokens, cost: s?.cost.map(Self.cents), unpriced: s?.left, course: course(c), sittings: [])
         }
         // Less than half a point is nobody's news alone.
         let own = named.prefix(Self.takers).filter { ($0.value.last ?? 0) >= 0.5 }
@@ -279,7 +292,7 @@ struct UsageDetailMaker {
             var c = Array(repeating: 0.0, count: rest.first!.value.count), s = Sum()
             for (k, v) in rest {
                 for i in c.indices { c[i] += v[i] }
-                if let l = logs?.projects[k] { s.tokens += l.tokens; if let x = l.cost { s.cost = (s.cost ?? 0) + x } }
+                if let l = logs?.projects[k] { s.add(l) }
             }
             out.append(taker(Self.others, Self.folded(rest.count), c, s.tokens > 0 ? s : nil))
         }
@@ -304,17 +317,18 @@ struct UsageDetailMaker {
             let l = logs?.sessions[who]
             let used: Double? = points.map { Self.tenth($0[who] ?? 0) }
             return Sitting(id: who.session, agent: agents[who.session] ?? "", from: r.from.rounded(), to: r.to.rounded(),
-                           used: used, tokens: l?.tokens, cost: l?.cost.map(Self.cents))
+                           used: used, tokens: l?.tokens, cost: l?.cost.map(Self.cents), unpriced: l?.left)
         }
         let seen = all.filter { (x: Sitting) -> Bool in
             if let used = x.used, used < 0.5 { return (x.tokens ?? 0) > 0 }
             return true
         }
+        let priced = all.allSatisfy { $0.unpriced == nil }
         let sorted = seen.sorted { (a: Sitting, b: Sitting) -> Bool in
             let ua: Double = a.used ?? 0, ub: Double = b.used ?? 0
             if ua != ub { return ua > ub }
             let ca: Double = a.cost ?? 0, cb: Double = b.cost ?? 0
-            if ca != cb { return ca > cb }
+            if priced, ca != cb { return ca > cb }
             let ta = a.tokens ?? 0, tb = b.tokens ?? 0
             return ta != tb ? ta > tb : a.id < b.id
         }
@@ -336,15 +350,15 @@ struct UsageDetailMaker {
             guard logs.all.tokens > 0 else { return nil }
             let mine = slices.filter { $0.provider == provider && $0.start >= from }
             if whole <= from, let t = tally(provider, from: from, mine: mine, family: nil) { logs.sessions = t.sessions; logs.reach = t.reach }
-            let ranked = logs.projects.sorted { ($0.value.cost ?? 0, $0.value.tokens, $1.key) > ($1.value.cost ?? 0, $1.value.tokens, $0.key) }
+            let ranked = Self.ranked(logs.projects)
             var span = LinkUsageDetail.Span(name: name, start: from, end: nil, used: nil, course: [], outlook: nil, takers: [], models: [])
             span.takers = ranked.prefix(Self.takers).map { k, s in
-                .init(id: k, name: Self.title(k), used: nil, tokens: s.tokens, cost: s.cost.map(Self.cents), course: [], sittings: sittings(k, points: nil, logs))
+                .init(id: k, name: Self.title(k), used: nil, tokens: s.tokens, cost: s.cost.map(Self.cents), unpriced: s.left, course: [], sittings: sittings(k, points: nil, logs))
             }
             if ranked.count > Self.takers {
-                let rest = ranked.dropFirst(Self.takers), costs = rest.compactMap(\.value.cost)
-                span.takers.append(.init(id: Self.others, name: Self.folded(rest.count), used: nil, tokens: rest.reduce(0) { $0 + $1.value.tokens },
-                                         cost: costs.isEmpty ? nil : Self.cents(costs.reduce(0, +)), course: [], sittings: []))
+                let rest = Sum.of(ranked.dropFirst(Self.takers).map(\.value))
+                span.takers.append(.init(id: Self.others, name: Self.folded(ranked.count - Self.takers), used: nil, tokens: rest.tokens,
+                                         cost: rest.cost.map(Self.cents), unpriced: rest.left, course: [], sittings: []))
             }
             fill(&span, logs)
             return span
@@ -355,7 +369,7 @@ struct UsageDetailMaker {
         let s = CostSummary.make(buckets, days: 7, now: now)
         guard s.hasData else { return [] }
         return s.days.compactMap { d in
-            CostLedger.day(d.day).map { .init(start: $0.timeIntervalSince1970, tokens: d.tokens, cost: d.cost > 0 ? Self.cents(d.cost) : nil) }
+            CostLedger.day(d.day).map { .init(start: $0.timeIntervalSince1970, tokens: d.tokens, cost: d.cost > 0 ? Self.cents(d.cost) : nil, unpriced: d.unpriced > 0 ? d.unpriced : nil) }
         }
     }
 

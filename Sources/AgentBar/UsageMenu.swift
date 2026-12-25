@@ -36,10 +36,13 @@ enum UsageMenu {
         if month.hasData {
             if menu.numberOfItems > 0 { menu.addItem(.separator()) }
             menu.addItem(header("Spend at API prices"))
-            menu.addItem(columns("Today", CostSummary.dollars(today.cost)))
-            menu.addItem(columns("Last 7 days", CostSummary.dollars(week.cost)))
-            menu.addItem(columns("Last 30 days", CostSummary.dollars(month.cost)))
-            let top = [month.projects.first.map { "\($0.name) \(CostSummary.dollars($0.cost))" },
+            menu.addItem(columns("Today", today.spent))
+            menu.addItem(columns("Last 7 days", week.spent))
+            menu.addItem(columns("Last 30 days", month.spent))
+            if month.unpricedTokens > 0 {
+                menu.addItem(row("\(UsageCenter.compact(month.unpricedTokens)) tokens have no known price", quiet: true))
+            }
+            let top = [month.projects.first.map { "\($0.name) \($0.spent)" },
                        month.models.first.map { ModelPrices.displayName($0.name) }].compactMap { $0 }
             if !top.isEmpty { menu.addItem(row("Most: " + top.joined(separator: " · "), quiet: true)) }
         }

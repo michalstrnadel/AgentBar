@@ -25,10 +25,28 @@ struct WidgetFeed: Codable, Equatable {
     var agents = Agents()
     var providers: [Provider] = []
     /// Today's spend at API prices, every provider; nil until the cost ledger has
-    /// read the logs once.
+    /// read the logs once, and when nothing used today has a known price.
     var spendToday: Double?
-    /// Tokens today from models without a price, so "$0.00" is not read as "nothing".
+    /// Some of today's tokens have no known price and are not in `spendToday`.
     var unpricedToday = false
+    /// Today's tokens, when there is no dollar to show for them.
+    var tokensToday: Int?
+
+    /// "$12.40 today", "over $12.40 today" or "3.4M tokens today".
+    var todayWords: String? {
+        if let spendToday { return (unpricedToday ? "over " : "") + Self.dollars(spendToday) + " today" }
+        guard let n = tokensToday else { return nil }
+        return n.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US"))) + " tokens today"
+    }
+
+    static func dollars(_ v: Double) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.numberStyle = .currency
+        f.currencyCode = "USD"
+        f.maximumFractionDigits = v >= 100 ? 0 : 2
+        return f.string(from: NSNumber(value: v)) ?? String(format: "$%.2f", v)
+    }
 
     struct Agents: Codable, Equatable {
         var waiting = 0

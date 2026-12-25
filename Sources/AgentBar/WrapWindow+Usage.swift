@@ -208,9 +208,9 @@ final class UsagePage: NSView {
         var y = y0
         let all = model.all
         let figures: [(String, String, String)] = [
-            ("Today", CostSummary.dollars(model.today.cost), "\(UsageCenter.compact(model.today.tokens)) tokens"),
-            ("Last \(days) days", CostSummary.dollars(all.cost), "\(UsageCenter.compact(all.tokens)) tokens"),
-            ("Per active day", CostSummary.dollars(perActiveDay(all)),
+            ("Today", model.today.spent, Self.under(model.today)),
+            ("Last \(days) days", all.spent, Self.under(all)),
+            ("Per active day", perActiveDay(all),
              "\(all.days.filter { $0.tokens > 0 }.count) of \(days) days"),
         ]
         let col = w / CGFloat(figures.count)
@@ -225,7 +225,8 @@ final class UsagePage: NSView {
         // Daily bars: ink, today a shade darker, the hovered day named above the chart.
         chartRect = CGRect(x: margin, y: y + 18, width: w, height: chartHeight)
         let days = all.days
-        let useCost = all.cost > 0
+        // One scale for all the bars: dollars only where every token has a price.
+        let useCost = all.cost > 0 && all.unpricedTokens == 0
         let values = days.map { useCost ? $0.cost : Double($0.tokens) }
         let top = max(values.max() ?? 0, 0.0001)
         let slot = chartRect.width / CGFloat(max(days.count, 1))
@@ -245,7 +246,8 @@ final class UsagePage: NSView {
         let caption: String
         if let i = hoverDay, days.indices.contains(i) {
             let d = days[i]
-            caption = "\(Self.dayLabel(d.day)) · \(CostSummary.dollars(d.cost)) · \(UsageCenter.compact(d.tokens)) tokens"
+            let tokens = "\(UsageCenter.compact(d.tokens)) tokens"
+            caption = "\(Self.dayLabel(d.day)) · " + (d.spent == tokens ? tokens : "\(d.spent) · \(tokens)")
         } else if let first = days.first, let last = days.last {
             caption = "\(Self.dayLabel(first.day)) – \(Self.dayLabel(last.day))"
         } else {
@@ -256,7 +258,8 @@ final class UsagePage: NSView {
         var note = "Estimated from Claude Code transcripts and Codex logs on this Mac, at API list prices — "
             + "what the same work would cost on the API, not what a plan bills."
         if all.unpricedTokens > 0 {
-            note += " \(UsageCenter.compact(all.unpricedTokens)) tokens from models without a known price are counted, not priced."
+            note += " \(UsageCenter.compact(all.unpricedTokens)) tokens are from models without a known price: "
+                + "they are not in the dollars, and the bars show tokens."
         }
         y += text(note, .systemFont(ofSize: 11), WrapStyle.tertiary, y: y, width: w)
         return y
@@ -355,7 +358,7 @@ final class UsagePage: NSView {
         func rows(_ list: [CostSummary.Rank], x: CGFloat, limit: Int, isModel: Bool) {
             var yy = y
             for r in list.prefix(limit) {
-                let figure = r.cost > 0 ? CostSummary.dollars(r.cost) : "\(UsageCenter.compact(r.tokens)) tok"
+                let figure = r.spent
                 let name = isModel ? ModelPrices.displayName(r.name) : r.name
                 let figureWidth = (figure as NSString).size(withAttributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)]).width
@@ -391,9 +394,15 @@ final class UsagePage: NSView {
         return ceil(r.height)
     }
 
-    private func perActiveDay(_ s: CostSummary) -> Double {
-        let active = s.days.filter { $0.tokens > 0 }.count
-        return active == 0 ? 0 : s.cost / Double(active)
+    private func perActiveDay(_ s: CostSummary) -> String {
+        let active = max(1, s.days.filter { $0.tokens > 0 }.count)
+        return CostSummary.spent(s.cost / Double(active), s.tokens / active, unpriced: s.unpricedTokens == 0 ? 0 : max(1, s.unpricedTokens / active))
+    }
+
+    /// The line under a sum: its tokens, or why there are no dollars.
+    private static func under(_ s: CostSummary) -> String {
+        let tokens = "\(UsageCenter.compact(s.tokens)) tokens"
+        return s.spent == tokens ? "no known price" : tokens
     }
 
     static func windowTitle(_ name: String) -> String {

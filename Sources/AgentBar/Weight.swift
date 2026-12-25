@@ -22,6 +22,9 @@ struct Weight: Equatable {
     var output = 0
     /// Tokens written into the prompt cache.
     var cacheWrite = 0
+    /// How much of `cacheWrite` is kept for an hour rather than five minutes: the same
+    /// tokens at a higher price. For `ModelPrices` only; history keeps tokens.
+    var cacheWriteHour = 0
     /// Tokens served from the prompt cache. Enormous, and not what a turn spends.
     var cacheRead = 0
     /// Which reader produced this, so a surprising number can be traced to a file.
@@ -37,7 +40,8 @@ struct Weight: Equatable {
 
     static func + (a: Weight, b: Weight) -> Weight {
         Weight(input: a.input + b.input, output: a.output + b.output,
-               cacheWrite: a.cacheWrite + b.cacheWrite, cacheRead: a.cacheRead + b.cacheRead,
+               cacheWrite: a.cacheWrite + b.cacheWrite, cacheWriteHour: a.cacheWriteHour + b.cacheWriteHour,
+               cacheRead: a.cacheRead + b.cacheRead,
                source: a.source.isEmpty ? b.source : a.source)
     }
 
@@ -46,10 +50,10 @@ struct Weight: Equatable {
          "src": source]
     }
 
-    init(input: Int = 0, output: Int = 0, cacheWrite: Int = 0, cacheRead: Int = 0,
+    init(input: Int = 0, output: Int = 0, cacheWrite: Int = 0, cacheWriteHour: Int = 0, cacheRead: Int = 0,
          source: String = "") {
         self.input = input; self.output = output
-        self.cacheWrite = cacheWrite; self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite; self.cacheWriteHour = cacheWriteHour; self.cacheRead = cacheRead
         self.source = source
     }
 

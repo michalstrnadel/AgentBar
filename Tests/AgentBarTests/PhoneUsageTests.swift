@@ -105,6 +105,22 @@ import Testing
         #expect(none.providers.isEmpty && none.days.isEmpty)
     }
 
+    @Test func whatHasNoPriceIsSaidBesideTheDollars() throws {
+        func key(_ model: String, _ project: String, _ ago: Double = 0) -> CostLedger.Key {
+            .init(day: CostLedger.dayString(Date(timeIntervalSince1970: t - ago * 86_400)), provider: "Codex", model: model, project: project)
+        }
+        let d = maker([], buckets: [key("claude-opus-5-6", "shop"): .init(output: 1_000_000), key("claude-opus-9", "shop"): .init(output: 300),
+                                    key("claude-opus-9", "api"): .init(output: 2_000_000), key("claude-opus-9", "api", 1): .init(output: 50),
+                                    key("claude-opus-5-6", "api", 2): .init(output: 1_000_000)]).make()
+        let s = d.providers[0].spans[0]
+        #expect(s.cost == 20 && s.unpriced == 2_000_300 && s.tokens == 3_000_300)
+        // The most first, though it has no price.
+        #expect(s.takers.map(\.name) == ["api", "shop"] && s.takers.map(\.cost) == [nil, 20] && s.takers.map(\.unpriced) == [2_000_000, 300])
+        #expect(s.models.map(\.unpriced) == [2_000_300, nil])
+        let last = d.days.suffix(3)
+        #expect(last.map(\.cost) == [20, nil, 20] && last.map(\.unpriced) == [nil, 50, 2_000_300] && d.days[0].unpriced == nil)
+    }
+
     @Test func anOldReadingEndsItsCourseThereAndForetellsNothing() throws {
         let d = maker([claude(60, asOf: t - hour)], [sample(2 * hour, 40)]).make()
         let p = try #require(d.providers.first), s = p.spans[0]
@@ -157,6 +173,10 @@ import Testing
         let old = Data(#"{"provider":"Claude","windows":[{"name":"5h","used":38,"resetsAt":1}],"stale":true}"#.utf8)
         let u = try #require(LinkProtocol.decode(LinkUsage.self, old))
         #expect(u.asOf == nil && u.stale && u.note == nil)
+        // Nor does what an older one leaves out.
+        let days = Data(#"{"ts":1,"providers":[{"name":"X","spans":[{"name":"today","start":1,"course":[],"takers":[{"id":"a","name":"a","course":[],"sittings":[]}],"models":[{"name":"m","tokens":4}]}]}],"days":[{"start":1,"tokens":9}]}"#.utf8)
+        let before = try #require(LinkProtocol.decode(LinkUsageDetail.self, days))
+        #expect(before.days[0].unpriced == nil && before.providers[0].spans[0].unpriced == nil && before.providers[0].spans[0].takers[0].unpriced == nil)
         // What a later Mac adds does not stop this one.
         let more = Data(#"{"ts":1,"providers":[{"name":"X","spans":[],"new":3}],"days":[],"extra":{}}"#.utf8)
         #expect(LinkProtocol.decode(LinkUsageDetail.self, more)?.providers.first?.name == "X")

@@ -68,6 +68,21 @@ import Testing
         #expect((spend * 100).rounded() == spend * 100)
     }
 
+    @Test func todayNeverReadsAsNothingWhenAPriceIsMissing() throws {
+        let now = Date()
+        func feed(_ models: [String]) -> WidgetFeed {
+            WidgetFeedWriter.make(sessions: [], readings: [], buckets: Dictionary(uniqueKeysWithValues: models.map {
+                (CostLedger.Key(day: CostLedger.dayString(now), provider: "Claude", model: $0, project: "app"), CostLedger.Bucket(output: 1_700_000)) }), now: now)
+        }
+        #expect(feed(["claude-opus-5-6"]).todayWords == "$34.00 today")
+        #expect(feed(["claude-opus-5-6", "claude-opus-9"]).todayWords == "over $34.00 today")
+        let none = feed(["claude-opus-9"])
+        #expect(none.spendToday == nil && none.todayWords == "1.7M tokens today")
+        // A file from the version before.
+        let old = try #require(WidgetFeed.decode(Data(#"{"v":1,"ts":1,"agents":{"waiting":0,"working":0,"total":0,"waitingRows":[],"workingRows":[]},"providers":[],"spendToday":3.21,"unpricedToday":false}"#.utf8)))
+        #expect(old.todayWords == "$3.21 today")
+    }
+
     @Test func roundTripsAndRefusesAnotherVersion() throws {
         var feed = WidgetFeed(ts: Date(timeIntervalSince1970: 1_700_000_000))
         feed.agents.waiting = 2

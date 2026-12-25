@@ -100,7 +100,8 @@ enum PhoneSnapshot {
                 removed: w.linesRemoved, answered: w.waits.answered, approvals: w.receipt.approvals,
                 denials: w.receipt.denials, byRules: w.waits.byRules, waited: w.waits.waited, comebacks: w.comebacks,
                 handsOff: w.handsOffLongest, nightSeconds: w.nightSeconds, awakeSeconds: w.keptAwake,
-                cost: w.receipt.costMeasured > 0 ? w.receipt.cost : nil)
+                cost: w.receipt.costMeasured > 0 ? w.receipt.cost : nil,
+                costSessions: w.receipt.costMeasured > 0 ? w.receipt.costMeasured : nil)
     }
 
     static func rewind(_ o: Rewind.Outcome) -> LinkRewind {
@@ -159,7 +160,7 @@ enum PhoneSnapshot {
             }, note: r.note, stale: r.isStale(now: now), asOf: r.isStale(now: now) ? r.asOf?.timeIntervalSince1970 : nil)
         }
         let buckets = CostLedger.shared.snapshot
-        if !buckets.isEmpty { s.spendToday = (CostSummary.make(buckets, days: 1, now: now).cost * 100).rounded() / 100 }
+        if !buckets.isEmpty { s.spendToday = CostSummary.make(buckets, days: 1, now: now).knownCost.map { ($0 * 100).rounded() / 100 } }
         s.shows = ShowStore.shared.shows
         s.shares = PageShare.shared.shares
         s.promptsAllowed = PhoneHub.Prefs.prompts

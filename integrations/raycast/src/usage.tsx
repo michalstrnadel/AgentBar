@@ -25,10 +25,12 @@ interface Ranked {
   name: string;
   cost: number;
   tokens: number;
+  unpriced?: number;
 }
 interface Spend {
   cost: number;
   tokens: number;
+  unpriced?: number; // tokens without a known price, not in cost
   models: Ranked[];
   projects: Ranked[];
 }
@@ -40,6 +42,13 @@ interface Usage {
 }
 
 const dollars = (v: number) => "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2));
+const compact = (n: number) => n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const spent = (s: { cost: number; tokens: number; unpriced?: number }) =>
+  !s.unpriced
+    ? dollars(s.cost)
+    : s.unpriced >= s.tokens || s.cost < 0.005
+      ? `${compact(s.tokens)} tokens`
+      : `over ${dollars(s.cost)}`;
 const clock = (ms: number) => {
   const d = new Date(ms);
   const sameDay = d.toDateString() === new Date().toDateString();
@@ -160,10 +169,10 @@ export default function UsageCommand() {
               key={title}
               icon={Icon.Coins}
               title={title}
-              subtitle={dollars(s.cost)}
+              subtitle={spent(s)}
               accessories={[
-                ...(s.models[0] ? [{ text: `${s.models[0].name} ${dollars(s.models[0].cost)}` }] : []),
-                ...(s.projects[0] ? [{ text: `${s.projects[0].name} ${dollars(s.projects[0].cost)}` }] : []),
+                ...(s.models[0] ? [{ text: `${s.models[0].name} ${spent(s.models[0])}` }] : []),
+                ...(s.projects[0] ? [{ text: `${s.projects[0].name} ${spent(s.projects[0])}` }] : []),
               ]}
               actions={<Actions />}
             />

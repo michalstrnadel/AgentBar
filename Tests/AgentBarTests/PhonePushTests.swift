@@ -177,6 +177,36 @@ import Testing
         #expect(apple.got.count == 1)
     }
 
+    @Test func alwaysIsAlsoWhileTheMacIsInUse() throws {
+        let p = try engine(wish { $0.onlyAway = false; $0.startToken = begin }), s = try session("s1", "permission"), r = try request()
+        p.sessions = { [s] }; p.requests = { [r] }; p.isAway = { false }
+        p.begin(); p.look(); p.look()
+        #expect(apple.kinds() == ["alert", "liveactivity"])
+    }
+
+    /// The terminal was in front when it asked, and the person went to the sofa.
+    @Test func alwaysReachesWhoLeftTheTerminalInFront() throws {
+        let p = try engine(wish { $0.onlyAway = false }), s = try session("s1", "permission"), r = try request()
+        var looking = true
+        p.sessions = { [s] }; p.requests = { [r] }; p.isAway = { false }; p.isLooking = { _ in looking }
+        p.begin(); p.look()
+        #expect(apple.got.isEmpty)
+        looking = false
+        p.look(); p.look()
+        #expect(apple.got.count == 1)
+    }
+
+    /// The choice counts for what already waits, without waiting for the next request.
+    @Test func choosingAlwaysTellsWhatAlreadyWaits() throws {
+        let p = try engine(wish()), s = try session("s1", "permission"), r = try request()
+        p.sessions = { [s] }; p.requests = { [r] }; p.isAway = { false }
+        p.begin(); p.look()
+        #expect(apple.got.isEmpty)
+        p.wish(wish { $0.onlyAway = false }, from: "phone")
+        p.look()
+        #expect(apple.got.count == 1 && pairings.all.first?.wish?.onlyAway == false)
+    }
+
     @Test func wishesAreKept() throws {
         let s = try session("s1", "permission"), r = try request()
         let minute = (Int(clock.now.timeIntervalSince1970) / 60) % 1440

@@ -234,6 +234,8 @@ struct LinkDay: Codable, Equatable {
     var nightSeconds: Double
     var awakeSeconds: Double
     var cost: Double?
+    /// How many of `sessions` that is the cost of. Nil from a Mac that does not say.
+    var costSessions: Int?
 }
 
 struct LinkPoint: Codable, Equatable, Identifiable {

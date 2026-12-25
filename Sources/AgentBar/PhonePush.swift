@@ -205,8 +205,9 @@ final class PhonePush {
             }
             let project = PhonePushWords.project(of: r, live)
             guard w.wants(.waits, project: project, at: t), !w.onlyAway || away, sends(p, w.token, t) else { continue }
-            // In front of them already, in its own tab: told, the way a banner counts it.
-            if !away, isLooking(r.sessionId) { phones[p.id]?.told[id] = false; continue }
+            // In front of them already, in its own tab, with their hands on the Mac. Held and not
+            // told: whoever chose Always and leans back hears of it half a minute later.
+            if !away, isLooking(r.sessionId) { continue }
             phones[p.id]?.told[id] = true
             tell(p, PhonePushWords.waits(r, project: project, discreet: w.discreet), t)
         }

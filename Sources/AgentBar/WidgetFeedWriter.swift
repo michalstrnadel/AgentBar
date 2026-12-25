@@ -144,7 +144,8 @@ final class WidgetFeedWriter {
 
         if !buckets.isEmpty {
             let today = CostSummary.make(buckets, days: 1, now: now)
-            feed.spendToday = (today.cost * 100).rounded() / 100
+            feed.spendToday = today.knownCost.map { ($0 * 100).rounded() / 100 }
+            if feed.spendToday == nil { feed.tokensToday = today.tokens }
             feed.unpricedToday = today.unpricedTokens > 0
         }
         return feed

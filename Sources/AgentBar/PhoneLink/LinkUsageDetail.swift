@@ -16,6 +16,7 @@ struct LinkUsageDetail: Codable, Equatable {
         var used: Double?
         var tokens: Int?
         var cost: Double?
+        var unpriced: Int?
     }
 
     /// Who used it: a project, "others" for the small ones together, or `unseen`.
@@ -29,6 +30,9 @@ struct LinkUsageDetail: Codable, Equatable {
         var tokens: Int?
         /// At API prices; nil when no model it used has a known one.
         var cost: Double?
+        /// Its tokens that no known price covers, so not in `cost`. Nil when there are none,
+        /// and from a Mac that does not say. The same wherever a cost is.
+        var unpriced: Int?
         /// Its points so far at each point of the span's course.
         var course: [Double]
         var sittings: [Sitting]
@@ -38,6 +42,7 @@ struct LinkUsageDetail: Codable, Equatable {
         var name: String
         var tokens: Int
         var cost: Double?
+        var unpriced: Int?
         var id: String { name }
     }
 
@@ -55,6 +60,7 @@ struct LinkUsageDetail: Codable, Equatable {
         var models: [Model]
         var tokens: Int?
         var cost: Double?
+        var unpriced: Int?
         /// Shared out by who was working, not by tokens: the agent keeps none this Mac reads.
         var byTime: Bool?
         var id: String { name }
@@ -74,6 +80,7 @@ struct LinkUsageDetail: Codable, Equatable {
         var start: Double
         var tokens: Int
         var cost: Double?
+        var unpriced: Int?
         var id: Double { start }
     }
 

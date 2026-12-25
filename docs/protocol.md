@@ -805,7 +805,9 @@ result through unchanged — and writes one file per session:
   A reader MUST treat a file that does not parse as "no news" and keep what it read
   last; the next write, at most a few seconds later, is whole again.
 - `context` and `rate_limits` are Claude Code's own figures (`$.session.usage()`): a
-  figure it does not have is left out, never zeroed. `rate_limits` is empty off a
+  figure it does not have is left out, never zeroed. `context.limit` is there when Claude
+  Code compacts below the model's `window` (at 400,000 tokens of a million, by default);
+  `percent` is then of the limit, as in Claude Code's own status line. `rate_limits` is empty off a
   subscription and until the session's first turn has been measured; `resets_at` is
   ISO 8601 as Claude Code gives it. `percent_used` is 0–100 and may pass 100 on an exceeded spend limit.
 - `decisions` is a ring of the newest 200 verdicts Claude Code reached **without a
@@ -915,7 +917,9 @@ types in `LinkDesk.swift`. What the types do not say:
   `takers`, their `course` and `sittings` are an estimate: each rise between two readings shared
   out by the tokens the logs hold for that time, weighed at API prices; with `byTime`, by who was
   working. What rose while nobody worked has `unseen`. Tokens and dollars are left out where the
-  logs do not cover the whole limit. A provider that states no limit gets the spans `today`
+  logs do not cover the whole limit. `unpriced`, beside any `cost`, is how many of the `tokens`
+  have no known price and are not in it; it is left out when there are none, and by an older Mac,
+  where a day with tokens and no `cost` had no price at all. A provider that states no limit gets the spans `today`
   and `week`, without `used`. Projects and sessions only, by the names and ids a snapshot
   has: no prompt, no path. An older Mac does not answer, and the phone makes its forecast from
   the snapshot (`LinkOutlook`, the same sum on both sides). `asOf` of a snapshot's usage is

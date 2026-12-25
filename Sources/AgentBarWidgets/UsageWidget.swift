@@ -41,9 +41,10 @@ struct UsageView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Usage").font(.caption).fontWeight(.semibold).foregroundColor(.secondary)
                 Spacer(minLength: 4)
-                if let spend = feed.spendToday {
-                    Text(Self.dollars(spend) + (feed.unpricedToday ? "+" : "") + " today")
+                if let today = feed.todayWords {
+                    Text(today)
                         .font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             if meters.isEmpty {
@@ -62,15 +63,6 @@ struct UsageView: View {
             StaleLine(feed: feed, now: entry.date)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    static func dollars(_ v: Double) -> String {
-        let f = NumberFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.numberStyle = .currency
-        f.currencyCode = "USD"
-        f.maximumFractionDigits = v >= 100 ? 0 : 2
-        return f.string(from: NSNumber(value: v)) ?? String(format: "$%.2f", v)
     }
 }
 

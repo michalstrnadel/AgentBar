@@ -340,6 +340,38 @@ describe('what Claude Code measures', () => {
     expect(JSON.stringify(file)).not.toContain('percentUsed')
   })
 
+  test('the share is of the window Claude Code compacts at, as its status line says it', async ($, on) => {
+    const usage = { context: { window: 1000000, breakdown: { rawMaxTokens: 400000, isAutoCompactEnabled: true } }, rateLimits: [] }
+    const world = worldOf(on, { usage })
+    await $.session.start(SESSION)
+    const measure = (context: unknown) => $.session.measure({ context, rateLimits: [], changed: ['context'] } as never)
+    await measure({ tokens: 229173, window: 1000000, percent: 23 })
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).context).toEqual({ percent: 57, tokens: 229173, window: 1000000, limit: 400000 })
+    // Past it, for the moment before it is compacted.
+    await measure({ tokens: 410000, window: 1000000, percent: 41 })
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).context.percent).toBe(100)
+    // Another model, or a setting changed: asked again.
+    usage.context = { window: 200000, breakdown: { rawMaxTokens: 200000, isAutoCompactEnabled: true } }
+    await measure({ tokens: 50000, window: 200000, percent: 25 })
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).context).toEqual({ percent: 25, tokens: 50000, window: 200000 })
+    usage.context = { window: 200000, breakdown: { rawMaxTokens: 100000, isAutoCompactEnabled: true } }
+    await world.clock.advance(300000)
+    await measure({ tokens: 50000, window: 200000, percent: 25 })
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).context).toEqual({ percent: 50, tokens: 50000, window: 200000, limit: 100000 })
+  })
+
+  test('with compaction switched off the share is of the whole window', async ($, on) => {
+    const world = worldOf(on, { usage: { context: { window: 1000000, breakdown: { rawMaxTokens: 400000, isAutoCompactEnabled: false } }, rateLimits: [] } })
+    await $.session.start(SESSION)
+    await $.session.measure({ context: { tokens: 230000, window: 1000000, percent: 23 }, rateLimits: [], changed: ['context'] } as never)
+    await world.clock.advance(1000)
+    expect(sidecarOf(world).context).toEqual({ percent: 23, tokens: 230000, window: 1000000 })
+  })
+
   test('a measure without tokens keeps the window alone', async ($, on) => {
     const world = worldOf(on, { usage: { context: { window: 0 }, rateLimits: [] } })
     await $.session.start(SESSION)

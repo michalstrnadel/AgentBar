@@ -449,7 +449,7 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   went to. Spend is read from Claude Code's transcripts and Codex's rollouts on this
   Mac and priced at API list prices — what the same work would cost on the API, not
   what a plan bills; a model without a known price shows tokens, never a guessed
-  dollar figure. `agentbar usage` prints the same spend with a 30-day sparkline.
+  dollar figure, and a sum that some of its tokens are missing from says "over $12.40". `agentbar usage` prints the same spend with a 30-day sparkline.
   Two extras, both off until switched on: a banner when a limit runs out or comes
   back **while you're away** (Settings ▸ Notifications), and a line when Anthropic,
   OpenAI, GitHub or Cursor reports an outage on its status page (Settings ▸ Usage).

@@ -147,6 +147,7 @@ enum SettingsChrome {
             control.setContentCompressionResistancePriority(.required, for: .horizontal)
             views.append(control)
         }
+        for v in [accessory, control].compactMap({ $0 }) { name(v, title, subtitle) }
         let row = NSStackView(views: views)
         row.orientation = .horizontal
         row.alignment = .centerY
@@ -158,6 +159,24 @@ enum SettingsChrome {
         row.heightAnchor.constraint(greaterThanOrEqualToConstant: rowHeight).isActive = true
         _ = textHeight   // kept for the reading: the row is never shorter than this
         return row
+    }
+
+    /// Tells VoiceOver what a row's controls are for: the label beside a switch is another
+    /// view, and the switch alone reads as a button without a name. A button that says what
+    /// it does keeps its own words, which may change, and has the row in its help.
+    private static func name(_ view: NSView, _ title: String, _ subtitle: String?) {
+        guard let control = view as? NSControl else {
+            for v in view.subviews { name(v, title, subtitle) }
+            return
+        }
+        // Words beside a control, not one.
+        if let text = control as? NSTextField, !text.isEditable { return }
+        let speaks = (control as? NSButton).map { !($0 is NSPopUpButton || $0 is ShortcutRecorder) && !$0.title.isEmpty } ?? false
+        // Not over a name somebody gave. What a menu or a chord shows is not one: it is the value.
+        let given = control.accessibilityLabel() ?? ""
+        if !speaks, given.isEmpty || given == (control as? NSButton)?.title { control.setAccessibilityLabel(title) }
+        let help = [speaks ? title : nil, subtitle, control.toolTip].compactMap { $0 }.filter { !$0.isEmpty }
+        control.setAccessibilityHelp(help.isEmpty ? nil : help.joined(separator: ". "))
     }
 
     /// A row that is all text: a status sentence, or a note. It wraps, and it

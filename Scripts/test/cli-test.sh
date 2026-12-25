@@ -1189,6 +1189,19 @@ check "usage: --json is the app's snapshot"          'AGENTBAR_HOME="$UROOT" "$C
 node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f));o.ts-=11*60*1000;require("fs").writeFileSync(f,JSON.stringify(o))' "$UROOT/usage.json"
 check "usage: an old snapshot is not used"           '! AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage | grep -q "this 5h"'
 
+# A model without a known price is never in a sum in silence, and never "$0.00".
+PROOT="$TESTROOT/usage-prices"; mkdir -p "$PROOT"
+printf '{"v":1,"ts":%s,"providers":[]}' "$NOWMS" > "$PROOT/usage.json"
+node -e '
+const day = (n) => { const d = new Date(Date.now() - n * 864e5); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-"); };
+const row = (n, model, project, tokens, cost) => ({ day: day(n), provider: "Claude", model, project, tokens, cacheRead: 0, cost });
+console.log(JSON.stringify({ v: 1, ts: 0, today: day(0), rows: [row(1, "claude-opus-5-5", "shop", 1000000, 20), row(0, "claude-opus-9", "api", 3400000, null)] }));
+' > "$PROOT/cost-summary.json"
+POUT="$(AGENTBAR_HOME="$PROOT" NO_COLOR=1 "$CLI" usage)"
+check "usage: a day with no known price shows tokens"  'echo "$POUT" | grep -qF "today 3.4M tokens · 7 days over \$20.00 · 30 days over \$20.00"'
+check "usage: the unpriced are ranked by their tokens" 'echo "$POUT" | grep -qF "most: claude-opus-9 3.4M tokens · api 3.4M tokens"'
+check "usage: the note says what the dollars leave out" 'echo "$POUT" | grep -qF "3.4M tokens have no known price"'
+
 # The tools the app asks over the network on a switch (ToolQuota): their rows come
 # through the same snapshot, a row without a meter says why, and a long name
 # widens its column instead of running into the meter.
