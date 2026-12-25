@@ -121,6 +121,7 @@ import Testing
     @Test func aFrameIsMaskedAndSaysItsLength() {
         #expect(CodexLine.frame(Data([1, 2, 3, 4, 5]), mask: [1, 1, 1, 1]) == Data([0x81, 0x85, 1, 1, 1, 1, 0, 3, 2, 5, 4]))
         #expect(CodexLine.frame(Data(count: 300), mask: [0, 0, 0, 0]).prefix(4) == Data([0x81, 0xFE, 1, 44]))
+        #expect(CodexLine.frame(Data(count: 70_000), mask: [0, 0, 0, 0]).prefix(10) == Data([0x81, 0xFF, 0, 0, 0, 0, 0, 1, 0x11, 0x70]))
         #expect(CodexLine(home: URL(fileURLWithPath: "/nowhere"), patience: 1) == nil)
     }
 

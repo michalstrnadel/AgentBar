@@ -60,9 +60,13 @@ final class CodexLine {
     /// One whole text frame, masked as a client's must be.
     static func frame(_ d: Data, mask: [UInt8]) -> Data {
         var out = Data([0x81])
-        if d.count < 126 { out.append(0x80 | UInt8(d.count)) }
-        else if d.count <= 0xFFFF { out.append(contentsOf: [0x80 | 126, UInt8(d.count >> 8), UInt8(d.count & 0xFF)]) }
-        else { out.append(0x80 | 127); out.append(contentsOf: (0..<8).reversed().map { UInt8((d.count >> ($0 * 8)) & 0xFF) }) }
+        // 0x80 says masked, 126 and 127 that the length follows in 2 or 8 bytes. In plain steps:
+        // an older Swift reads the sums as Int.
+        let bytes: Int
+        if d.count < 126 { out.append(UInt8(0x80 + d.count)); bytes = 0 }
+        else if d.count <= 0xFFFF { out.append(0xFE); bytes = 2 }
+        else { out.append(0xFF); bytes = 8 }
+        for i in (0..<bytes).reversed() { out.append(UInt8(truncatingIfNeeded: d.count >> (i * 8))) }
         out.append(contentsOf: mask)
         out.append(contentsOf: d.enumerated().map { $1 ^ mask[$0 % 4] })
         return out

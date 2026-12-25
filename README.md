@@ -179,6 +179,9 @@ with a CLI for Linux.
 | Drag a screenshot or a file onto a session in the island | Its path lands in that agent's prompt — pasted into the right tab, never with Return |
 | Let a quota window run hot | The meter says when it runs out at this pace — "out ~15:40" — when that is before it resets |
 | Right-click a session in the island | **Continue in** another agent: the launcher opens in the same project with a prompt that says where the work got to — Return is still yours |
+| Right-click a session ▸ **Effort**, **Model** or **Compact Conversation** | Change how hard a running agent thinks, switch its model, or compact its conversation, in that session only; your defaults stay. For Claude Code with AgentBar's mod and for Codex, with **Settings ▸ iPhone App ▸ Prompts and tasks from the iPhone** on |
+| Right-click a working session ▸ **Stop This Session** | Just that one stops, after the command it is on. The others go on, and it carries on when you write to it. Claude Code, Codex, Gemini and Copilot |
+| Click a file in **Session Details…** | Its changed lines unfold under it |
 | Fail a test, then fix it | Clawd sweats through the failures and celebrates the comeback — once, a hop and a little confetti |
 | Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
 | The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
@@ -1222,7 +1225,10 @@ the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 ### The iPhone app
 
 AgentBar for iPhone is in a closed test for now. It shows your agents, lets you allow with
-Face ID, deny, stop and rewind, and can prompt a session or start one in the background.
+Face ID, deny, stop one or all and rewind, and can prompt a session or start one in the
+background. You can change an agent's model and effort, read what it changed line by line,
+send it a photo and search old conversations. The Dynamic Island says who waits and what for,
+and AgentBar on Apple Watch shows it on your wrist, where you can deny and stop but never allow.
 The Mac's side is in this release and off: **Settings ▸ iPhone App**. It listens to nothing
 until you switch it on there. In the test? [docs/iphone.md](docs/iphone.md). What protects it:
 [SECURITY.md](SECURITY.md#the-iphone-app). Without it, the pushes above reach any phone.
