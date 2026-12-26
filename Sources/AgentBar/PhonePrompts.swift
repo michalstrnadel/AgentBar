@@ -70,7 +70,7 @@ enum PhonePrompts {
               rename(tmp.path, target.path) == 0 else { done(false); return }
         sending.insert(session)
         let deadline = Date().addingTimeInterval(20)
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { t in
+        Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { t in
             let taken = sidecar(session)?["prompt_ack"] as? String == id
             guard taken || Date() > deadline else { return }
             t.invalidate()

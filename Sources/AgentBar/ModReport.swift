@@ -102,6 +102,8 @@ struct ModReport: Equatable {
         var effort = ""
         var pickedModel: String?
         var pickedEffort: String?
+        /// When a turn first began with them, 0 before that; nil from an older mod.
+        var pickedSince: TimeInterval?
         var waits: [Item] = []
         var compacting = false
         var last: End?
@@ -215,6 +217,7 @@ struct ModReport: Equatable {
         let picked = o["picked"] as? [String: Any]
         c.pickedModel = word(picked?["model"])
         c.pickedEffort = word(picked?["effort"])
+        c.pickedSince = number(picked?["since"]).map { $0 > 0 ? Session.plausibleTime($0) : 0 }
         c.waits = (o["waits"] as? [Any] ?? []).prefix(3).compactMap(item)
         c.compacting = bool(o["compacting"])
         if let l = o["last"] as? [String: Any], let i = item(l) {

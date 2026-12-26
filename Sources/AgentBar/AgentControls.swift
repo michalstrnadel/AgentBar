@@ -45,7 +45,7 @@ enum AgentControls {
             if ok {
                 PhoneHub.record(["kind": "control", "session": s.id, "agent": s.agent.name, "top": s.cwd, "change": change(c, now)], id: command, via: via)
             }
-            done(ok, ok ? said(c, busy: busy) : "The session did not pick it up. Try again")
+            done(ok, ok ? said(c, busy: busy, agent: s.agentID) : "The session did not pick it up. Try again")
         }
         if s.agentID == "codex" { CodexControls.shared.take(c, for: s, id: command); taken(true); return }
         guard !PhonePrompts.sending.contains(s.id) else { done(false, "One is still on its way"); return }
@@ -61,10 +61,11 @@ enum AgentControls {
         }
     }
 
-    private static func said(_ c: LinkControl, busy: Bool) -> String {
+    private static func said(_ c: LinkControl, busy: Bool, agent: String) -> String {
         if case .cancel = c { return "Taken back" }
+        if case .effort = c, agent == "claude" { return "From your next message" }
         if busy { return "After this turn" }
-        return c == .compact ? "Compacting" : "From the next message"
+        return c == .compact ? "Compacting" : "From your next message"
     }
 
     /// For the ledger: what was asked for. It may still be taken back, or not come about.
@@ -95,9 +96,11 @@ enum AgentControls {
         } else {
             c.note = "Effort and model can be changed once this session is started again"
         }
+        // Claude Code sends a new level with the next message, into a running turn too.
+        if let e = r.pickedEffort, r.pickedSince == 0, let l = r.last, ran(s, l.ts)?.effort != e { c.soon = true }
         // What an answer really ran with, when that is something else than was set: an
         // organization or the settings may hold it lower.
-        if r.pickedModel != nil || r.pickedEffort != nil, let last = r.last, let real = ran(s, last.ts) {
+        if r.pickedModel != nil || r.pickedEffort != nil, let since = r.pickedSince ?? r.last?.ts, since > 0, let real = ran(s, since) {
             if family(real.model, model) || r.pickedModel == nil { c.modelName = name(model: real.model) }
             if !real.effort.isEmpty, !effort.isEmpty, real.effort != effort, c.waits.isEmpty {
                 c.effort = real.effort

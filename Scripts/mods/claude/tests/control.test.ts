@@ -59,21 +59,54 @@ describe('a control', () => {
     expect(s.said.length).toBe(2)
   })
 
-  test('waits for the turn, and can be taken back', async ($, on) => {
+  test('effort is picked at once, in the middle of a turn', async ($, on) => {
     const s = sessionOf(on)
     await $.session.start(SESSION)
     await s.step($)
     await s.ask({ kind: 'effort', value: 'high' })
+    expect(s.controls).toMatchObject({ picked: { effort: 'high', since: 0 }, waits: [], last: { kind: 'effort', ok: true } })
+    await s.step($, { index: 1 })
+    expect(s.sent[1]).toEqual({ model: OPUS, effort: 'high' })
+    await s.world.clock.advance(2000)
+    // A step of tool results alone does not say that it is in force.
+    expect(s.controls.picked.since).toBe(0)
+    await $.turn.complete(TURN)
+    await s.step($)
+    await s.world.clock.advance(2000)
+    expect(s.controls.picked.since > 0).toBe(true)
+    // Another one starts its own count, and back to what it was is no pick at all.
+    await s.ask({ kind: 'effort', value: 'max' })
+    expect(s.controls.picked).toEqual({ effort: 'max', since: 0 })
+    await s.ask({ kind: 'effort', value: 'medium' })
+    expect(s.controls.picked).toBe(undefined)
+    await s.step($, { index: 1 })
+    expect(s.sent[3].effort).toBe('medium')
+  })
+
+  test('is taken within half a second', async ($, on) => {
+    const s = sessionOf(on)
+    await $.session.start(SESSION)
+    await s.step($)
+    s.world.files.set(BOX, JSON.stringify({ id: 'q', session: 'sess-1', ts: Math.floor((await s.world.clock.now()) / 1000), control: { kind: 'effort', value: 'low' } }))
+    await s.world.clock.advance(500)
+    expect(sidecarOf(s.world)).toMatchObject({ prompt_ack: 'q', controls: { picked: { effort: 'low' } } })
+  })
+
+  test('a model waits for the turn, and can be taken back', async ($, on) => {
+    const s = sessionOf(on)
+    await $.session.start(SESSION)
+    await s.step($)
     await s.ask({ kind: 'model', value: 'haiku' })
-    expect(s.controls.waits).toEqual([{ kind: 'effort', value: 'high' }, { kind: 'model', value: 'haiku' }])
+    expect(s.controls.waits).toEqual([{ kind: 'model', value: 'haiku' }])
     await s.step($, { index: 1 })
     expect(s.sent[1]).toEqual({ model: OPUS, effort: 'medium' })
     await s.ask({ kind: 'cancel', value: 'model' })
     expect(s.controls.last).toMatchObject({ kind: 'model', ok: false, why: 'cancelled' })
+    await s.ask({ kind: 'model', value: 'sonnet' })
     await $.turn.complete(TURN)
     await s.world.clock.advance(3000)
     await s.step($)
-    expect(s.sent[2]).toEqual({ model: OPUS, effort: 'high' })
+    expect(s.sent[2]).toEqual({ model: 'sonnet', effort: 'medium' })
   })
 
   test('what the terminal says later wins', async ($, on) => {

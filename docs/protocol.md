@@ -869,7 +869,8 @@ result through unchanged, but for the model and effort the person picked
   went. `tunes`: model and effort can be changed, not only the conversation compacted (false
   in a session that started before the switch was on). `models`: of `opus`, `sonnet`,
   `haiku`, `fable`, those its own menu offers. `model`, `effort`: as Claude Code asks for
-  them, left out until known. `picked: {model?, effort?}`: what goes out instead. `waits`:
+  them, left out until known. `picked: {model?, effort?, since}`: what goes out instead,
+  `since` when a turn first began with it, 0 before that. `waits`:
   `{kind, value?}` for each that waits for the turn to end. `compacting`. `last`: `{id, kind,
   value?, ok, why?, ts, before?, after?}`, `why` one of `cancelled`, `expired`,
   `not-offered`, `no-answer`, `hook`, `failed`; `before` and `after` are tokens. An
@@ -898,7 +899,7 @@ Claude Code's prompt when *another* session waits on the person — off unless s
 `prompts.d/<session_id>.json` (0600, folder 0700):
 `{id, session, ts, text}`, `ts` in Unix **seconds**. Written by a frontend for a prompt
 the person sent and confirmed, and removed by it once taken or after 20 seconds. The
-AgentBar mod in that session reads it every two seconds while `mods/config.json` says
+AgentBar mod in that session reads it several times a second while `mods/config.json` says
 `"prompts": true`, and its sidecar says so with `prompts: true`. It takes a prompt once,
 and only when `session` is its own, `ts` is under 60 seconds away, and `text` is at most
 4000 characters, without control characters, not starting with `!` or `/`. Before
@@ -915,8 +916,11 @@ with the same receipt:
 | `{"kind": "compact"}` | no `value` |
 | `{"kind": "cancel", "value": "effort"}` | or `model`, `compact`: takes back one that waits |
 
-Anything else, or one with `text` beside it, is ignored. One that comes during a turn waits
-for its end, an hour at most, and a second of the same kind replaces the first. Model and
+Anything else, or one with `text` beside it, is ignored. An effort is
+taken at once, also in the middle of a turn, and Claude Code sends it with the person's next
+message. A model or a compaction
+that comes during a turn waits for its end, an hour at most, and a second of the same kind
+replaces the first. Model and
 effort then hold for the main conversation's requests until the session ends, for as long as
 Claude Code itself asks for what it asked for when they were picked: a fallback model, a
 skill with its own effort, or `/model` and `/effort` in the terminal go before them. Not

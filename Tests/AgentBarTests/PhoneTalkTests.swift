@@ -58,6 +58,8 @@ import Testing
         #expect(long.count == 1_500 && long.hasSuffix("…"))
         let end = PhoneTalk.text(String(repeating: "x", count: 5_000) + "end", end: true, limit: 100)
         #expect(end.count == 100 && end.hasPrefix("…") && end.hasSuffix("end"))
+        // What was said comes whole, up to what only a pasted file reaches.
+        #expect(PhoneTalk.Cut().words >= 16_000)
         #expect(PhoneTalk.text("10%\r50%\r100%") == "100%")
         #expect(PhoneTalk.text("one\r\ntwo") == "one\ntwo")
     }
@@ -67,7 +69,7 @@ import Testing
         #expect(PhoneTalk.tail(many).map(\.id) == (140 ..< 200).map(String.init))
         let big = (0 ..< 200).map { LinkTalk.Line(id: "\($0)", kind: .said, text: String(repeating: "ž", count: 1_500)) }
         let sent = LinkProtocol.encode(MacMessage.talk(LinkTalk(session: "s", lines: PhoneTalk.tail(big))))
-        #expect(sent.count < 80_000 && PhoneTalk.tail(big).last?.id == "199")
+        #expect(sent.count < 160_000 && PhoneTalk.tail(big).last?.id == "199")
     }
 
     @Test func aLineKeepsItsIdWhenTheWindowMoves() throws {

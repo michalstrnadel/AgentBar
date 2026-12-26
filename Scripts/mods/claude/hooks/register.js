@@ -31,7 +31,7 @@
 // spelled literally inside a top-level function whose parameter is `$`.
 // Scripts/test/mod-test.sh holds that list to an allow-list.
 
-export const VERSION = "1.78.0";
+export const VERSION = "1.78.1";
 
 // ---- Limits (docs/protocol.md, "mods.d") ------------------------------------
 
@@ -56,6 +56,7 @@ const HOLD_MS = 3000;
 const CONFIG_EVERY_MS = 30000;
 const LIMIT_EVERY_MS = 300000;    // how long a compaction limit is taken for granted
 const POLL_EVERY_MS = 2000;
+const TAKE_EVERY_MS = 400;        // the person is looking at the phone, waiting for this one
 const STALE_S = 600;              // a state.d row older than this is not "waiting" any more
 const PROMPT_TTL_S = 60;          // a prompt not picked up by then is not sent at all
 const PROMPT_CHARS = 4000;
@@ -111,10 +112,11 @@ const S = {
   tunes: false,        // the turn.step hook is there: model and effort can be changed
   models: [],          // of MODELS, the ones this session's own menu offers
   base: null,          // { model, effort } as Claude Code asks for them, before `pick`
+  pickedAt: null,      // when a turn first began with it, in seconds
   pick: {},            // { effort: { value, over }, model: { value, over } }: the person's, here only
   trial: false,        // the picked model has not answered yet
   turn: false,         // the main loop is in a turn
-  waits: [],           // [{ id, kind, value, at }] until the turn ends
+  waits: [],           // [{ id, kind, value, at }], for the turn's end but for effort
   compacting: false,
   settling: false,
   tried: 0,
@@ -305,6 +307,7 @@ const resetSession = () => {
   S.promptAck = "";
   S.base = null;
   S.pick = {};
+  S.pickedAt = null;
   S.trial = false;
   S.turn = false;
   S.waits = [];
@@ -463,6 +466,8 @@ export const controlsOf = (s) => {
   if (s.base && e.model !== s.base.model) picked.model = e.model;
   if (s.base && e.effort !== s.base.effort) picked.effort = e.effort;
   if (Object.keys(picked).length) out.picked = picked;
+  // When a turn first began with it, 0 before that: an answer that began earlier says nothing about it.
+  if (out.picked) out.picked.since = s.pickedAt || 0;
   if (s.compacting) out.compacting = true;
   if (s.outcome) out.last = s.outcome;
   return out;
@@ -487,9 +492,26 @@ async function takeControl($, c) {
     S.waits = S.waits.filter((w) => w.kind !== c.kind);
     S.waits.push({ ...c, at: await $.clock.now() });
   }
+  // Before the write, so that the receipt already says how it stands.
+  await tune($);
   await writeFile($);
   schedule($);
   settle($).catch(() => {});
+}
+
+// Effort is picked at once, also in the middle of a turn that may take hours. Claude Code
+// sends it with the person's next message, into this turn or the next one; steps of tool
+// results alone keep the level they have (measured, 2.1.356), as after `/effort`. A model
+// waits for the turn's end: one that does not answer would break off the work under way.
+async function tune($) {
+  for (const w of S.waits.filter((x) => x.kind === "effort" || (x.kind === "model" && !S.turn))) {
+    // Not known yet what this turn runs with: its first request says.
+    if (S.turn && !(S.base && S.base.effort)) continue;
+    S.waits = S.waits.filter((x) => x !== w);
+    const why = choose(w);
+    await finish($, w, !why, why);
+    if (!why) $.ui.log(chosen(w));
+  }
 }
 
 // What waits is done as soon as no turn runs, the compaction last.
@@ -502,14 +524,9 @@ async function settle($) {
       S.waits = S.waits.filter((x) => x !== w);
       await finish($, w, false, "expired");
     }
+    await tune($);
     if (S.turn && now - S.tried < RETRY_MS) return;
     S.tried = now;
-    for (const w of S.turn ? [] : S.waits.filter((x) => x.kind !== "compact")) {
-      S.waits = S.waits.filter((x) => x !== w);
-      const why = choose(w);
-      await finish($, w, !why, why);
-      if (!why) $.ui.log(chosen(w));
-    }
     const w = S.waits.find((x) => x.kind === "compact");
     if (w) await compact($, w);
   } finally {
@@ -527,6 +544,7 @@ function choose(w) {
   const own = S.base && S.base[w.kind];
   if (!S.tunes || !own || (w.kind === "model" && !S.models.includes(w.value))) return "not-offered";
   const same = w.kind === "model" ? bare(own).split("-").includes(w.value) : own === w.value;
+  S.pickedAt = null;
   if (same) delete S.pick[w.kind];
   else S.pick[w.kind] = { value: w.value, over: w.kind === "model" ? bare(own) : own };
   if (w.kind === "model") S.trial = !same;
@@ -598,7 +616,11 @@ function registerTuning(on) {
     on("turn.step", async function* ($, e, next) {
       if (e.agentId !== undefined) return yield* next(e);
       let mine = e;
-      try { onStep($, e); mine = tuned(e, S.pick); } catch { mine = e; }
+      try {
+        onStep($, e); mine = tuned(e, S.pick);
+        // A turn's first request has the person's message in it, and the level goes with that.
+        if (mine !== e && !S.pickedAt && !e.index) { S.pickedAt = (await $.clock.now()) / 1000; schedule($); }
+      } catch { mine = e; }
       const r = yield* next(mine);
       if (mine.model !== e.model && r && r.usage) S.trial = false;
       return r;
@@ -665,7 +687,7 @@ async function refreshBand($) {
   if (prompts !== S.prompts) {
     S.prompts = prompts;
     if (S.promptTimer) S.promptTimer.cancel();
-    S.promptTimer = prompts ? $.clock.every(POLL_EVERY_MS, () => {
+    S.promptTimer = prompts ? $.clock.every(TAKE_EVERY_MS, () => {
       takePrompt($).catch(() => {});
       settle($).catch(() => {});
     }) : null;

@@ -49,6 +49,21 @@ import Testing
         #expect(held.note == "Set to max, but Claude Code runs it at high")
     }
 
+    /// An answer under way when the effort was changed ran with the old one, and that is no news.
+    @Test func anAnswerFromBeforeThePickSaysNothing() throws {
+        var o = full
+        o["last"] = ["id": "x", "kind": "effort", "value": "max", "ok": true, "ts": 1_798_000_000]
+        o["picked"] = ["effort": "max", "since": 0]
+        let c = try #require(AgentControls.claude(session(o), ran: { _, _ in ("claude-opus-5-6", "medium") }))
+        #expect(c.effort == "max" && c.soon == true && c.note == nil)
+        // A message sent into the running turn took it along.
+        #expect(try #require(AgentControls.claude(session(o), ran: { _, _ in ("claude-opus-5-6", "max") })).soon == nil)
+        o["picked"] = ["effort": "max", "since": 1_798_000_009.5]
+        var asked = 0.0
+        _ = try AgentControls.claude(session(o), ran: { asked = $1; return nil })
+        #expect(asked == 1_798_000_009.5)
+    }
+
     @Test func aModelHasItsOwnLevels() {
         #expect(AgentControls.levels("claude-opus-4-6") == ["low", "medium", "high", "max"])
         #expect(AgentControls.levels("claude-haiku-4-5-20251001").isEmpty)

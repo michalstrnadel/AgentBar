@@ -3,6 +3,28 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.78.1 - 2026-12-26
+
+### Added
+- **iPhone: what an agent made is at the agent.** Pages it serves, pictures it has shown, its
+  one-use computer and its changed files stand at the end of its conversation and in the ⋯ menu
+  at the top, with its terminal and pull request. The Mac tab still has all of them together.
+- **iPhone: Select text**, when you hold a message, to copy a part of it.
+
+### Changed
+- **An effort you pick holds at once, also while Claude Code works.** It goes with your next
+  message instead of waiting for the end of a turn that may take hours, and it is no longer
+  dropped after one. A model and a compaction still wait for the turn's end.
+- **iPhone: a pick shows everywhere right away**, and says when it holds from. Moving the slider
+  twice keeps the second. If it does not get to the Mac, it goes back and says why.
+- **A prompt or a change from the iPhone is taken in under half a second**, not in two.
+
+### Fixed
+- **iPhone: long answers are no longer cut.** A message stopped after 1,500 characters.
+- **iPhone: lines drawn for a terminal** ("★ Insight ─────") are a heading, not broken pieces.
+- **iPhone: a long conversation no longer holds up what opens over it.** Changing the effort
+  could stand still for most of a second.
+
 ## 1.78.0 - 2026-12-25
 
 ### Added

@@ -13,13 +13,16 @@ enum PhoneTalk {
 
     static let maxLines = 60
     static let textLimit = 1_500
+    /// What was said comes whole: an answer that stops in the middle of a sentence is none.
+    /// Only a pasted file or log is longer than this.
+    static let wordsLimit = 16_000
     static let outputLimit = 700
     /// All the text together: a talk crosses a relay each time it grows.
-    static let budget = 48_000
+    static let budget = 96_000
 
     /// How much of each thing said is kept, and whether what looks like a secret in it is
     /// covered. As it is, for the conversation a phone follows.
-    struct Cut { var words = textLimit; var covered = false }
+    struct Cut { var words = wordsLimit; var covered = false }
 
     // MARK: - Text
 

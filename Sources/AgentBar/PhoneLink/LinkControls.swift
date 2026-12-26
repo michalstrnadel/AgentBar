@@ -51,6 +51,8 @@ struct LinkControls: Codable, Equatable, Hashable {
     /// Waiting for the turn to end.
     var waits: [LinkControl] = []
     var last: End?
+    /// The effort is set, and goes out with the next message. Nil once one has carried it.
+    var soon: Bool?
     /// A line about what cannot be changed, or runs otherwise than it was set.
     var note: String?
     /// The conversation is nearly full (`ContextGauge`).
