@@ -121,6 +121,55 @@ import Testing
         #expect(LinkProtocol.decode(Older.self, LinkProtocol.encode(LinkAction.control(session: "s", .compact))) == nil)
     }
 
+    // MARK: - OpenCode
+
+    /// A row as the plugin in OpenCode 2 writes it.
+    private func openCode(_ controls: [String: Any]?, agent: String = "opencode") throws -> Session {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("agentbar-opencode-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var o: [String: Any] = ["agent": agent, "state": "done", "started": true, "project": "p", "cwd": "/nowhere", "ts": 1_798_000_000]
+        o["controls"] = controls
+        try JSONSerialization.data(withJSONObject: o).write(to: url)
+        return try #require(Session(fileURL: url))
+    }
+
+    private let own: [String: Any] = ["model": "acme/one", "models": [["id": "acme/two", "name": "Acme Two"], ["id": "acme/one", "name": "Acme One"]],
+                                      "effort": "default", "efforts": ["default", "low", "high"], "waits": [["kind": "model", "value": "acme/two"]],
+                                      "last": ["id": "x", "kind": "effort", "value": "high", "ok": false, "why": "refused", "ts": 1_798_000_000]]
+
+    @Test func openCodeSaysItsOwnModelsAndLevels() throws {
+        let c = try #require(AgentControls.openCode(openCode(own)))
+        #expect(c.model == "acme/one" && c.modelName == "Acme One" && c.models.map(\.name) == ["Acme Two", "Acme One"])
+        #expect(c.effort == "default" && c.efforts == ["default", "low", "high"] && c.compacts)
+        #expect(c.waits == [.model("acme/two")] && c.last?.ok == false && c.last?.why == AgentControls.Why.refused)
+        #expect(c.offers(.effort("low")) && c.offers(.model("acme/two")) && c.offers(.compact) && c.offers(.cancel(.model)))
+        for bad in [LinkControl.effort("max"), .model("acme/three"), .model("opus"), .cancel(.effort)] { #expect(!c.offers(bad)) }
+    }
+
+    /// A pick that came true, waits or ended is news for the menu and the phone.
+    @Test func whatChangedAboutThemIsNews() throws {
+        func mark(_ more: [String: Any]) throws -> String { try #require(openCode(own.merging(more) { $1 }).control).mark }
+        let now = try mark([:])
+        #expect(try mark([:]) == now)
+        for more: [String: Any] in [["effort": "high"], ["model": "acme/two"], ["waits": []], ["compacting": true], ["last": ["id": "y", "kind": "compact", "ok": true]]] {
+            #expect(try mark(more) != now)
+        }
+    }
+
+    @Test func openCodeOffersNothingItDidNotSay() throws {
+        // OpenCode 1, or the switch off: no `controls` in the row.
+        #expect(try AgentControls.openCode(openCode(nil)) == nil)
+        #expect(try AgentControls.openCode(openCode(["models": []])) == nil)
+        // Nobody else's row can carry them.
+        #expect(try openCode(own, agent: "gemini").control == nil && openCode(own, agent: "claude").control == nil)
+        var o = own
+        o["models"] = [["id": "acme/one; rm", "name": "x"], ["id": "acme/two", "name": "two\nlines"], 3]
+        o["efforts"] = ["low", "a b", 7]
+        o["effort"] = "high"
+        let c = try #require(AgentControls.openCode(openCode(o)))
+        #expect(c.models == [LinkModel(id: "acme/two", name: "two")] && c.efforts == ["low"] && c.effort == nil && c.model == nil)
+    }
+
     // MARK: - Codex
 
     @Test func codexSaysItsModelsAndTheirLevels() {

@@ -146,6 +146,7 @@ struct Session {
         background = BackgroundWork(o["background"], wakeups: o["wakeups"])
         blocked = AutoModeBlock(o["blocked"])
         signals = SessionSignals(o)
+        if agentID == "opencode" { control = ModReport.control(o["controls"]) }
         if agentID == "claude" { refused = AutoModeBlock.refusals(o["refused"], fallbackTs: ts) }
         takesStop = o["stops"] as? Bool ?? false
         edits = Self.edits(o["edits"])

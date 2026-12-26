@@ -443,7 +443,12 @@ listens on TCP 47831 and answers only a phone it was paired with.
   server Codex itself runs its sessions in, over its Unix socket in `~/.codex` (only one
   your user owns), says `initialize`, `thread/loaded/list`, `thread/read`, `model/list`,
   `thread/settings/update` with a model or an effort and nothing else, and
-  `thread/compact/start`, and starts no server itself. Each is a ledger row (`control`).
+  `thread/compact/start`, and starts no server itself. For **OpenCode 2** the pick also goes
+  through `prompts.d`, to AgentBar's plugin, which runs inside OpenCode's server: it needs no
+  password of that server and opens no connection. It calls `session.switchModel` or
+  `session.compact` for that one session, with a model or a level the session itself lists,
+  and writes neither OpenCode's configuration nor its choice for new sessions. The plugin takes
+  no prompt. Each is a ledger row (`control`).
 - **What keeps the Mac busy** (`MachineReader`) is read only while a paired phone has that page
   open: your own processes from the kernel's table, with their processor time and memory. The
   phone gets program and app names with figures. Paths and arguments, which can hold secrets, are

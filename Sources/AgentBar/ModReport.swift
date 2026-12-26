@@ -97,6 +97,10 @@ struct ModReport: Equatable {
         /// It can change the model and the effort, not only compact.
         var tunes = false
         var models: [String] = []
+        /// Said by OpenCode's row, which has its own models and levels: what a model is
+        /// called, by its id, and the levels of the one it runs.
+        var names: [String: String] = [:]
+        var efforts: [String] = []
         /// As Claude Code asks for them, and as they go out instead.
         var model = ""
         var effort = ""
@@ -107,6 +111,12 @@ struct ModReport: Equatable {
         var waits: [Item] = []
         var compacting = false
         var last: End?
+
+        /// Another one when something a person sees of it is another.
+        var mark: String {
+            [model, effort, pickedModel ?? "", pickedEffort ?? "", waits.map { "\($0.kind.rawValue) \($0.value ?? "")" }.joined(separator: ","),
+             compacting ? "compacting" : "", last?.id ?? ""].joined(separator: "|")
+        }
     }
 
     struct Held: Equatable {
@@ -202,7 +212,7 @@ struct ModReport: Equatable {
         return s
     }
 
-    private static func control(_ any: Any?) -> Control? {
+    static func control(_ any: Any?) -> Control? {
         guard let o = any as? [String: Any] else { return nil }
         func item(_ any: Any?) -> Control.Item? {
             guard let o = any as? [String: Any], let k = (o["kind"] as? String).flatMap(LinkControl.Kind.init) else { return nil }
@@ -211,7 +221,13 @@ struct ModReport: Equatable {
         func tokens(_ any: Any?) -> Int? { number(any).flatMap { $0 >= 0 && $0 < 1e9 ? Int($0) : nil } }
         var c = Control()
         c.tunes = bool(o["tunes"])
-        c.models = (o["models"] as? [Any] ?? []).prefix(8).compactMap(word)
+        for m in (o["models"] as? [Any] ?? []).prefix(12) {
+            let named = m as? [String: Any]
+            guard let id = word(named?["id"] ?? m), !c.models.contains(id) else { continue }
+            c.models.append(id)
+            if let n = named?["name"] as? String { c.names[id] = oneLine(n, cap: 40) }
+        }
+        c.efforts = (o["efforts"] as? [Any] ?? []).prefix(10).compactMap(word)
         c.model = word(o["model"]) ?? ""
         c.effort = word(o["effort"]) ?? ""
         let picked = o["picked"] as? [String: Any]

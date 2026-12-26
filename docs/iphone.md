@@ -340,7 +340,7 @@ Notifications come through Apple. Answering one needs one of the ways above.
 | Send notes to lines, or let it fix failing checks | The same as a prompt |
 | Let it fix checks by itself | Face ID each time you switch it on, and the prompts switch. Switching it off needs nothing |
 | Prompt a session, written or spoken | Face ID, the prompts switch, and a Claude Code session with AgentBar's mod |
-| Change effort or model, or compact | The same as a prompt, or a Codex session (below). Taking it back needs nothing |
+| Change effort or model, or compact | The same as a prompt, or a Codex or OpenCode session (below). Taking it back needs nothing |
 | Send marks on a picture back | The same as a prompt |
 | Type at a background session | Face ID, good for that session for five minutes, and the prompts switch |
 | Change a memory | Face ID and the memory switch |
@@ -362,6 +362,10 @@ end. The same is in a row's right-click menu on the Mac.
   terminal's own status line goes on showing the model and effort from before.
 - **Codex** 0.157 or later, started as plain `codex`. With `--no-daemon`, `--profile` or most
   `-c` options it keeps to itself, and there is nothing to change from outside.
+- **OpenCode** 2, with AgentBar's plugin, which it gets by itself. The models are the newest twelve
+  of the provider the session runs on, the levels those its model has; **Default** is the model
+  without one. Its own window shows the change. OpenCode keeps it for that session, also when you
+  open it again. OpenCode 1 lets nothing be changed from outside its window.
 - **Others** have no such way in AgentBar yet, so nothing is shown.
 
 Everything the phone does is in the decision record as yours, marked `phone`.

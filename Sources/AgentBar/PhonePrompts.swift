@@ -29,6 +29,11 @@ enum PhonePrompts {
         return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
     }
 
+    private static func row(_ session: String) -> [String: Any]? {
+        (try? Data(contentsOf: AgentBarHome.url("state.d", isDirectory: true).appendingPathComponent(session + ".json")))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
     /// The text as it may be sent, or nil: whole, readable, and not a line Claude
     /// Code's composer would run as a shell or slash command. The mod checks again.
     static func clean(_ raw: String) -> String? {
@@ -57,7 +62,8 @@ enum PhonePrompts {
     }
 
     /// One request for the mod in that session, a prompt or a control (`AgentControls`):
-    /// the same file, the same receipt.
+    /// the same file, the same receipt. OpenCode's plugin takes controls only, and gives
+    /// its receipt in the session's row.
     static func hand(_ what: [String: Any], to session: String, id: String, done: @escaping (Bool) -> Void) {
         guard safe(session), !sending.contains(session) else { done(false); return }
         let target = url(session), fm = FileManager.default
@@ -71,7 +77,7 @@ enum PhonePrompts {
         sending.insert(session)
         let deadline = Date().addingTimeInterval(20)
         Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { t in
-            let taken = sidecar(session)?["prompt_ack"] as? String == id
+            let taken = sidecar(session)?["prompt_ack"] as? String == id || row(session)?["control_ack"] as? String == id
             guard taken || Date() > deadline else { return }
             t.invalidate()
             sending.remove(session)

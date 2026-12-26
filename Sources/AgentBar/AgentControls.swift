@@ -2,9 +2,9 @@ import Foundation
 
 /// How a running agent goes on, changed from the iPhone or from a row's right-click: its
 /// effort, its model, its conversation made shorter. In that session only, never as a
-/// default for the next, and never through a terminal. Two roads, each the agent's own:
-/// AgentBar's mod inside Claude Code (`prompts.d`) and the server Codex runs in
-/// (`CodexControls`). An agent without one has no controls.
+/// default for the next, and never through a terminal. Each road is the agent's own:
+/// AgentBar's mod inside Claude Code and its plugin inside OpenCode 2 (`prompts.d`), and the
+/// server Codex runs in (`CodexControls`). An agent without one has no controls.
 ///
 /// Behind the same switch as prompts from the iPhone, wherever the click is: it is that
 /// switch that lets the mod take anything at all. No link, rule or agent can ask for one.
@@ -20,10 +20,18 @@ enum AgentControls {
     /// Nil when nothing about it can be changed.
     static func controls(for s: Session) -> LinkControls? {
         guard PhoneHub.Prefs.prompts, s.entrypoint != "cloud", s.started else { return nil }
-        guard var c = s.agentID == "codex" ? CodexControls.shared.controls(for: s) : claude(s) else { return nil }
+        guard var c = offered(s) else { return nil }
         let level = ContextGauge.level(s.contextPercent, forecast: ContextTrend.shared.forecast(for: s))
         c.tight = c.compacts && (level == .high || level == .critical)
         return c
+    }
+
+    private static func offered(_ s: Session) -> LinkControls? {
+        switch s.agentID {
+        case "codex": return CodexControls.shared.controls(for: s)
+        case "opencode": return openCode(s)
+        default: return claude(s)
+        }
     }
 
     static func annotate(_ snap: inout LinkSnapshot, _ sessions: [Session]) {
@@ -107,11 +115,16 @@ enum AgentControls {
                 c.note = "Set to \(LinkControls.name(effort: effort).lowercased()), but Claude Code runs it at \(LinkControls.name(effort: real.effort).lowercased())"
             }
         }
+        went(r, &c)
+        return c
+    }
+
+    /// What waits, and how the last one ended.
+    private static func went(_ r: ModReport.Control, _ c: inout LinkControls) {
         c.waits = r.waits.compactMap(control)
         if let l = r.last, let what = control(l.item) {
             c.last = .init(id: l.id, what: what, ok: l.ok, why: l.ok ? nil : why(l.why), ts: l.ts, before: l.before, after: l.after)
         }
-        return c
     }
 
     private static func control(_ i: ModReport.Control.Item) -> LinkControl? {
@@ -128,6 +141,7 @@ enum AgentControls {
         case "cancelled": return Why.cancelled
         case "expired": return Why.expired
         case "failed": return Why.failed
+        case "refused": return Why.refused
         case "hook": return "A hook in this session stopped it"
         case "no-answer": return "That model did not answer, so the one before is back"
         default: return "This session does not offer that"
@@ -156,6 +170,24 @@ enum AgentControls {
         guard let family = parts.first, !family.isEmpty else { return model }
         let number = parts.dropFirst().prefix { Int($0) != nil }.joined(separator: ".")
         return family.prefix(1).uppercased() + family.dropFirst() + (number.isEmpty ? "" : " " + number)
+    }
+
+    // MARK: - OpenCode
+
+    /// From the row itself: OpenCode's server says what a session is set to, so what the
+    /// plugin reports is so, not asked for.
+    static func openCode(_ s: Session) -> LinkControls? {
+        guard s.agentID == "opencode", let r = s.control, !r.model.isEmpty else { return nil }
+        var c = LinkControls()
+        c.models = r.models.map { LinkModel(id: $0, name: r.names[$0] ?? $0) }
+        c.model = r.models.first { $0 == r.model }
+        c.modelName = r.names[r.model] ?? r.model
+        c.efforts = r.efforts
+        c.effort = r.efforts.contains(r.effort) ? r.effort : nil
+        c.compacts = true
+        c.compacting = r.compacting
+        went(r, &c)
+        return c
     }
 
     // MARK: - What it really ran with

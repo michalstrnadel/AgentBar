@@ -155,7 +155,7 @@ final class SessionStore {
         let snapshot = sessions.map {
             "\($0.id):\($0.agentName):\($0.state.rawValue):\($0.label):\($0.project):\($0.gitBranch ?? ""):\($0.recap):\($0.prompt):\($0.model)"
                 + ":\($0.contextPercent ?? -1):\($0.subagents):\($0.subagentTypes.joined(separator: ",")):\($0.todo?.text ?? ""):\($0.background?.text ?? ""):\($0.blocked?.text ?? ""):\($0.subagentDetails.map { $0.type + "|" + $0.what }):\($0.failedSubagents):\(CostText.short($0.costUsd) ?? ""):\(CostBudget.isOver($0.costUsd))"
-                + ":\($0.stuck?.text ?? "")"
+                + ":\($0.stuck?.text ?? ""):\($0.control?.mark ?? "")"
                 + ":\($0.collision.map { "\($0.kind.rawValue)|\($0.path)|\($0.others.map(\.id))" } ?? "")"
         }
         guard snapshot != lastSnapshot else { return }

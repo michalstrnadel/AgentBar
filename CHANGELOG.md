@@ -3,6 +3,21 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.81.0 - 2026-12-26
+
+### Added
+- **Effort, model and compaction for OpenCode too**, on the iPhone and in a row's right-click
+  menu on the Mac: for a running OpenCode 2 session, in that session only, with the prompts
+  switch on. It shows the levels and models the session itself has, waits for the turn to end,
+  and says so when OpenCode did not take it.
+
+### Fixed
+- **OpenCode 2 sessions show up again.** Its plugins are written differently from those of
+  OpenCode 1, so AgentBar's did not load there: no rows, and Stop, Rewind points and tripwires did
+  not reach it. One plugin now serves both, OpenCode 1 from version 1.4.
+- **iPhone: the navigation at the bottom always comes back.** A notification, a widget or a link that
+  led from an open page to Stats or Mac could leave the bar hidden there, with no way out.
+
 ## 1.80.0 - 2026-12-26
 
 ### Added

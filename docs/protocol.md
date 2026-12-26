@@ -222,6 +222,15 @@ Rules:
 - `comebacks` (optional): how many comebacks the session has had in all, an integer
   that only grows. Kept across prompts; Your Day sums the newest count of each
   session (history's `comebacks`).
+- `controls`, `control_ack` (optional, `agent: "opencode"` only): what the person can change
+  about this session and the id of the last control it took
+  ([prompts.d](#promptsd--a-prompt-the-person-typed-on-their-paired-iphone)). Written by the
+  plugin in OpenCode 2 while `mods/config.json` says `"prompts": true`, on their own without
+  a new `ts`. `model` (`provider/id`), `models` (`{id, name}`, at most 12: the newest chat models of
+  the provider the session runs on), `effort` and `efforts` (the levels among its model's
+  variants, lightest first, `default` for none picked; left out when it has fewer than two),
+  `waits`, `compacting` and `last` as in `mods.d`, `why` also `refused`: OpenCode did not
+  take it. `model` and `effort` are what OpenCode's server says the session is set to.
 - `stops` (optional): `true` when the writer honours `stops.d` for this session, so that a
   frontend may offer to stop it by itself.
 - `edits` (optional): `[{path, ts}]`, the files the session changed lately — an
@@ -929,6 +938,14 @@ skill with its own effort, or `/model` and `/effort` in the terminal go before t
 saved anywhere, so a `--resume` starts without them. Claude Code's own status line, its
 compaction and subagents that inherit do not know of them.
 
+AgentBar's plugin in **OpenCode 2** takes controls the same way, and no `text`: twice a second,
+for the sessions of its own folder that have a row. Its receipt is `control_ack` in that row,
+written as soon as the control waits, and `value` is one of that row's `controls.efforts` or
+`controls.models`. All three wait for the end of the turn there. It then calls OpenCode's own
+`session.switchModel` or `session.compact`, and reports an effort or a model as done only
+when `session.get` says the same. They stay with that session in OpenCode, also when it is
+opened again. The plugin API of OpenCode 1 has nothing like it, so its rows have no `controls`.
+
 ## tasks.d — what the person lined up
 
 `tasks.d/tasks.json` (0600, folder 0700) is AgentBar's own: written whole and renamed into
@@ -1494,7 +1511,7 @@ not retry this or work around it; wait until the user resumes."*
 | Gemini CLI | `BeforeTool` | `{"decision":"deny","reason"}` |
 | Cursor, Grok Build | `preToolUse` | `{"permission":"deny","user_message","agent_message"}` |
 | Antigravity | `PreToolUse` | `{"decision":"deny"}` in place of its usual first `allow` |
-| OpenCode | `tool.execute.before` | throws; the reason is the tool's error |
+| OpenCode | `tool.execute.before` (OpenCode 2: the `execute.before` tool hook) | throws; the reason is the tool's error |
 
 The file's content is JSON — `since` (ms), `via`, `frozen` (the processes a hard
 stop froze: `pid`, `comm`, `agentPid`, `session`), and `fresh: true` for the moment
