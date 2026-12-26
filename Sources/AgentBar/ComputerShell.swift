@@ -63,12 +63,13 @@ enum ComputerShell {
             f.standardError = FileHandle.nullDevice
             feeder = f
         }
+        let end = ProcessEnd(p), fed = feeder.map(ProcessEnd.init)
         do { try p.run() } catch { return Result(status: -1, err: error.localizedDescription) }
         switch feed {
         case .nothing: break
         case .data(let d): thread { write(d, to: feedPipe!.fileHandleForWriting) }
         case .program(_, _, let list):
-            do { try feeder?.run() } catch { p.terminate() }
+            do { try feeder?.run() } catch { feeder = nil; p.terminate() }
             try? feedPipe?.fileHandleForWriting.close()   // the feeder holds its own end
             try? listPipe.fileHandleForReading.close()
             thread { write(list, to: listPipe.fileHandleForWriting) }
@@ -106,9 +107,9 @@ enum ComputerShell {
             }
             done.leave()
         }
-        let end = Date().addingTimeInterval(timeout)
+        let latest = Date().addingTimeInterval(timeout)
         while done.wait(timeout: .now() + 0.5) == .timedOut {
-            guard Date() > end || stop() else { continue }
+            guard Date() > latest || stop() else { continue }
             p.terminate(); feeder?.terminate()
             if done.wait(timeout: .now() + 3) == .timedOut { kill(p.processIdentifier, SIGKILL) }
             _ = done.wait(timeout: .now() + 2)
@@ -117,8 +118,8 @@ enum ComputerShell {
             r.err = String(decoding: tail, as: UTF8.self)
             return r
         }
-        p.waitUntilExit()
-        feeder?.waitUntilExit()
+        end.wait()
+        if feeder != nil { fed?.wait() }
         r.status = p.terminationStatus
         if r.status == 0, let f = feeder, f.terminationStatus != 0 { r.status = f.terminationStatus }
         r.err = String(decoding: tail, as: UTF8.self)

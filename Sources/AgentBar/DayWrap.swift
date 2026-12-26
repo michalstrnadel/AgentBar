@@ -81,10 +81,6 @@ struct DayWrap: Equatable {
         var tools: [ToolCount] = []
         var toolCalls = 0
         var toolsMeasured = 0
-        /// What the sessions cost at API prices, summed over the `costMeasured`
-        /// ones that carry a number (`HistoryStore.Record.costUsd`).
-        var cost: Double = 0
-        var costMeasured = 0
         /// Your own answers: yes (`allow`, `always`) and no.
         var approvals = 0
         var denials = 0
@@ -185,6 +181,10 @@ struct DayWrap: Equatable {
     /// Two sessions that edited one file minutes apart (`Flyby`), oldest first.
     var crossings: [Flyby.Crossing] = []
     var receipt = Receipt()
+    /// Tokens and dollars at API list prices over the same days, from the logs
+    /// (`CostLedger`), as Usage shows them. Nil when no log has been read, and in a
+    /// picture that leaves the Mac without the person's yes.
+    var spend: CostSummary?
     /// The decision record's chain head at the period's end and how it verifies,
     /// for the Trust Receipt. Nil when nothing in the ledger is linked yet, and in
     /// every recap made from rows rather than from the file.
@@ -246,7 +246,7 @@ struct DayWrap: Equatable {
             && a.receipt == b.receipt && a.crossings == b.crossings && a.stacks == b.stacks
             && a.nightSeconds == b.nightSeconds && a.nightTogether == b.nightTogether
             && a.handsOffLongest == b.handsOffLongest && a.handsOffSeconds == b.handsOffSeconds
-            && a.comebacks == b.comebacks
+            && a.comebacks == b.comebacks && a.spend == b.spend
     }
 
     /// Where bin `i` starts.
@@ -371,7 +371,7 @@ struct DayWrap: Equatable {
         w.agents = byAgent.values.sorted { order($0.seconds, $0.sessions, $0.id, $1.seconds, $1.sessions, $1.id) }
         w.projects = Array(byProject.values
             .sorted { order($0.seconds, $0.sessions, $0.name, $1.seconds, $1.sessions, $1.name) }
-            .prefix(3))
+            .prefix(6))
         // The skyline's stacks, each bin in the order of the agents above, so a
         // colour sits at the same height in every column.
         let rank = Dictionary(uniqueKeysWithValues: w.agents.enumerated().map { ($1.id, $0) })
@@ -492,7 +492,6 @@ struct DayWrap: Equatable {
         r.tools = tools.map { ToolCount(name: $0.key, count: $0.value) }
             .sorted { ($0.count, $1.name) > ($1.count, $0.name) }
         r.toolCalls = tools.values.reduce(0, +)
-        for rec in records { if let c = rec.costUsd { r.cost += c; r.costMeasured += 1 } }
         r.approvals = mine.filter { $0.decision == "allow" || $0.decision == "always" }.count
         r.denials = mine.filter { $0.decision == "deny" }.count
         r.claudeStopped = inRange.filter { $0.via == "claude" && $0.decision == "deny" && !$0.isAutoRefusal }.count
@@ -548,7 +547,8 @@ struct DayWrap: Equatable {
 
     /// This Mac's recap: the history and the ledger, plus each Claude session's
     /// transcript for when it was really working. Reads files — off the main queue.
-    static func load(_ range: Range, now: TimeInterval = Date().timeIntervalSince1970,
+    /// `buckets` is `CostLedger.shared.snapshot`, taken on the main queue.
+    static func load(_ range: Range, buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval = Date().timeIntervalSince1970,
                      calendar: Calendar = .current) -> DayWrap {
         let history = HistoryStore.read()
         let (start, end) = span(range, now: now, calendar: calendar)
@@ -569,6 +569,7 @@ struct DayWrap: Equatable {
                      awake: AwakeLog.read(), now: now, calendar: calendar)
         w.ledger = LedgerVerify.stamp(LedgerSeal.shared.verify(url: DecisionLedger.fileURL),
                                       from: w.start, to: w.end)
+        if !buckets.isEmpty { w.spend = CostSummary.make(buckets, days: range.days, now: Date(timeIntervalSince1970: now), calendar: calendar) }
         return w
     }
 
@@ -674,11 +675,11 @@ struct DayWrap: Equatable {
 
     /// The same recap with every name a stranger should not read taken out: the
     /// projects, and the words of the tasks. Agents and numbers stay — they are
-    /// the point of sharing it.
+    /// the point of sharing it. What it cost is yours to tell, so it goes too.
     func shareSafe() -> DayWrap {
         var w = self
         w.projects = projects.enumerated().map { i, p in
-            ProjectShare(name: ["Project A", "Project B", "Project C"][min(i, 2)],
+            ProjectShare(name: "Project \(["A", "B", "C", "D", "E", "F"][min(i, 5)])",
                          seconds: p.seconds, sessions: p.sessions)
         }
         if let l = longest {
@@ -688,12 +689,20 @@ struct DayWrap: Equatable {
         // A command line and a file path both name things: the reach and the
         // agents stay, the words go.
         w.receipt.riskiest?.command = ""
+        w.spend = nil
         w.crossings = crossings.map { c in
             func bare(_ e: Flyby.EditEvent) -> Flyby.EditEvent {
                 Flyby.EditEvent(ts: e.ts, path: "", session: e.session, agent: e.agent)
             }
             return Flyby.Crossing(path: "", first: bare(c.first), second: bare(c.second))
         }
+        return w
+    }
+
+    /// The recap as it leaves the Mac: names and money only where the person said so.
+    func leaving(names: Bool, spend money: Bool) -> DayWrap {
+        var w = names ? self : shareSafe()
+        w.spend = money ? spend : nil
         return w
     }
 }

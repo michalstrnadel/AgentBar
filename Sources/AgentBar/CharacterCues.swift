@@ -24,12 +24,15 @@ final class CharacterCues {
     static let resetBelow = 50.0
     /// Agent time in a day past which it stretches, once.
     static let longDay: TimeInterval = 8 * 3600
+    /// Agents at work without a break this long, and nothing failed: a long run landed.
+    static let longRun: TimeInterval = 15 * 60
 
     private let driver: CharacterDriver
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var nightTimer: Timer?
     private var near: Set<String> = []
     private var day = AgentDay()
+    private var landings = Landings()
 
     init(driver: CharacterDriver) {
         self.driver = driver
@@ -37,7 +40,10 @@ final class CharacterCues {
         let watch: [(Notification.Name, (CharacterCues, Notification) -> Void)] = [
             (PauseSwitch.didChange, { c, _ in c.pauseChanged() }),
             (UsagePane.changed, { c, _ in c.usageChanged() }),
-            (EventsIngest.ingested, { c, n in c.ingested(n.userInfo?["kinds"] as? [String] ?? []) }),
+            (EventsIngest.ingested, { c, n in c.ingested(n.userInfo?["kinds"] as? [String] ?? [],
+                                                             trips: n.userInfo?["trips"] as? [[String: Any]] ?? []) }),
+            (Launcher.didStart, { c, _ in c.handedOver() }),
+            (.NSProcessInfoPowerStateDidChange, { c, _ in c.powerChanged() }),
             (Self.dragged, { c, n in (n.userInfo?["drag"] as? Drag).map(c.dragged) }),
             (NSMenu.didBeginTrackingNotification, { c, n in c.menu(n, open: true) }),
             (NSMenu.didEndTrackingNotification, { c, n in c.menu(n, open: false) }),
@@ -56,6 +62,7 @@ final class CharacterCues {
         keepAwakeChanged()
         usageChanged()
         nightChanged()
+        powerChanged()
         // Waking up with the app: closed lines, open, a look around and a wink.
         driver.cue { $0.cue(.hello, now: $1) }
     }
@@ -86,7 +93,9 @@ final class CharacterCues {
         near = change.near
         driver.cue { state, now in
             state.tired(!change.near.isEmpty, now: now)
-            if change.reset { state.cue(.perk, now: now) }
+            // The limit is back: once round itself, or a smaller sign of it when the last
+            // scene was a moment ago.
+            if change.reset, !state.cue(.twirl, now: now) { state.cue(.perk, now: now) }
         }
     }
 
@@ -96,6 +105,11 @@ final class CharacterCues {
         let near = Set(windows.filter { $0.percent >= nearLimit }.map(\.key))
         let reset = windows.contains { wasNear.contains($0.key) && $0.percent < resetBelow }
         return (near, reset)
+    }
+
+    private func powerChanged() {
+        let on = ProcessInfo.processInfo.isLowPowerModeEnabled
+        driver.cue { $0.saving(on, now: $1) }
     }
 
     private func nightChanged() {
@@ -124,21 +138,29 @@ final class CharacterCues {
 
     // MARK: - Moments
 
-    private func ingested(_ kinds: [String]) {
-        for m in Self.moments(forEventKinds: kinds) {
+    private func ingested(_ kinds: [String], trips: [[String: Any]]) {
+        for m in Self.moments(forEventKinds: kinds, stopped: trips.contains { $0["action"] as? String == "paused" }) {
             // The open island's header plays a tripwire its own way, at the row that
             // set it off (`ConductorGaze.Cue.tripped`).
-            driver.cue(conductor: m != .suspicious) { $0.cue(m, now: $1) }
+            driver.cue(conductor: m != .suspicious && m != .duck) { $0.cue(m, now: $1) }
         }
     }
 
-    /// A rewind that restored files, or a tripwire (the canary's decoy included). A
-    /// tripwire stops everyone, so its squint is kept for when the agents are idle again.
-    static func moments(forEventKinds kinds: [String]) -> [CharacterMoments.Moment] {
+    /// A rewind that restored files, or a tripwire. One that refused a single call gets a
+    /// squint. One that `stopped` every agent (the canary's decoy, a loop, the spend)
+    /// sends it out of reach, and it looks out again once the stop is lifted.
+    static func moments(forEventKinds kinds: [String], stopped: Bool = false) -> [CharacterMoments.Moment] {
         var out: [CharacterMoments.Moment] = []
-        if kinds.contains("trip") { out.append(.suspicious) }
+        if kinds.contains("trip") { out.append(stopped ? .duck : .suspicious) }
         if kinds.contains("rewind") { out.append(.rewound) }
         return out
+    }
+
+    /// The launcher started a task: the eyes are a prompt until the agent takes the mark.
+    private func handedOver() {
+        driver.cue { state, now in
+            if !state.cue(.prompt, now: now) { state.cue(.nod, now: now) }
+        }
     }
 
     private func dragged(_ d: Drag) {
@@ -166,8 +188,42 @@ final class CharacterCues {
     }
 
     private func activityChanged(_ a: CharacterState.Activity) {
-        guard day.activity(working: a == .working, at: Date()) else { return }
-        driver.cue { $0.cue(.stretch, now: $1) }
+        let now = Date()
+        if day.activity(working: a == .working, at: now) { driver.cue { $0.cue(.stretch, now: $1) } }
+        guard let m = landings.activity(a, at: now) else { return }
+        var took = false
+        driver.cue { took = $0.cue(m, now: $1) || took }
+        if took { landings.took(m, at: now) }
+    }
+
+    /// What a landing is worth, seen from the last agent finishing: stars for a long run
+    /// in which nothing failed, else the scene of the day, once on that day. A request
+    /// answered on the way does not break a run; a failed turn ends it.
+    struct Landings {
+        private var since: Date?
+        private var played: [CharacterMoments.Moment: String] = [:]
+
+        mutating func activity(_ a: CharacterState.Activity, at now: Date,
+                               calendar: Calendar = .current) -> CharacterMoments.Moment? {
+            switch a {
+            case .working: if since == nil { since = now }; return nil
+            case .waiting: return nil
+            case .failed: since = nil; return nil
+            case .idle: break
+            }
+            guard let s = since else { return nil }
+            since = nil
+            if now.timeIntervalSince(s) >= CharacterCues.longRun { return .starry }
+            let today = Occasion.on(now, calendar)
+            let m: CharacterMoments.Moment
+            if today.contains(.halloween) { m = .ghost } else if today.contains(.weekendNears) { m = .shades } else { return nil }
+            return played[m] == DayLog.key(now.timeIntervalSince1970, calendar) ? nil : m
+        }
+
+        /// It plays, so not again that day.
+        mutating func took(_ m: CharacterMoments.Moment, at now: Date, calendar: Calendar = .current) {
+            played[m] = DayLog.key(now.timeIntervalSince1970, calendar)
+        }
     }
 
     /// Agent time today, as the character saw it: the stretches with any agent working,

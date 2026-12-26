@@ -49,6 +49,12 @@ extension IslandController {
             // Another session on the same file or in the same checkout
             // (`Collisions`): a line under the row, before any card it raised.
             if let note = collisionNote(for: s, width: rowW) { out.append(note) }
+            if let stuck = s.stuck {
+                let note = IslandStuckNote(session: s, stuck: stuck, stop: StopMenu.shared.item(for: s)) { AgentActions.bringForward(s) }
+                note.translatesAutoresizingMaskIntoConstraints = false
+                note.widthAnchor.constraint(equalToConstant: rowW).isActive = true
+                out.append(note)
+            }
             out.append(contentsOf: approvalViews(for: s))
             if let q = questionView(for: s) { out.append(q) }
         }

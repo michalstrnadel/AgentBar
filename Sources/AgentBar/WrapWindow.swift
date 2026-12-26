@@ -25,6 +25,8 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     private var shareButton: NSButton!
     /// Off by default: a card you post should not name your private repositories.
     private var includeNames = false
+    /// Off by default as well: what you spent is nobody's business but yours.
+    private var includeSpend = false
     private var loading = 0
 
     private(set) var range: DayWrap.Range = .today
@@ -84,12 +86,13 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         say("")
         player.isHidden = showingYear
         wrapped.isHidden = !showingYear
+        let buckets = CostLedger.shared.snapshot
         if showingYear {
             player.stop()
             wrapped.load(.placeholder())
             wrapped.stop()
             DispatchQueue.global(qos: .userInitiated).async {
-                let year = Wrapped.load()
+                let year = Wrapped.load(buckets: buckets)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, ticket == self.loading else { return }
                     self.wrapped.load(year)
@@ -102,7 +105,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         player.load(.placeholder(range))
         player.finish()
         DispatchQueue.global(qos: .userInitiated).async {
-            let wrap = DayWrap.load(range)
+            let wrap = DayWrap.load(range, buckets: buckets)
             DispatchQueue.main.async { [weak self] in
                 guard let self, ticket == self.loading else { return }
                 self.player.load(wrap)
@@ -220,6 +223,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
             item("Save Agent Arena…", #selector(saveArena), "chart.bar.xaxis")
             menu.addItem(.separator())
             menu.addItem(namesItem())
+            menu.addItem(spendItem())
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
             return
         }
@@ -239,6 +243,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(namesItem())
+        menu.addItem(spendItem())
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
 
@@ -250,7 +255,16 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         return names
     }
 
+    private func spendItem() -> NSMenuItem {
+        let spend = NSMenuItem(title: "Include Estimated Spend", action: #selector(toggleSpend), keyEquivalent: "")
+        spend.target = self
+        spend.state = includeSpend ? .on : .off
+        spend.toolTip = "Off by default: the card you share leaves out what your agents' tokens would cost on the API."
+        return spend
+    }
+
     @objc private func toggleNames() { includeNames.toggle() }
+    @objc private func toggleSpend() { includeSpend.toggle() }
 
     // MARK: - Window
 
@@ -269,11 +283,9 @@ final class WrapWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Export
 
-    /// The recap as it leaves the Mac: without project names and tasks unless the
-    /// box says otherwise.
-    private var exported: DayWrap {
-        includeNames ? player.wrap : player.wrap.shareSafe()
-    }
+    /// The recap as it leaves the Mac: without project names, tasks and money unless
+    /// the menu's two ticks say otherwise.
+    private var exported: DayWrap { player.wrap.leaving(names: includeNames, spend: includeSpend) }
 
     /// Nothing leaves the Mac before the numbers are in: a copied placeholder would
     /// be a recap of nothing.
@@ -283,10 +295,8 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         return !pending
     }
 
-    /// Wrapped as it leaves the Mac, by the same box.
-    private var exportedYear: Wrapped {
-        includeNames ? wrapped.wrap : wrapped.wrap.shareSafe()
-    }
+    /// Wrapped as it leaves the Mac, by the same two.
+    private var exportedYear: Wrapped { wrapped.wrap.leaving(names: includeNames, spend: includeSpend) }
 
     /// The card on screen as a PNG: Your Day's, or Wrapped's summary.
     private func cardPNG() -> Data? {

@@ -53,6 +53,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private var quietTimer: Timer?
     /// The file-collision pairs on the rows at the last pass (`collisionEvents`).
     private var collisionsSeen: Set<String> = []
+    private var stuckTold: [String: StuckTold] = [:]
 
     // MARK: - Preferences
 
@@ -98,7 +99,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             get { UserDefaults.standard.bool(forKey: "notifyAwakeEnding") }
             set { UserDefaults.standard.set(newValue, forKey: "notifyAwakeEnding") }
         }
-        static var anyEnabled: Bool { approvals || failures || quiet || collisions || limits || awakeEnding }
+        /// An agent goes round in circles (`StuckWatch`). It goes on until somebody says
+        /// something, so it wants an answer: let it, write to it, or stop it.
+        static var stuck: Bool {
+            get { UserDefaults.standard.bool(forKey: "notifyStuck") }
+            set { UserDefaults.standard.set(newValue, forKey: "notifyStuck") }
+        }
+        static var anyEnabled: Bool { approvals || failures || quiet || collisions || limits || awakeEnding || stuck }
 
         /// `notifyDone` is gone. Someone who ticked it wanted to hear about endings,
         /// so they get both of the switches that replaced it — once, and never again
@@ -127,7 +134,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         // See `stepQuiet`: nothing else ticks once everything has stopped.
         quietTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.stepQuiet(self.sessions?() ?? [])
+            let live = self.sessions?() ?? []
+            self.stepQuiet(live)
+            if self.primed { self.stepStuck(live) }
         }
         quietTimer?.tolerance = 3
         // Same pair `SoundCenter` watches, for the opposite reason: a locked screen
@@ -226,7 +235,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - What deserves a notification (pure, so it can be tested)
 
     struct Event: Equatable {
-        enum Kind: String, Equatable { case approval, question, failed, quiet, collision, limit }
+        enum Kind: String, Equatable { case approval, question, failed, quiet, collision, limit, stuck }
         let id: String
         let kind: Kind
         let title: String
@@ -293,6 +302,47 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                          body: s.label.isEmpty ? "The turn ended with an error." : s.label,
                          sessionId: s.id)
         }
+    }
+
+    // MARK: - Going in circles
+
+    /// What a session was told to be stuck on: every trouble, and the one still on screen.
+    struct StuckTold: Codable, Equatable { var said: Set<String> = []; var up: String? }
+
+    /// One note for one trouble (`Stuck.id`), taken back once the agent gets on, and not
+    /// told again should it fall back into the same. It is told only while the person is
+    /// away: at the Mac the row says it. One found while they were there is told when they
+    /// leave and it still goes round, because by then nobody sees the row.
+    /// Also the phone's (`PhonePush`), for which `may` is its own to say.
+    static func stuckEvents(told: [String: StuckTold], sessions: [Session],
+                            may: (Session) -> Bool) -> (post: [(Session, Stuck)], withdraw: [String], told: [String: StuckTold]) {
+        var next: [String: StuckTold] = [:], post: [(Session, Stuck)] = []
+        var withdraw = Set(told.filter { $0.value.up != nil }.keys)
+        for s in sessions {
+            var t = told[s.id] ?? StuckTold()
+            if t.up != nil, t.up == s.stuck?.id { withdraw.remove(s.id) } else { t.up = nil }
+            if let stuck = s.stuck, !t.said.contains(stuck.id), may(s) {
+                t.said.insert(stuck.id); t.up = stuck.id
+                withdraw.remove(s.id)   // the new one takes its place
+                post.append((s, stuck))
+            }
+            if t != StuckTold() { next[s.id] = t }
+        }
+        return (post, withdraw.sorted(), next)
+    }
+
+    static func stuckEvent(_ s: Session, _ stuck: Stuck) -> Event {
+        Event(id: "stuck:\(s.id)", kind: .stuck, title: "\(s.project.isEmpty ? s.agent.name : s.project) goes in circles",
+              body: stuck.text + ". It goes on until you write to it or stop it.", sessionId: s.id)
+    }
+
+    /// Also from the slow timer: walking away changes no row.
+    private func stepStuck(_ sessions: [Session]) {
+        let may = Prefs.stuck && (screenLocked || InputIdle.seconds() >= Self.quietSettle)
+        let (post, withdraw, told) = Self.stuckEvents(told: stuckTold, sessions: sessions) { _ in may }
+        stuckTold = told
+        if !withdraw.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: withdraw.map { "stuck:" + $0 }) }
+        for e in post { self.post(Self.stuckEvent(e.0, e.1)) }
     }
 
     // MARK: - Collisions
@@ -455,6 +505,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             away: screenLocked || InputIdle.seconds() >= Self.quietSettle, enabled: Prefs.collisions)
         collisionsSeen = seen
         for e in collided { post(e) }
+        stepStuck(sessions)
         stepQuiet(sessions)
     }
 
@@ -635,10 +686,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
 
         let live = sessions?() ?? []
-        // A collision banner points at a session; it never stands for a request,
+        // A collision banner, or one of an agent in circles, points at a session; it never stands for a request,
         // so its tap brings that session forward and writes nothing — not even
         // the defer a row click would.
-        if info["kind"] as? String == Event.Kind.collision.rawValue {
+        if [Event.Kind.collision, .stuck].map(\.rawValue).contains(info["kind"] as? String ?? "") {
             if let session = live.first(where: { $0.id == sessionId }) { AgentActions.bringForward(session) }
             return
         }

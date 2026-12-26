@@ -76,7 +76,7 @@ enum AgentPorts {
     }
 
     /// The nearest session agent above `pid`, skipping `pid` itself.
-    private static func ancestor(of pid: Int32, among byPid: [Int32: Owner],
+    static func ancestor(of pid: Int32, among byPid: [Int32: Owner],
                                  parent: (Int32) -> Int32?) -> Owner? {
         for p in ProcessAncestry.chain(from: pid, parent: parent).dropFirst() {
             if let o = byPid[p] { return o }
@@ -87,7 +87,7 @@ enum AgentPorts {
     /// The session whose project holds `cwd` most closely; on a tie, the one heard
     /// from last. A project at the home folder or the root holds everything and so
     /// claims nothing.
-    private static func byDirectory(_ cwd: String?, owners: [Owner]) -> Owner? {
+    static func byDirectory(_ cwd: String?, owners: [Owner]) -> Owner? {
         guard let cwd, !cwd.isEmpty else { return nil }
         let home = NSHomeDirectory()
         return owners

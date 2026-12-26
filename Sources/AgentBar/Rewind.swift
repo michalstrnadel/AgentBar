@@ -107,10 +107,15 @@ enum Rewind {
 
     /// " Backups take 3.2 GB.", as the last cleaning measured it; "" before the first.
     static func takes(base: URL = AgentBarHome.root()) -> String {
+        counted(base: base).map { " Backups take \(size($0.bytes))." } ?? ""
+    }
+
+    /// What the backups took of the disk at the last cleaning, and when (seconds) that was.
+    static func counted(base: URL = AgentBarHome.root()) -> (bytes: Double, at: Double?)? {
         guard let d = try? Data(contentsOf: base.appendingPathComponent("snapshots/.clean.json")),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let bytes = (o["bytes"] as? NSNumber)?.doubleValue, bytes > 0 else { return "" }
-        return " Backups take \(size(bytes))."
+              let bytes = (o["bytes"] as? NSNumber)?.doubleValue, bytes > 0 else { return nil }
+        return (bytes, (o["ts"] as? NSNumber).map { $0.doubleValue / 1000 })
     }
 
     /// The CLI's `gigabytes`, so the two say the same.

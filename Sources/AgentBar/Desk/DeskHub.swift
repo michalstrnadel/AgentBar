@@ -14,7 +14,7 @@ enum DeskHub {
     static let stopped = "Everything is stopped. Resume first"
 
     static func perform(_ action: LinkAction, id: String, desks: Desks = .shared, sessions: [Session],
-                        prompts: Bool = PhoneHub.Prefs.prompts, paused: Bool = PauseSwitch.shared.isPaused,
+                        prompts: Bool = PhoneHub.Prefs.prompts, paused: Bool = PauseSwitch.shared.isPaused, task: String? = nil, folder known: (name: String, cwd: String)? = nil,
                         record: @escaping ([String: Any], String) -> Void = { PhoneHub.record($0, id: $1) },
                         done: @escaping (Bool, String) -> Void) {
         switch action {
@@ -26,12 +26,12 @@ enum DeskHub {
             guard AgentModels.arguments(how.model, for: agent) != nil else { done(false, AgentModels.unknown); return }
             var takes = true
             desks.open({
-                guard let f = folder(project, sessions: sessions) else { return .failure(.init(why: "That folder is not there any more")) }
+                guard let f = known ?? folder(project, sessions: sessions) else { return .failure(.init(why: "That folder is not there any more")) }
                 guard let a = Launcher.launchableAgents().first(where: { $0.id == agent }),
                       let argv = Launcher.argv(for: .init(agent: a, cwd: f.cwd, prompt: text, model: how.model))
                 else { return .failure(.init(why: "The Mac has no command for that agent")) }
                 takes = a.takesPrompt || text.isEmpty
-                return .success(.init(agent: a, cwd: f.cwd, project: f.name, argv: argv, lane: how.lane))
+                return .success(.init(agent: a, cwd: f.cwd, project: f.name, argv: argv, lane: how.lane, task: task))
             }, done: { r in
                 switch r {
                 case .failure(let why): done(false, why.why)

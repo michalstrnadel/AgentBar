@@ -29,11 +29,35 @@ struct CharacterMoments {
         case caffeinate
         /// Stop all lifted: the eyes open from their flat lines and blink.
         case resume
+
+        // The scenes (`CharacterScenes`), a few seconds each and rare.
+
+        /// A tripwire stopped every agent: up out of reach, then a wary peek.
+        case duck
+        /// A usage limit that was near is back: once round itself.
+        case twirl
+        /// A task was handed to an agent: the eyes are a prompt, `>_`.
+        case prompt
+        /// A long run of work landed with nothing failed: stars for eyes.
+        case starry
+        /// The evening before the weekend: sunglasses, and a nod.
+        case shades
+        /// Halloween: under a sheet, and boo.
+        case ghost
     }
+
+    /// For the fun of it: never two of these close together, and none in Low Power Mode.
+    static let playful: Set<Moment> = [.twirl, .prompt, .starry, .shades, .ghost]
 
     enum Timing {
         /// Each moment at most once a minute.
         static let rateLimit = 60.0
+        /// The long run's stars at most once an hour, and between any two playful
+        /// scenes this much quiet.
+        static let starryRest = 3600.0
+        static let quiet = 300.0
+        /// A scene about a landing that could not play this long is about nothing.
+        static let staleAfter = 15.0
         static let helloShut = 0.5
         static let helloLeft = 0.9
         static let helloRight = 1.35
@@ -70,6 +94,11 @@ struct CharacterMoments {
         var openness: Double?
         /// -1 stretched, 0 neither, 1 squashed.
         var squash: Double?
+        /// The moment's own slide out of view, over the ordinary one.
+        var slide: Double?
+        /// How far round itself, 0 to 1.
+        var turn: Double?
+        var guise: CharacterGuise?
     }
 
     // MARK: Held
@@ -78,6 +107,8 @@ struct CharacterMoments {
     var caffeinated = false
     var tired = false
     var night = false
+    /// The Mac is in Low Power Mode: it takes it easy too.
+    var saving = false
     /// A drag is over the island: the eyes widen and follow it.
     var dragging = false
     /// The menu bar item's menu is open: the eyes look down into it.
@@ -87,6 +118,8 @@ struct CharacterMoments {
 
     private(set) var current: (moment: Moment, start: Double)?
     private(set) var pending: Moment?
+    private var pendingSince = 0.0
+    private var lastPlayful = -Double.infinity
     private var lastAsked: [Moment: Double] = [:]
 
     /// Asks for a moment. Refused when the same one was asked within the rate limit, or
@@ -95,24 +128,33 @@ struct CharacterMoments {
     /// `proud`, `caffeinate`, `resume`) mean nothing later and are dropped instead of kept.
     @discardableResult
     mutating func ask(_ m: Moment, now: Double, canPlay: Bool) -> Bool {
-        if let last = lastAsked[m], now - last < Timing.rateLimit { return false }
-        guard !paused || m == .resume else { return false }
+        if let last = lastAsked[m], now - last < (m == .starry ? Timing.starryRest : Timing.rateLimit) { return false }
+        // What ducked from a tripwire looks out again once the stop is lifted.
+        guard !paused || m == .resume || m == .duck else { return false }
+        if Self.playful.contains(m), saving || now - lastPlayful < Timing.quiet { return false }
         if canPlay, current == nil {
             lastAsked[m] = now
-            current = (m, now)
+            start(m, now: now)
             return true
         }
-        guard Self.keeps(m), pending == nil else { return false }
+        // One deep: only news of a tripwire takes the place of what already waits.
+        guard Self.keeps(m), pending == nil || (m == .duck && pending != .duck) else { return false }
         lastAsked[m] = now
         pending = m
+        pendingSince = now
         return true
+    }
+
+    private mutating func start(_ m: Moment, now: Double) {
+        current = (m, now)
+        if Self.playful.contains(m) { lastPlayful = now }
     }
 
     static func keeps(_ m: Moment) -> Bool {
         switch m {
-        case .rewound, .suspicious, .stretch: return true
+        case .rewound, .suspicious, .stretch, .duck, .twirl, .starry, .shades, .ghost: return true
         // A hello after an hour of work is no hello: it plays at start or not at all.
-        case .hello, .nod, .perk, .proud, .caffeinate, .resume: return false
+        case .hello, .nod, .perk, .proud, .caffeinate, .resume, .prompt: return false
         }
     }
 
@@ -121,15 +163,20 @@ struct CharacterMoments {
         if let c = current, now >= c.start + Self.length(c.moment) { current = nil }
         if current == nil, canPlay, let p = pending {
             pending = nil
-            current = (p, now)
+            start(p, now: now)
         }
+    }
+
+    /// A scene about a landing that did not come in time.
+    mutating func dropStale(now: Double) {
+        if let p = pending, [.starry, .shades, .ghost].contains(p), now - pendingSince > Timing.staleAfter { pending = nil }
     }
 
     /// Dropped without playing: an agent took the mark.
     mutating func interrupt() { current = nil }
 
-    /// Stop all: nothing plays or waits to.
-    mutating func clear() { current = nil; pending = nil }
+    /// Stop all: nothing plays or waits to, but the look out after a tripwire.
+    mutating func clear() { current = nil; if pending != .duck { pending = nil } }
 
     static func length(_ m: Moment) -> Double {
         switch m {
@@ -142,6 +189,7 @@ struct CharacterMoments {
         case .proud: return Timing.proudBack
         case .caffeinate: return 2 * CharacterState.Timing.blinkLength + CharacterState.Timing.doubleBlinkGap
         case .resume: return Timing.resumeFor
+        case .duck, .twirl, .prompt, .starry, .shades, .ghost: return CharacterScenes.length(m)
         }
     }
 
@@ -189,6 +237,8 @@ struct CharacterMoments {
             return Overlay(openness: blink(from: 0) ?? blink(from: blinkLength + CharacterState.Timing.doubleBlinkGap))
         case .resume:
             return Overlay(expression: .idle, openness: blink(from: T.resumeBlink))
+        case .duck, .twirl, .prompt, .starry, .shades, .ghost:
+            return CharacterScenes.overlay(c.moment, at: t)
         }
     }
 
@@ -213,6 +263,8 @@ struct CharacterMoments {
         case .proud: keys = [T.proudFor]
         case .caffeinate: keys = []; blinks = [(0, 1), (blinkLength + CharacterState.Timing.doubleBlinkGap, 1)]
         case .resume: keys = [T.resumeBlink]; blinks = [(T.resumeBlink, 1)]
+        case .duck, .twirl, .prompt, .starry, .shades, .ghost:
+            return c.start + CharacterScenes.next(c.moment, after: t)
         }
         for (s, slow) in blinks where t >= s && t < s + blinkLength * slow {
             return now + CharacterState.Timing.frameStep

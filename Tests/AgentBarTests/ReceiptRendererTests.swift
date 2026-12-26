@@ -39,6 +39,8 @@ import Testing
     }
 
     @Test func itSaysWhatWasDecidedAndWhatWasStopped() {
+        var wrap = wrap
+        wrap.spend = WrapDemo.spend(days: 1, now: Date(timeIntervalSince1970: wrap.end))
         let lines = ReceiptRenderer.lines(wrap)
         let all = text(lines)
         #expect(lines.contains { if case .total("TOTAL DECISIONS", _) = $0 { return true }; return false })
@@ -48,7 +50,7 @@ import Testing
         #expect(all.contains("RISKIEST STOPPED"))
         #expect(all.contains("$ curl"))
         #expect(all.contains("COST, API PRICES"))
-        #expect(all.contains("measured on 2 of"))
+        #expect(all.contains("an estimate, not what a plan bills"))
         #expect(lines.suffix(2) == [.center("AgentBar · free and open source"),
                                     .center("github.com/michalstrnadel/AgentBar")])
     }

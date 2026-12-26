@@ -236,6 +236,7 @@ enum Lanes {
         p.standardOutput = pipe
         p.standardError = pipe
         p.standardInput = FileHandle.nullDevice
+        let end = ProcessEnd(p)
         do { try p.run() } catch { return (-1, error.localizedDescription) }
         var data = Data()
         let lock = NSLock()
@@ -251,7 +252,7 @@ enum Lanes {
             _ = done.wait(timeout: .now() + 1)
             return (-1, "git took longer than \(Int(timeout)) seconds and was stopped.")
         }
-        p.waitUntilExit()
+        end.wait()
         lock.lock(); defer { lock.unlock() }
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }

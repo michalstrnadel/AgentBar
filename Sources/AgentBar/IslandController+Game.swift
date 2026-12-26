@@ -1,7 +1,7 @@
 import Cocoa
 
-/// **Take a break**: the island opened into a small game — Space Bugs or Bug
-/// Hunt (`GameChoice`) — or into the office (`Office`), on the person's click
+/// **Take a break**: the island opened into a small game — Space Bugs, Bug
+/// Hunt or Dirt Loop (`GameChoice`) — or into the office (`Office`), on the person's click
 /// from its ⋯ ▸ Extras menu or the joystick, and only then. It holds the island open and takes the keys
 /// the way a denial note does (`IslandController+Composing`), and gives both back
 /// when it closes.
@@ -40,7 +40,7 @@ extension IslandController {
             item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
             return [item]
         }
-        // Both games are a break; the header says so, the rows say which.
+        // All of them are a break; the header says so, the rows say which.
         let header = NSMenuItem(title: "Take a break", action: nil, keyEquivalent: "")
         header.isEnabled = false
         return [header] + (Self.gameOrder + [.office]).map { choice in

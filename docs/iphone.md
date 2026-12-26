@@ -19,9 +19,10 @@ at first:
 
 | Switch | Lets the phone |
 | --- | --- |
-| Prompts and tasks from the iPhone | Prompt a session, start a task, type at one in the background, send photos and marks, search old conversations, change a session's effort or model, compact it |
+| Prompts and tasks from the iPhone | Prompt a session, start a task, type at one in the background, line tasks up, send photos and marks, search old conversations, change a session's effort or model, compact it |
 | Memory on the iPhone | Read and change what your agents remember |
 | Preview of local pages | Open a page an agent serves on this Mac |
+| Merging from the iPhone, under Advanced | Merge an agent's pull request |
 
 Two more work with and without an iPhone, so they are in **Settings ▸ Sharing & Computers**:
 
@@ -32,15 +33,34 @@ Two more work with and without an iPhone, so they are in **Settings ▸ Sharing 
 
 ## What is where
 
+At the top of all three places are the bell, which is the [notification centre](#notification-centre),
+and the settings. On the other side of the character is **Take a break**: two small games that
+step aside when an agent needs you.
+
 **Agents.** What waits is on top, then everything that runs, whichever vendor it is from.
 Tap a request to read it whole: a change with its line numbers, a command with what is
 dangerous in it, a question to answer with one of its choices or in your own words. Tap a
-session to read along and tell it what's next. If its branch has a pull request, **PR #123** is
-there too, and a tap opens it (switch on **Show each branch's pull request** on the Mac, in
-Settings ▸ General). When its turn has changed something, the
-conversation ends with one line, **Changed 6 files +120 −14**: tap it for the files, and a file
-for its lines. At the bottom are the cup that keeps the Mac
+session to read along and tell it what's next. When its turn has changed something, or its
+branch has a pull request, the conversation ends with how that stands: **Changed 6 files +120
+−14**, **PR #87 2 checks failed**, **Claude is on it**. Tap it to finish the work (below).
+What the agent finished stands there too: an artifact it published on claude.ai
+opens in the Claude app or your browser, also while the Mac sleeps, and a document it wrote (PDF,
+Word, Excel, PowerPoint, Markdown, a web page, a table, text, a picture) opens right there, up to
+20 MB, and can be shared. All of them are in the ⋯ menu under **Files and artifacts**. This works
+for Claude Code and Codex. Notes in a project's code, README files and what is only scribbled in a
+temporary folder are left out, and a document made by a script is found when the command or what
+it printed names it. Plain text a command puts aside is taken for a log. At the bottom are the cup that keeps the Mac
 awake, **Hold to stop all**, and a new task.
+
+What you send while an agent works goes into its turn at once. Hold the send button and pick **Send
+after this turn**, and it waits over the field until then: touch it to change it, or take it back.
+**Start** on New
+task can be next in line, at a time, or when the limit refills; **Tasks**, on the Agents tab, has them
+all, and you drag them into order. The Mac starts them by itself, with the phone off too, but not while it
+sleeps.
+
+After a while away, up to three sentences under what waits say what was finished, what went
+wrong and what else needs you. Tap one to go there. Read once, they are gone.
 
 The picture button in the field adds one photo to what you write, chosen or taken, in a
 conversation and in a new task. Where it was taken stays on the phone. What you began to write
@@ -51,13 +71,16 @@ A new task uses the model the agent uses by itself. For Claude and Gemini **Mode
 others. Codex, Copilot, Cursor, Qwen and OpenCode have no names for them that last, so there
 is no choice; pick one in the agent itself.
 
-**Today.** How it went: how much is left of your limits, Your Day, and what the agents did and
+**Stats.** How it went, for today, a week, a month or a year; pick at the top and the page
+follows. How long agents worked and when, what it cost, who you were, and a tap further the
+models, projects, agents, changed lines, and your prompts and answers. The cost is an estimate at
+API prices, not your bill. A year needs AgentBar 1.79.0 on the Mac. **Play** tells it
+as a story and the button beside it shares it. Below are your limits and what the agents did and
 what you decided, with one filter and a search. The search also finds old conversations, by
 what was said or by project, with or without accents: tap one to read it from the line that
 matched. Your Mac does the looking, and covers what looks like a secret. Claude Code and Codex
 keep whole conversations; of the others there is only what AgentBar noted in the last 30 days.
-Two small games are at its end.
-Your Day plays as a short story and ends with a card to share, for a story (1080 × 1920), a post
+The story ends with a card to share, for a story (1080 × 1920), a post
 (1080 × 1350) or a square, as a picture or a silent video of about nine seconds. It is made on the
 phone and goes only where you send it, through iOS's own share sheet. Project names and cost are
 off until you switch them on; prompts, tasks and paths are never on it. A long run and a game
@@ -66,14 +89,19 @@ score can be shared the same way. Instagram may leave a caption out, so copy it 
 **Mac.** How it is doing, and what is on it. What there is nothing of yet is one short list,
 **You can also**, and each line there says what it is and how to begin.
 
+- What keeps it busy, a tap on the card with processor, memory and disk: your agents first, each
+  with what it runs, then the other apps, then the last three hours, memory, disk, power and
+  heat. 100% is the whole Mac. It shows only; an agent's row leads to its page, where Stop is.
 - Sessions in the background: their screen, live, and keys to type at them, for any agent
   ([desk.md](desk.md)).
 - What agents showed you. Draw on a picture and send it back, or lay two versions of a page
   over each other ([show.md](show.md)).
 - Pages the agents serve, to open here or to share for a while ([share.md](share.md)).
 - One-use computers, to look at and to use with your fingers ([computer.md](computer.md)).
-- What your agents remember: every instruction file and note, each once. A change needs Face
-  ID, and the Mac keeps the old text ([memory.md](memory.md)).
+- What your agents remember: every instruction file and note, each once. What holds everywhere
+  is first, then a line for each project that opens into its notes. Pick who reads them, or one
+  project, or what changed this week, and search by name, first line, project or path (not the
+  whole text). A change needs Face ID, and the Mac keeps the old text ([memory.md](memory.md)).
 
 **Usage.** How much of each limit is left, whether it lasts to its reset, and what used it.
 Slide along the chart to read any moment; tap a project to see its sessions and its part of
@@ -98,6 +126,63 @@ Siri, Shortcuts, the Action button and Control Center can ask what the agents do
 waits, start a task, keep the Mac awake and stop everything. None of them can allow
 something: that is always read and confirmed in the app.
 
+## Talking with an agent
+
+The microphone next to the message field, and in **New task**, opens one page. Speak, then
+pause: the words are shown, and after three seconds they go to the agent. Within them **Don't
+send** stops it, and going on speaking adds to it. What you stopped can be sent after all, said
+again, or edited in the text field. **Close** puts what was not sent there too.
+
+While the agent works it is quiet, but for one "Still working" in a long turn. Then you hear the
+beginning of the answer, about twenty seconds, without code, tables, links or paths. Speak or tap
+and it stops and listens anew. After the answer it listens again for ten seconds. The speaker at
+the bottom turns reading aloud off. It does not follow the iPhone's silent switch, which iOS does
+not show to apps.
+
+- **A request is never answered by voice.** You hear that it needs you, and answer it with the
+  buttons, as everywhere.
+- **Face ID** is the same as for a written message: once, then good for five minutes while the app
+  is in front. A new task always asks.
+- **Language.** Your iPhone's, until you tap its name and pick another. The first time, iOS
+  gets it from Apple (Czech too). If your iPhone cannot do it by itself, the page says so
+  and nothing is sent; **Let Apple listen** is your choice, for that language only, and
+  **Only on this iPhone** in the same menu takes it back.
+- **In a pocket.** Leave the page open and do not press the side button: the screen goes dark
+  against your leg, without locking, and the talk goes on. For a quarter of an hour of an agent's
+  work the iPhone does not lock by itself.
+- **Locked,** an answer being read is read to its end. The microphone closes, words not sent yet
+  wait, and an answer that comes later is read when you are back. A locked iPhone cannot send,
+  because sending needs your key, and iOS lets the app do nothing while there is nothing to hear.
+  You are notified as usual.
+- **A call, or headphones taken off,** stops it. Your words stay.
+- **On the loudspeaker** you can interrupt by speaking only on iPhones that can tell their own
+  voice from yours (iOS decides). With headphones it always works, and a tap does everywhere.
+- **With VoiceOver,** VoiceOver reads the answer, and nothing is sent until you press **Send**.
+
+The microphones elsewhere (a note to a refusal, a desk, a computer, marks on a picture) only fill
+their field, in the same language and by the same rule about Apple.
+
+## Finishing the work
+
+A tap on the line at the end of a conversation opens what changed and the pull request it goes
+into. For the pull request switch on **Show each branch's pull request** on the Mac, in
+Settings ▸ General. It is asked through GitHub's own `gh`, signed in on the Mac.
+
+- **Write a note to a line.** Open a file and tap a line. Notes gather, across files, and one
+  button sends them all to that agent as one prompt, with the file, the line and its code. Each
+  stays at its line and says **Not sent yet** or when it was sent.
+- **Let it fix this**, when checks failed. The agent is told which ones, with their links, and
+  looks at the logs itself.
+- **Fix failing checks by itself** does the same without a tap. It is off for every session until
+  you switch it on, and needs Face ID each time you do. It asks once for a commit and three times
+  for a pull request at most, when the agent's turn is over and every check has ended. It goes off
+  when the session ends or is stopped, when prompts are switched off, and when AgentBar starts
+  again. Each time is in the log. On the Mac it is in the row's right-click menu, to switch off.
+- **Hold to merge**, when GitHub says it is ready: nothing fails, nothing runs, and no review is
+  missing. Switch on **Merging from the iPhone** first, on the Mac in Settings ▸ iPhone App ▸
+  Advanced. It merges what you see or nothing: after one more commit it asks you to look again. The way of
+  merging is the repository's own, and the branch stays.
+
 ## Notifications
 
 Apple lets an app be notified only with a push key from the developer team that signed it.
@@ -113,8 +198,12 @@ Then turn notifications on in the iPhone app, choose what you want to be told ab
 click **Send a Test** on the Mac. Without either, **Settings ▸ Phone** still sends requests
 through ntfy.
 
-What you can be told about: something waits for you, a turn failed, a tripwire fired, an
-agent shows you something, everything has finished, a usage limit is close or back. Only what
+What you can be told about: something waits for you, a turn failed, an agent goes in circles
+(off until you switch it on, [what counts](stuck-agents.md)), a tripwire fired, an agent shows you something, everything has finished, a usage limit is close or back. In the evening, at a time you set, **Your day is ready** says how long your agents worked and opens the
+story; it is off until you switch it on and says nothing of an empty day. The Mac sends it. When
+the Mac is out of reach the phone says it by itself, with what it last knew and when that was.
+
+Only what
 waits for you is time-sensitive, so only that comes through a Focus or a scheduled summary.
 By default only while you are away from
 the Mac: its screen is locked or nobody has touched it for a while. Under **Send them** in the
@@ -148,6 +237,32 @@ says why. The usual reasons:
 | This push key is for Apple's other environment | Make a key for Sandbox & Production |
 | Apple refused the push key for this app | The key has to be from the team that signed the app |
 | Apple does not know this iPhone any more | Open the app on the phone once |
+
+## Notification centre
+
+The bell beside the gear has every notification that came to this iPhone, each once: also those
+that came without a sound, that you swiped away, or that were taken back because you answered
+on the Mac. A small mark on it means that something came you have not seen there.
+
+What still waits for you is on top, the rest is by day, and what came since your last visit is
+in bold with its time in lime. A tap goes where the notification goes: a request opens to be
+read and decided as always, and nothing can be answered from the list itself. When the agent is
+gone from the Mac, the line opens its conversation if the Mac keeps one (Claude Code and Codex,
+with the prompts switch on), or says that it is over. The filter shows only what waits, only
+what went wrong, or one agent or project. Swipe a line to remove it; **Clear all** is in the ⋯
+menu and leaves what waits.
+
+- **A request that opened the Dynamic Island** is there too, as if it had been a notification.
+  Your Mac tells the iPhone of it when you next open the app, unless AgentBar on the Mac was
+  started again in between.
+- **After a restart** nothing can be opened until you unlock the iPhone once. What comes
+  before that is put away sealed and is in the list afterwards.
+- A test is not in it.
+
+The list is kept on this iPhone only, for 60 days and up to 300 lines, and is in no backup. It says
+no more than the notification did: with **Who and what for** there is no command and no
+change in it. Forgetting a Mac deletes its lines, and the app's own lock covers the page like
+every other.
 
 ## In the Dynamic Island
 
@@ -198,7 +313,10 @@ reach the Mac.
 | Stop one agent | Nothing more. See below for which |
 | Allow, answer, resume, rewind | Face ID or the passcode, each time |
 | Allow something that reaches far | The Mac. The phone can only deny it |
-| Prompt a session | Face ID, the prompts switch, and a Claude Code session with AgentBar's mod |
+| Merge a pull request | Holding the button, Face ID each time, the merging switch, and `gh` signed in on the Mac |
+| Send notes to lines, or let it fix failing checks | The same as a prompt |
+| Let it fix checks by itself | Face ID each time you switch it on, and the prompts switch. Switching it off needs nothing |
+| Prompt a session, written or spoken | Face ID, the prompts switch, and a Claude Code session with AgentBar's mod |
 | Change effort or model, or compact | The same as a prompt, or a Codex session (below). Taking it back needs nothing |
 | Send marks on a picture back | The same as a prompt |
 | Type at a background session | Face ID, good for that session for five minutes, and the prompts switch |

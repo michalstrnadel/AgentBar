@@ -287,8 +287,8 @@ enum WrapExport {
                                       video: Bool = false, receipt: Bool = false) -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let wrap = demo ? WrapDemo.wrap(range)
-            : DayWrap.load(range)
+        var wrap = demo ? WrapDemo.wrap(range) : DayWrap.load(range, buckets: [:])
+        if demo { wrap.spend = WrapDemo.spend(days: range.days, now: Date(timeIntervalSince1970: wrap.end)) }
         var ok = true
         func write(_ rep: NSBitmapImageRep?, _ name: String) {
             guard let rep, let data = png(rep) else { ok = false; return }

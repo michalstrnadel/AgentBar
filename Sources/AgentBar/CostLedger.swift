@@ -36,6 +36,15 @@ final class CostLedger {
             input += w.input; output += w.output; cacheWrite += w.cacheWrite; cacheRead += w.cacheRead
             if w.cacheWriteHour > 0 { cacheWriteHour = (cacheWriteHour ?? 0) + w.cacheWriteHour }
         }
+        /// For `mendCodex`: `sign` is 1 or -1.
+        mutating func shift(_ w: Weight, _ sign: Int) {
+            input += sign * w.input; output += sign * w.output; cacheWrite += sign * w.cacheWrite; cacheRead += sign * w.cacheRead
+        }
+        var notBelowNought: Bucket {
+            var b = self
+            b.input = max(0, input); b.output = max(0, output); b.cacheWrite = max(0, cacheWrite); b.cacheRead = max(0, cacheRead)
+            return b
+        }
     }
 
     /// Where a file was left. Codex reports running totals, so the last totals seen
@@ -45,6 +54,9 @@ final class CostLedger {
         var model: String?
         var project: String?
         var codexTotals: [Int]?
+        /// A forked Codex session carries the totals of the one it came from, and may hold a
+        /// copy of its lines. Which one that was, until the first line of its own.
+        var forkedFrom: String?
     }
 
     struct State: Codable {
@@ -65,6 +77,9 @@ final class CostLedger {
         var renamed: Bool?
         /// Whether what was counted before `cacheWriteHour` has it, as far as logs go back.
         var hours: Bool?
+        /// Whether Codex's cache writes were taken out of its input, and what forked sessions
+        /// had brought along was taken off again (`mendCodex`).
+        var codexMended: Bool?
     }
 
     /// A quarter of an hour of one session with one model.
@@ -143,6 +158,10 @@ final class CostLedger {
             if !seen.isEmpty { addHours(logs.filter { $0.1 == "Claude" }.map(\.0)); changed = true }
             state.hours = true
         }
+        if state.codexMended == nil {
+            if !state.buckets.isEmpty { mendCodex(logs.filter { $0.1 == "Codex" }.map(\.0)); changed = true }
+            state.codexMended = true
+        }
         for (file, provider) in logs {
             live.insert(file.path)
             let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? UInt64) ?? 0
@@ -175,16 +194,17 @@ final class CostLedger {
     /// transcript never sits in memory at once; returns how far it got, always to a
     /// line boundary. Each chunk drains its own autorelease pool: on a GCD queue
     /// nothing else would, and a first pass over weeks of logs grew past a gigabyte.
-    static func lines(in file: URL, from offset: UInt64, _ body: (Data) -> Void) -> UInt64 {
+    static func lines(in file: URL, from offset: UInt64, upTo end: UInt64 = .max, _ body: (Data) -> Void) -> UInt64 {
         guard let h = try? FileHandle(forReadingFrom: file) else { return offset }
         defer { try? h.close() }
         try? h.seek(toOffset: offset)
-        var consumed = offset
+        var consumed = offset, read = offset
         var carry = Data()
         let newline = UInt8(ascii: "\n")
         while true {
             let more: Bool = autoreleasepool {
-                guard let chunk = try? h.read(upToCount: 4 << 20), !chunk.isEmpty else { return false }
+                guard read < end, let chunk = try? h.read(upToCount: Int(min(4 << 20, end - read))), !chunk.isEmpty else { return false }
+                read += UInt64(chunk.count)
                 carry.append(chunk)
                 guard let last = carry.lastIndex(of: newline) else { return true }
                 var start = carry.startIndex
@@ -316,34 +336,105 @@ final class CostLedger {
 
     private static let codexNeedles = ["turn_context", "session_meta", "token_count"].map { Data($0.utf8) }
 
-    private func readCodex(_ file: URL, mark: inout FileMark) -> Bool {
+    private func readCodex(_ file: URL, mark: inout FileMark, base: URL? = nil) -> Bool {
         var changed = false
         let session = Self.sessionID(file)
-        mark.offset = Self.lines(in: file, from: mark.offset) { line in
-            guard Self.codexNeedles.contains(where: { line.range(of: $0) != nil }),
+        Self.codex(file, mark: &mark, base: base) { key, w, at in
+            add(key, w, at: at, session: session)
+            changed = true
+        }
+        return changed
+    }
+
+    /// What a rollout spent from where it was left. Its totals only grow, so each count is
+    /// what they gained since the last. `inherits` false counts what a fork brought along too,
+    /// as was once done, for taking it off again.
+    static func codex(_ file: URL, mark: inout FileMark, inherits: Bool = true, upTo end: UInt64 = .max, base: URL? = nil, _ body: (Key, Weight, Date) -> Void) {
+        let session = sessionID(file)
+        var brought: Set<[Int]>?
+        mark.offset = lines(in: file, from: mark.offset, upTo: end) { line in
+            guard codexNeedles.contains(where: { line.range(of: $0) != nil }),
                   let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                   let payload = o["payload"] as? [String: Any]
             else { return }
-            if let cwd = payload["cwd"] as? String { mark.project = Self.projectName(cwd) }
+            if let cwd = payload["cwd"] as? String { mark.project = projectName(cwd) }
+            if inherits, mark.codexTotals == nil, payload["id"] as? String == session, let from = payload["forked_from_id"] as? String { mark.forkedFrom = from }
             if let model = payload["model"] as? String { mark.model = model }
             guard payload["type"] as? String == "token_count",
                   let info = payload["info"] as? [String: Any],
                   let t = info["total_token_usage"] as? [String: Any],
                   let at = (o["timestamp"] as? String).flatMap(WeightReader.parseISO)
             else { return }
-            let totals = [t["input_tokens"] as? Int ?? 0, t["cached_input_tokens"] as? Int ?? 0,
-                          t["output_tokens"] as? Int ?? 0, t["cache_write_input_tokens"] as? Int ?? 0]
+            let totals = counts(t)
+            if let from = mark.forkedFrom {
+                if brought == nil { brought = lineage(from, base: base) }
+                if brought!.contains(totals) { mark.codexTotals = totals; return }
+                mark.forkedFrom = nil
+                // Its first own count, when the other's lines stayed in the other's file.
+                if mark.codexTotals == nil, let last = info["last_token_usage"] as? [String: Any] {
+                    mark.codexTotals = zip(totals, counts(last)).map { max(0, $0 - $1) }
+                }
+            }
             let prev = mark.codexTotals ?? [0, 0, 0, 0]
             mark.codexTotals = totals
             let d = zip(totals, prev).map { max(0, $0 - $1) }
-            // Codex counts cached input inside input; split it back out, as Weight does.
-            let w = Weight(input: max(0, d[0] - d[1]), output: d[2], cacheWrite: d[3], cacheRead: d[1])
+            // Codex counts what was read from the cache and what was written to it inside
+            // input, and reasoning inside output; split back out, as Weight does.
+            let w = Weight(input: max(0, d[0] - d[1] - d[3]), output: d[2], cacheWrite: d[3], cacheRead: d[1])
             guard !w.isEmpty else { return }
-            add(Key(day: Self.dayString(at), provider: "Codex", model: mark.model ?? "unknown",
-                    project: mark.project ?? ""), w, at: at, session: session)
-            changed = true
+            body(Key(day: dayString(at), provider: "Codex", model: mark.model ?? "unknown", project: mark.project ?? ""), w, at)
         }
-        return changed
+    }
+
+    private static func counts(_ t: [String: Any]) -> [Int] {
+        ["input_tokens", "cached_input_tokens", "output_tokens", "cache_write_input_tokens"].map { t[$0] as? Int ?? 0 }
+    }
+
+    /// Every total a session has written, and those it was forked from.
+    private static func lineage(_ id: String, base: URL?, depth: Int = 0) -> Set<[Int]> {
+        guard depth < 8, let f = WeightReader.rollout(id: id, base: base) else { return [] }
+        var out = Set<[Int]>(), from: String?
+        _ = lines(in: f, from: 0) { line in
+            guard codexNeedles.dropFirst().contains(where: { line.range(of: $0) != nil }),
+                  let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let p = o["payload"] as? [String: Any] else { return }
+            if from == nil, p["id"] as? String == id { from = p["forked_from_id"] as? String }
+            if p["type"] as? String == "token_count", let t = (p["info"] as? [String: Any])?["total_token_usage"] as? [String: Any] { out.insert(counts(t)) }
+        }
+        return from.map { out.union(lineage($0, base: base, depth: depth + 1)) } ?? out
+    }
+
+    /// Once, for what was counted before: cache writes stood in the input as well, and a fork
+    /// counted all that the session before it had spent once more. Reading everything again
+    /// would lose the days whose logs are gone, so what was too much is taken off.
+    private func mendCodex(_ files: [URL], base: URL? = nil) {
+        let sep = "\u{1F}"
+        func dry(_ b: inout Bucket) { b.input = max(0, b.input - b.cacheWrite) }
+        // The agent stands second in both kinds of key.
+        func codex(_ d: [String: Bucket]) -> [String] { d.keys.filter { $0.components(separatedBy: sep).dropFirst().first == "Codex" } }
+        for k in codex(state.buckets) { dry(&state.buckets[k]!) }
+        for k in codex(state.recent ?? [:]) { dry(&state.recent![k]!) }
+        for f in files {
+            guard let old = state.files[f.path], old.offset > 0, Self.isFork(f) else { continue }
+            for (inherits, sign) in [(false, -1), (true, 1)] {
+                var m = FileMark(offset: 0)
+                Self.codex(f, mark: &m, inherits: inherits, upTo: old.offset, base: base) { key, w, at in
+                    let k = Self.encode(key), slice = Self.sliceKey(at, key.provider, key.model, key.project, Self.sessionID(f))
+                    state.buckets[k]?.shift(w, sign)
+                    state.recent?[slice]?.shift(w, sign)
+                }
+                if inherits { state.files[f.path] = m }
+            }
+        }
+        state.buckets = state.buckets.mapValues(\.notBelowNought)
+        state.recent = state.recent?.mapValues(\.notBelowNought)
+    }
+
+    /// By its first line.
+    private static func isFork(_ f: URL) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: f) else { return false }
+        defer { try? h.close() }
+        guard let head = try? h.read(upToCount: 1 << 16) else { return false }
+        return head.prefix { $0 != UInt8(ascii: "\n") }.range(of: Data(#""forked_from_id":""#.utf8)) != nil
     }
 
     private func add(_ key: Key, _ w: Weight, at: Date, session: String) {
@@ -540,10 +631,10 @@ final class CostLedger {
     // MARK: - Test seam
 
     /// Runs a pass over explicit files into a fresh state; tests only.
-    static func scanForTest(claude: [URL] = [], codex: [URL] = []) -> [Key: Bucket] {
+    static func scanForTest(claude: [URL] = [], codex: [URL] = [], base: URL? = nil) -> [Key: Bucket] {
         let l = CostLedger()
         for f in claude { var m = FileMark(offset: 0); _ = l.readClaude(f, mark: &m) }
-        for f in codex { var m = FileMark(offset: 0); _ = l.readCodex(f, mark: &m) }
+        for f in codex { var m = FileMark(offset: 0); _ = l.readCodex(f, mark: &m, base: base) }
         return decode(l.state.buckets)
     }
 
@@ -552,6 +643,14 @@ final class CostLedger {
         let l = CostLedger()
         l.state = s; l.seen = Set(s.seen)
         l.addHours(claude)
+        return l.state
+    }
+
+    /// A state from before `mendCodex`, as it is after it.
+    static func mendForTest(_ s: State, codex: [URL], base: URL) -> State {
+        let l = CostLedger()
+        l.state = s
+        l.mendCodex(codex, base: base)
         return l.state
     }
 
@@ -576,6 +675,7 @@ struct CostSummary: Equatable {
     var days: [Day] = []
     var models: [Rank] = []
     var projects: [Rank] = []
+    var providers: [Rank] = []
 
     var hasData: Bool { tokens > 0 }
     var spent: String { Self.spent(cost, tokens, unpriced: unpricedTokens) }
@@ -589,7 +689,30 @@ struct CostSummary: Equatable {
         return unpriced >= tokens || cost < 0.005 ? "\(UsageCenter.compact(tokens)) tokens" : "over \(dollars(cost))"
     }
 
+    /// Days something was used on.
+    var activeDays: Int { days.filter { $0.tokens > 0 }.count }
+
+    /// Dollars for a list whose rows add up to `total`: whole cents, the odd ones going to
+    /// the rows that rounding took most from.
+    static func settled(_ v: [Double], to total: Double) -> [Double] {
+        let raw = v.reduce(0, +), cents = Int((total * 100).rounded())
+        guard raw > 0 else { return v.map { _ in 0 } }
+        let exact = v.map { $0 / raw * Double(cents) }
+        var whole = exact.map { Int($0) }
+        let order = exact.indices.sorted { (exact[$0] - Double(whole[$0]), $1) > (exact[$1] - Double(whole[$1]), $0) }
+        for i in order.prefix(max(0, cents - whole.reduce(0, +))) { whole[i] += 1 }
+        return whole.map { Double($0) / 100 }
+    }
+
+    /// Everything since 1 January, for the year in Your Day.
+    static func year(_ buckets: [CostLedger.Key: CostLedger.Bucket], now: Date = Date(), calendar: Calendar = .current) -> CostSummary {
+        make(buckets, days: calendar.ordinality(of: .day, in: .year, for: now) ?? 1, now: now, calendar: calendar)
+    }
+
     /// `provider` nil is every provider. `days` counts today, so 30 is today and the 29 before.
+    ///
+    /// Dollars are whole cents from here on, so every surface shows the same ones: a day has
+    /// one figure in every span, a span is the sum of its days, a list adds up to its span.
     static func make(_ buckets: [CostLedger.Key: CostLedger.Bucket], provider: String? = nil,
                      days: Int, now: Date = Date(), calendar: Calendar = .current) -> CostSummary {
         let start = calendar.startOfDay(for: now)
@@ -602,6 +725,7 @@ struct CostSummary: Equatable {
         var perDay: [String: Sum] = [:]
         var models: [String: Sum] = [:]
         var projects: [String: Sum] = [:]
+        var providers: [String: Sum] = [:]
         for (k, b) in buckets where wanted.contains(k.day) && (provider == nil || k.provider == provider) {
             let w = b.weight
             let tokens = w.total
@@ -611,23 +735,27 @@ struct CostSummary: Equatable {
                 let old = d[key] ?? (0, 0, 0)
                 d[key] = (old.cost + c, old.tokens + tokens, old.unpriced + unpriced)
             }
-            s.cost += c
             s.tokens += tokens
             s.unpricedTokens += unpriced
             add(&perDay, k.day)
             add(&models, k.model)
             add(&projects, k.project.isEmpty ? "elsewhere" : k.project)
+            add(&providers, k.provider)
         }
-        s.days = dayKeys.map { Day(day: $0, cost: perDay[$0]?.cost ?? 0, tokens: perDay[$0]?.tokens ?? 0, unpriced: perDay[$0]?.unpriced ?? 0) }
+        s.days = dayKeys.map { Day(day: $0, cost: ((perDay[$0]?.cost ?? 0) * 100).rounded() / 100, tokens: perDay[$0]?.tokens ?? 0, unpriced: perDay[$0]?.unpriced ?? 0) }
+        s.cost = (s.days.reduce(0) { $0 + $1.cost } * 100).rounded() / 100
         // By dollars only where every token has them, or the unpriced would come last
         // however much they were.
         let priced = s.unpricedTokens == 0
         func ranked(_ d: [String: Sum]) -> [Rank] {
-            d.map { Rank(name: $0.key, cost: $0.value.cost, tokens: $0.value.tokens, unpriced: $0.value.unpriced) }
-                .sorted { priced ? ($0.cost, $0.tokens) > ($1.cost, $1.tokens) : ($0.tokens, $0.cost) > ($1.tokens, $1.cost) }
+            var r = d.map { Rank(name: $0.key, cost: $0.value.cost, tokens: $0.value.tokens, unpriced: $0.value.unpriced) }
+                .sorted { priced ? ($0.cost, $0.tokens, $1.name) > ($1.cost, $1.tokens, $0.name) : ($0.tokens, $0.cost, $1.name) > ($1.tokens, $1.cost, $0.name) }
+            for (i, c) in settled(r.map(\.cost), to: s.cost).enumerated() { r[i].cost = c }
+            return r
         }
         s.models = ranked(models)
         s.projects = ranked(projects)
+        s.providers = ranked(providers)
         return s
     }
 

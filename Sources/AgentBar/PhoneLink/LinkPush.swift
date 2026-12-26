@@ -62,6 +62,31 @@ struct LinkPushWish: Codable, Equatable {
     /// While its Live Activity runs, a request opens the island instead of sending a
     /// notification. An older phone does not say.
     var island: Bool?
+    /// An agent goes round in circles. Not a `LinkPushKind`, because a Mac that does not know
+    /// one would not understand the rest of the wish either. An older phone does not say.
+    var stuck: Bool?
+    /// When the person wants to hear that their day is ready, in minutes since midnight on
+    /// the phone's clock. Nil when they do not, and from an older phone.
+    var dayAt: Int?
+
+    /// How long after that the Mac may still say it. Later, the phone says it by itself.
+    static let dayWindow = 10
+
+    /// The phone's date ("2026-12-26") while the Mac may say that this day is ready. It never
+    /// reaches over midnight: the day after has nothing in it yet.
+    func dayDue(at now: Date) -> String? {
+        guard let at = dayAt, (mutedUntil ?? 0) <= now.timeIntervalSince1970 else { return nil }
+        let s = Int(now.timeIntervalSince1970) + gmtOffset, m = (s / 60 % 1440 + 1440) % 1440
+        guard m >= at, m < at + Self.dayWindow else { return nil }
+        return Self.date(now, gmtOffset: gmtOffset)
+    }
+
+    static func date(_ now: Date, gmtOffset: Int) -> String {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(secondsFromGMT: gmtOffset) ?? .current
+        let d = c.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)
+    }
 
     /// Whether the phone's clock is inside its quiet hours. A span may cross midnight.
     func isQuiet(at now: Date) -> Bool {
@@ -71,8 +96,12 @@ struct LinkPushWish: Codable, Equatable {
     }
 
     func wants(_ k: LinkPushKind, project: String, at now: Date) -> Bool {
-        guard kinds.contains(k), (mutedUntil ?? 0) <= now.timeIntervalSince1970, !mutedProjects.contains(project) else { return false }
-        return !isQuiet(at: now) || (k == .waits && waitsThroughQuiet)
+        kinds.contains(k) && hears(of: project, at: now, throughQuiet: k == .waits && waitsThroughQuiet)
+    }
+    func wantsStuck(project: String, at now: Date) -> Bool { stuck == true && hears(of: project, at: now) }
+
+    private func hears(of project: String, at now: Date, throughQuiet: Bool = false) -> Bool {
+        (mutedUntil ?? 0) <= now.timeIntervalSince1970 && !mutedProjects.contains(project) && (throughQuiet || !isQuiet(at: now))
     }
 }
 
@@ -91,6 +120,11 @@ struct LinkPushNote: Codable, Equatable {
     var wants: LinkAsk.Kind?
     /// `LinkShow.id`, for what an agent shows.
     var show: String?
+    /// Of the kind `failed`: the agent has not stopped, it goes round in circles.
+    var stuck: Bool?
+    /// The phone's date, for the word that its day is ready. The kind is `quiet` then, which
+    /// every phone knows.
+    var day: String?
     /// How many wait in all, for the badge.
     var waiting = 0
     var ts: Double = 0
@@ -103,7 +137,23 @@ struct LinkPushNote: Codable, Equatable {
     static let test = "test"
 
     /// Under which the phone files it, so that a later one can take it back.
-    var id: String { ask ?? "\(kind.rawValue)|\(session ?? "")" }
+    var id: String { ask ?? day.map(Self.dayID) ?? "\(stuck == true ? "stuck" : kind.rawValue)|\(session ?? "")" }
+    /// The same whoever says it, the Mac or the phone itself, so a day is said once.
+    static func dayID(_ day: String) -> String { "day|" + day }
+}
+
+extension LinkPushNote {
+    /// The evening's word. Nil for a day with nothing in it. `by` is when the figures are
+    /// from, where that is not now: they are never put as the last word on the day.
+    static func dayReady(_ d: LinkDay, on day: String, by: String? = nil, discreet: Bool) -> LinkPushNote? {
+        guard d.sessions > 0, d.agentSeconds >= 60 else { return nil }
+        let m = Int(d.agentSeconds / 60), h = m / 60
+        var body = (h == 0 ? "\(m) min" : m % 60 == 0 ? "\(h) h" : "\(h) h \(m % 60) min") + " of agent work in \(d.sessions) session\(d.sessions == 1 ? "" : "s")"
+        if !discreet, let c = d.spend?.all.cost, c >= 0.01 {
+            body += ", " + ((d.spend?.all.unpriced ?? 0) > 0 ? "over " : "") + c.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) + " at API prices"
+        }
+        return LinkPushNote(kind: .quiet, title: "Your day is ready", body: body + (by.map { " by \($0)" } ?? " so far"), day: day)
+    }
 }
 
 extension LinkPushNote {

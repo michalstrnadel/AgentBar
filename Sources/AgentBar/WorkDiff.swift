@@ -246,6 +246,7 @@ final class WorkDiff {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
+        let end = ProcessEnd(p)
         do { try p.run() } catch { return nil }
 
         // Drained on another thread, and killed at the deadline. The comment here
@@ -274,7 +275,7 @@ final class WorkDiff {
             _ = done.wait(timeout: .now() + 1)   // let the reader finish on the EOF
             return nil
         }
-        p.waitUntilExit()
+        end.wait()
         guard anyExit || p.terminationStatus == 0 else { return nil }
         lock.lock(); defer { lock.unlock() }
         return String(decoding: data, as: UTF8.self)

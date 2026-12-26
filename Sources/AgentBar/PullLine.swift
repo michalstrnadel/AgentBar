@@ -70,7 +70,23 @@ final class PullOpener: NSObject {
         guard let i = item(for: s) else { return menu }
         let out = menu ?? NSMenu()
         out.addItem(i)
+        if let f = fixing(s) { out.addItem(f) }
         return out
+    }
+
+    /// What the person switched on from their iPhone can be seen here, and switched off.
+    static func fixing(_ s: Session, _ itself: FixItself = .shared) -> NSMenuItem? {
+        guard itself.on.contains(s.id) else { return nil }
+        let i = NSMenuItem(title: "Fixes Failing Checks by Itself", action: #selector(endFixing(_:)), keyEquivalent: "")
+        i.target = shared
+        i.representedObject = s.id
+        i.state = .on
+        i.toolTip = "Switched on from your iPhone, for this session. Click to switch it off."
+        return i
+    }
+    @objc func endFixing(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        FixItself.shared.set(false, id, among: PhoneHub.shared.sessions(), via: "app") { _, _ in }
     }
 }
 

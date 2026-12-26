@@ -149,4 +149,12 @@ import Testing
         #expect(out?.trimmingCharacters(in: .whitespacesAndNewlines) == "hello")
     }
 
+    /// `waitUntilExit` runs a run loop on a thread borrowed from a dispatch queue. The whole
+    /// suite crashed in two runs of five over it, always on a queue freed under its owner.
+    @Test func nothingWaitsWithARunLoopOfItsOwn() throws {
+        let sources = URL(fileURLWithPath: #filePath).appendingPathComponent("../../../Sources/AgentBar").standardizedFileURL
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 100)
+        #expect(try files.filter { try String(contentsOf: $0, encoding: .utf8).contains(".waitUntilExit()") }.map(\.lastPathComponent) == [])
+    }
 }

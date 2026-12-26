@@ -59,8 +59,12 @@ enum ConductorGaze {
     enum Cue: Equatable {
         /// A session went from quiet to working.
         case started(String)
+        /// A session of an agent with a face of its own (`greeting`) came in, working.
+        case arrived(String, CharacterGuise)
         /// A session started waiting on the person.
         case waiting(String)
+        /// The request that came reaches far (`BlastRadius`, high).
+        case farReaching(String)
         /// A turn finished well.
         case finished(String)
         /// A turn failed.
@@ -82,6 +86,8 @@ enum ConductorGaze {
         /// One reaction at a time: a new one replaces a running one only at the same
         /// priority or higher.
         var priority: Int
+        /// What the eyes are for the first of it.
+        var guise: CharacterGuise = .none
 
         var length: Double { steps.reduce(0) { $0 + $1.length } }
 
@@ -107,6 +113,16 @@ enum ConductorGaze {
         }
     }
 
+    /// The agents whose own face the eyes can put on: Codex's is a prompt, Gemini's a
+    /// star. Nil for everybody else, who gets the widened eyes.
+    static func greeting(_ agentID: String) -> CharacterGuise? {
+        switch agentID {
+        case "codex": return .prompt(cursor: true)
+        case "gemini": return .stars(radius: CharacterGuise.starRadius)
+        default: return nil
+        }
+    }
+
     /// When the nod comes, once the eyes have reached the row.
     static let nodAfter = 0.26
 
@@ -117,6 +133,9 @@ enum ConductorGaze {
         case .started(let id):
             // Attentive: the eyes widen a little toward the row that just began.
             return Reaction(steps: [.init(expression: .curious, length: 0.6)], row: id, priority: 1)
+        case .arrived(let id, let guise):
+            // Greeted in its own way: the eyes are its face, then on its row.
+            return Reaction(steps: [.init(expression: .wide, length: 1.3)], row: id, priority: 1, guise: guise)
         case .finished(let id):
             // A glance at the row and a small nod.
             return Reaction(steps: [.init(expression: nil, length: 1.0)], row: id, nod: true, priority: 2)
@@ -125,6 +144,11 @@ enum ConductorGaze {
         case .waiting(let id):
             return Reaction(steps: [.init(expression: .alertWiden, length: 0.2),
                                     .init(expression: .alertBang, length: 0.5)], row: id, priority: 4)
+        case .farReaching(let id):
+            // The same "!", and then it does not take its eyes off it: read this one.
+            return Reaction(steps: [.init(expression: .alertWiden, length: 0.2),
+                                    .init(expression: .alertBang, length: 0.5),
+                                    .init(expression: .suspicious, length: 1.2)], row: id, priority: 4)
         case .tripped(let id):
             // Startled, then a hard look at whoever set it off.
             return Reaction(steps: [.init(expression: .wide, length: 0.35),

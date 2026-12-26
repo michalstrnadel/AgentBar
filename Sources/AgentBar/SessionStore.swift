@@ -23,6 +23,7 @@ final class SessionStore {
     /// is handed over only when it changed.
     private var lastRefused: [String: [String]] = [:]
     private let codexRollouts: CodexRolloutReader
+    private let stuck: StuckWatch
 
     /// Beside the rows, so a store over another folder has stops of its own.
     private var stopsDir: URL { stateDir.deletingLastPathComponent().appendingPathComponent("stops.d", isDirectory: true) }
@@ -41,13 +42,14 @@ final class SessionStore {
     init(stateDir: URL = SessionStore.stateDir, mods: ModSidecars = ModSidecars(),
          liveQuota: ClaudeLiveQuota = .shared, ingest: ClaudeDecisionIngest = .shared,
          refusals: ClaudeDecisionIngest = .refusals,
-         codexRollouts: CodexRolloutReader = .shared) {
+         codexRollouts: CodexRolloutReader = .shared, stuck: StuckWatch = .shared) {
         self.stateDir = stateDir
         self.mods = mods
         self.liveQuota = liveQuota
         self.ingest = ingest
         self.refusals = refusals
         self.codexRollouts = codexRollouts
+        self.stuck = stuck
     }
 
     func start() {
@@ -136,6 +138,8 @@ final class SessionStore {
         sessions = mergeMods(into: sessions, rowIDs: rowIDs)
         // Codex has no mod: the same context and subagents, out of its rollout.
         sessions = codexRollouts.merge(into: sessions)
+        // One that goes round in circles: after the merges, for what it has cost.
+        sessions = stuck.merge(into: sessions)
         // Two live sessions on one file, or in one checkout (`Collisions`): a line
         // on each row, nothing more. After the Codex merge, which brings its edits.
         sessions = Collisions.mark(sessions, now: Date().timeIntervalSince1970)
@@ -151,6 +155,7 @@ final class SessionStore {
         let snapshot = sessions.map {
             "\($0.id):\($0.agentName):\($0.state.rawValue):\($0.label):\($0.project):\($0.gitBranch ?? ""):\($0.recap):\($0.prompt):\($0.model)"
                 + ":\($0.contextPercent ?? -1):\($0.subagents):\($0.subagentTypes.joined(separator: ",")):\($0.todo?.text ?? ""):\($0.background?.text ?? ""):\($0.blocked?.text ?? ""):\($0.subagentDetails.map { $0.type + "|" + $0.what }):\($0.failedSubagents):\(CostText.short($0.costUsd) ?? ""):\(CostBudget.isOver($0.costUsd))"
+                + ":\($0.stuck?.text ?? "")"
                 + ":\($0.collision.map { "\($0.kind.rawValue)|\($0.path)|\($0.others.map(\.id))" } ?? "")"
         }
         guard snapshot != lastSnapshot else { return }

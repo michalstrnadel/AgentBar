@@ -103,12 +103,10 @@ enum ReceiptRenderer {
             out.append(.note(c.sentence()))
         }
 
-        if r.costMeasured > 0 {
+        if let s = w.spend, s.hasData {
             out.append(.rule)
-            out.append(.pair("COST, API PRICES", String(format: "$%.2f", r.cost)))
-            if r.costMeasured < w.sessions {
-                out.append(.note("measured on \(r.costMeasured) of \(w.sessions) sessions"))
-            }
+            out.append(.pair("COST, API PRICES", s.spent))
+            out.append(.note("an estimate, not what a plan bills"))
         }
 
         // The record those decisions came from, and whether it still says what it

@@ -394,7 +394,7 @@ listens on TCP 47831 and answers only a phone it was paired with.
   replayed, reordered, reflected or changed closes the connection. Recorded traffic
   stays closed even if the pairing key leaks later. It is the same on Wi-Fi, over
   Tailscale and through a relay.
-- **Allow, answer, resume, rewind, prompt, a new task and a changed memory are signed** by a P-256 key that lives in
+- **Allow, answer, resume, rewind, prompt, a new task, a changed memory and a merge are signed** by a P-256 key that lives in
   the phone's Secure Enclave behind Face ID or the passcode. A signature names the
   connection, the command and its content, and is taken once. One Face ID may cover
   prompts for five minutes while the app stays in front, typing at one desk for five, and
@@ -417,6 +417,20 @@ listens on TCP 47831 and answers only a phone it was paired with.
   Anything already running as you could write that file and `mods/config.json` too, and
   so prompt a session that has the mod; it could equally edit Claude Code's own
   settings, so this is not a boundary AgentBar claims to hold.
+- **A prompt by voice** is the same prompt: the same command, signature, switch and refusals, and
+  the same five minutes of one Face ID. Speech never allows, denies, answers or resumes
+  anything; in a note or an answer it only fills the field you read and send. The microphone opens
+  on a tap in the app, and on that page also while an answer is read, so that you can interrupt,
+  and for ten seconds after it. It closes while the agent works, when the app leaves the front
+  and with the page. Words not stopped within three seconds are sent, so somebody next to you
+  can speak a prompt while the page listens, as they could type one on your unlocked phone.
+  What it hears while an answer is read only stops the reading and is thrown away, so an
+  agent's words out of the loudspeaker cannot come back to it as a prompt.
+  What is said becomes words on the iPhone (Apple's `DictationTranscriber`); no sound is kept or
+  leaves it. A language the iPhone cannot do is offered through Apple's servers, off until chosen
+  for that language, and the page says so all the time. Words not sent are kept only if
+  you go on editing them in the text field. The background audio mode is there to finish an answer
+  being read; nothing silent is played to keep the app running.
 - **A control** changes a running session: its effort, its model, or its conversation
   compacted. Behind the same switch as prompts, from the phone signed and under the same
   Face ID; taking back one that still waits is not signed, because that is a brake. A click in
@@ -430,6 +444,10 @@ listens on TCP 47831 and answers only a phone it was paired with.
   your user owns), says `initialize`, `thread/loaded/list`, `thread/read`, `model/list`,
   `thread/settings/update` with a model or an effort and nothing else, and
   `thread/compact/start`, and starts no server itself. Each is a ledger row (`control`).
+- **What keeps the Mac busy** (`MachineReader`) is read only while a paired phone has that page
+  open: your own processes from the kernel's table, with their processor time and memory. The
+  phone gets program and app names with figures. Paths and arguments, which can hold secrets, are
+  not sent; arguments are not even read. Nothing on that page can end or change a process.
 - **Memory on the iPhone** (`AgentMemoryStore`) shows the files your agents read about you
   and your projects ([docs/memory.md](docs/memory.md) lists them) and lets you change them.
   It has its own switch, which follows the prompts' one until you set it, because an
@@ -482,6 +500,21 @@ listens on TCP 47831 and answers only a phone it was paired with.
   A **model** may be named with it, only from the list in `AgentModels`: a name that is not on
   it starts nothing. It goes as two arguments of their own (`--model`, the Mac's own copy of
   the name).
+- **Tasks in line** (`TaskQueue`) are started later without a click, so they are fenced on
+  every side. Only words the person typed get in line: from the phone with the same switch and
+  signature as a prompt, on the Mac from the launcher's field, and never from a link, a rule, a
+  handoff or anything an agent wrote. The switch is looked at again when a phone's task is handed
+  over. A signed change is asked with Face ID as a prompt is; taking one back is not. Each
+  one is started exactly as if it were sent then: a prompt into the session it was written for, or
+  a new task in the background, in a folder looked up again. It gets **no other
+  rights**: what it asks waits for you like any request, and the notification says that a
+  lined-up task waits. Every handover is a ledger row.
+  One at a time runs in a checkout, unless it has a worktree. The line stops, and says why, when
+  the one before failed or waits on you, while everything is stopped, when the folder is gone or a
+  limit is used up. **At most six** start while nobody is there (3 or 8 in the menu), then it
+  asks. It never keeps the Mac awake by itself. What is handed over is written down before it is, with a
+  token that comes back as a receipt; after a crash without one AgentBar asks and does not repeat.
+  They wait in `~/.agentbar/tasks.d/` (0700, the file 0600). A program that runs as you could write there, as it could into any agent's own settings.
 - **A photo** you add to a prompt or a new task is made small and drawn again on the phone,
   so where, when and with what it was taken does not leave it. It goes with the prompt under
   the same signature and switch. The Mac treats it like marks on a picture (below): 480 KB at
@@ -500,6 +533,21 @@ listens on TCP 47831 and answers only a phone it was paired with.
   looks like a secret is covered as in a memory. A file that is one by its name (`.env`,
   `*.pem`, `credentials`…) or holds a private key is listed without its lines, and so is one
   with more than 1,500 changed lines. Files your `.gitignore` names are not in it at all.
+- **What an agent finished** (`Works`) is found in the session's own transcript, by what a tool
+  gave back, never by what the agent or a page said. Nothing is opened to make the list, and
+  nothing is fetched from claude.ai, by the Mac or by the phone.
+  An **artifact** is a link of exactly the form `https://claude.ai/artifact/<id>`, given by a
+  tool that publishes; the Mac and the phone both check it, and a tap hands it to iOS.
+  A **document** is a PDF, an Office file, or a page, text, table or picture the session made
+  itself outside the project's code. The phone asks by an id out of the Mac's list, never by a
+  path, and each time the Mac looks again, at the file it has already opened: an ordinary file
+  of yours with one name, no link anywhere on its way, still the kind its name says, at most
+  20 MB, in your home, the session's folder or a temporary one. Hidden files, `~/Library` and
+  names that say secret (`BlastRadius`, the decoys) are neither listed nor sent. In text and web
+  pages what looks like a key or a password is covered, and a file holding a private key is not
+  sent. **A PDF, an Office file and a picture go as they are**: nobody looks inside for secrets.
+  On the phone a document is one encrypted file while it is open, and is deleted when you leave
+  it. A web page is shown without its scripts and cannot load anything. Sharing one is your tap.
 - **Stopping one agent** (`StopOne`) writes `stops.d/<session>.json`, which that session's hook
   reads, and in the background presses Escape at that one desk. It can only refuse: no other
   session is touched, and only a prompt a person wrote to that session lifts it. AgentBar
@@ -526,7 +574,15 @@ listens on TCP 47831 and answers only a phone it was paired with.
   never shown, logged or sent; Apple gets signatures made with it, each used for forty
   minutes. A copy of AgentBar under `AGENTBAR_HOME` keeps its own file and cannot reach
   Apple at all.
-- **Which requests were told** is in `phone-told.json` (0600), as ids without words.
+- **Which requests were told** is in `phone-told.json` (0600), as ids without words, and the
+  last day a phone was told is ready in `phone-days.json` (0600). That one is sent only when
+  the person asked for it on the phone, at the time they set, with hours and a number of
+  sessions; the cost goes along only with **The whole request** chosen.
+- **The phone's notification centre** keeps what its notifications said, no more: with
+  **Who and what for** no command, change or question. It is in the app's own container on
+  that iPhone, encrypted until the first unlock after a restart, in no backup, for 60 days, and is
+  deleted with the Mac. What comes before that unlock is kept as it was sealed. It only leads
+  to requests; nothing is allowed or denied from it.
 - **Background sessions** can be started, typed at and seen from the phone; see the next
   section.
 - **A relay** is used only when you type one in. It sees your IP addresses, a
@@ -575,20 +631,50 @@ picture into AgentBar. What it hands over is treated as hostile:
 
 **Settings ▸ General ▸ Show each branch's pull request** (`PullRequests`) is off until you
 switch it on, because it is traffic AgentBar does not otherwise make. On, AgentBar runs your
-own GitHub CLI: `gh pr list` for the branch of a session, and nothing else. It reads. It
-cannot merge, comment, push or change anything, and no link, rule or agent can switch it on.
+own GitHub CLI: `gh pr list` for the branch of a session. That reads, and no link, rule or agent
+can switch it on. The one thing AgentBar ever changes on GitHub is a merge you hold a button for
+on your iPhone (below). It never comments, pushes or closes anything.
 
 - **What goes out** is the repository's name and the branch's, to the GitHub host you are
-  signed in to with `gh`, and from there back come the number, the state and the checks.
+  signed in to with `gh`, and from there back come the number, title, state, last commit, the branch it goes
+  into and the checks with their links.
   AgentBar never reads or passes on the token. A host `gh` is not signed in to is not asked.
 - **When:** only for a session that is on screen, here or on a connected iPhone, in the
-  background, at most every five minutes for a branch, with ten seconds to answer. Without
+  background, at most every five minutes for a branch, or every minute while its checks run or
+  fail, with ten seconds to answer. Also right before a merge or a request to fix something, and
+  in the background for a session you let fix its checks by itself. Without
   `gh`, or signed out, nothing runs. It cannot ask you anything, and no hook waits for it.
 - **The repository** is read from the project's own `.git/config`; an address that is not
   plainly `host/owner/name` is not asked about. Any program running as you, an agent too, can
   edit that file, so it can choose which repository on that host is asked.
 - **The link** is opened only by your click, and only when it is `https`, on that same host,
   that repository and that number. Nothing an agent wrote becomes a link.
+- **What others wrote** there, titles and the names of checks, is shown as text, without invisible
+  characters. In a prompt the names stand apart as names, not instructions, with only plain
+  `https` links, and no log is quoted. `gh` gets a list of arguments, never a shell line.
+
+**Let it fix this** on the iPhone sends that session's agent a prompt AgentBar writes itself, from
+what GitHub says at that moment. It is a prompt like any other: signed, behind the prompts switch.
+
+**Fix failing checks by itself** (`FixItself`) sends that same prompt without a tap. It is off for
+every session until you switch it on, on the iPhone, with Face ID each time. The switch is kept in
+memory only, so no file, link, rule or agent can set it. It asks only a session whose turn is over,
+when every check has ended, never while everything is stopped, never twice for one commit and at
+most three times for one pull request. It goes off when the session ends or is stopped, when
+prompts are switched off, and when AgentBar starts. Each time is written into the decision record
+(`fix`) first, and what cannot be written is not sent. The three are counted from that record,
+which keeps 30 days and is sealed, and from memory.
+
+**Merging from the iPhone** (`PullMerge`) has its own switch in Settings ▸ iPhone App ▸ Advanced,
+off by default. A merge is held, then signed with a Face ID of its own, and taken once. It names the pull
+request, its last commit and the branch it goes into as they were on the screen. The Mac asks
+GitHub again and refuses when any of these changed, when a check fails or still runs, when the
+checks cannot be seen, when it is a draft, or when GitHub does not call it ready to merge. Then
+your own `gh` merges it with `--match-head-commit`, so a commit pushed in between is refused by
+GitHub, in the way the repository allows, never with `--admin` or `--auto`, and deletes no branch
+(a repository may be set to do that itself). No token reaches the phone. No link, rule, agent,
+Siri, watch or notification can ask for a merge, and none happens while everything is stopped. Each
+is in the decision record (`merge`).
 
 ### Sharing a local page
 

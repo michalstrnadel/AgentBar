@@ -52,7 +52,7 @@ extension IslandController {
         b.contentTintColor = resumable ? .controlAccentColor : NSColor.white.withAlphaComponent(0.55)
         b.toolTip = resumable
             ? (breakChoice ?? .spaceBugs).backTitle(score: breakGame?.score ?? 0)
-            : "Take a break — Space Bugs, Bug Hunt or the Office, set aside the moment an agent needs you"
+            : "Take a break — Space Bugs, Bug Hunt, Dirt Loop or the Office, set aside the moment an agent needs you"
         b.setAccessibilityLabel(b.toolTip)
         return b
     }

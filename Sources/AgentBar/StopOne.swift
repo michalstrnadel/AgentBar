@@ -143,7 +143,10 @@ final class StopMenu: NSObject {
     }
 
     @objc private func clicked(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
+        if let id = sender.representedObject as? String { stop(id) }
+    }
+
+    func stop(_ id: String) {
         // The sessions as they are at the click, not as they were when the menu opened.
         StopOne.stop(id, among: PhoneHub.shared.sessions(), via: "app", record: { PhoneHub.record($0, id: UUID().uuidString, via: "app") }) { ok, _ in
             if !ok { NSSound.beep() }

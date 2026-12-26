@@ -73,11 +73,12 @@ enum ApprovalSelfTest {
 
         DispatchQueue.global(qos: .userInitiated).async {
             let started = Date()
+            let end = ProcessEnd(task)
             do { try task.run() } catch { return finish(.failed(error.localizedDescription)) }
             stdin.fileHandleForWriting.write(payload)
             try? stdin.fileHandleForWriting.close()
             let out = stdout.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
+            end.wait()
             guard !out.isEmpty else {
                 // Silence is the contract working, and there are two of them.
                 return finish(silence(after: Date().timeIntervalSince(started), timeout: timeout))

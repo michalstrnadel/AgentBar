@@ -176,6 +176,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var notifyFailuresBox: NSSwitch!
     private var notifyQuietBox: NSSwitch!
     private var notifyCollisionsBox: NSSwitch!
+    private var notifyStuckBox: NSSwitch!
     private var notifyLimitsBox: NSSwitch!
     private var providerStatusBox: NSSwitch!
     private var notifyAwakeBox: NSSwitch!
@@ -481,6 +482,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                                action: #selector(toggleNotifications(_:)))
         notifyCollisionsBox = SettingsChrome.toggle(target: self,
                                                     action: #selector(toggleNotifications(_:)))
+        notifyStuckBox = SettingsChrome.toggle(target: self, action: #selector(toggleNotifications(_:)))
         notifyLimitsBox = SettingsChrome.toggle(target: self,
                                                 action: #selector(toggleNotifications(_:)))
         providerStatusBox = SettingsChrome.toggle(target: self, action: #selector(toggleProviderStatus(_:)))
@@ -705,6 +707,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     SettingsChrome.row("When a session fails", control: notifyFailuresBox),
                     SettingsChrome.row("When everything goes quiet, and you're away",
                                        control: notifyQuietBox),
+                    SettingsChrome.row("When an agent goes in circles, and you're away",
+                                       "The same test or command fails again and again, or it repeats itself. It goes on until you write to it or stop it.",
+                                       control: notifyStuckBox),
                     SettingsChrome.row("When two sessions start editing one file, and you're away",
                                        control: notifyCollisionsBox),
                     SettingsChrome.row("When a usage limit runs out or comes back, and you're away",
@@ -1064,6 +1069,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
         notifyQuietBox.state = Notifier.Prefs.quiet ? .on : .off
         notifyCollisionsBox.state = Notifier.Prefs.collisions ? .on : .off
+        notifyStuckBox.state = Notifier.Prefs.stuck ? .on : .off
         notifyLimitsBox.state = Notifier.Prefs.limits ? .on : .off
         providerStatusBox.state = ProviderStatus.enabled ? .on : .off
         notifyAwakeBox.state = Notifier.Prefs.awakeEnding ? .on : .off
@@ -1501,6 +1507,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case self.notifyApprovalsBox: Notifier.Prefs.approvals = on
             case self.notifyFailuresBox: Notifier.Prefs.failures = on
             case self.notifyCollisionsBox: Notifier.Prefs.collisions = on
+            case self.notifyStuckBox: Notifier.Prefs.stuck = on
             case self.notifyLimitsBox: Notifier.Prefs.limits = on
             case self.notifyAwakeBox: Notifier.Prefs.awakeEnding = on
             default: Notifier.Prefs.quiet = on

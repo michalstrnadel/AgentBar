@@ -107,6 +107,11 @@ import Testing
         #expect(mac.memory != nil && mac.previewAllowed)
         // And again by itself.
         _ = try await phone.ask { m -> Bool? in if case .mac = m { return true } else { return nil } }
+        // What keeps it busy: only once asked for, and then by itself too.
+        #expect(mac.details == true)
+        let busy = try await phone.ask(.wantMachine(since: nil)) { m -> LinkMachine? in if case .machine(let l) = m { return l } else { return nil } }
+        #expect(busy.cpu != nil && busy.memory != nil && !busy.apps.isEmpty)
+        _ = try await phone.ask { m -> Bool? in if case .machine = m { return true } else { return nil } }
         let none = try await phone.ask(.fetch(LinkFetch(id: "f", port: 22, method: "GET", path: "/", headers: [:]))) { m -> LinkFetched? in
             if case .fetched(let f) = m { return f } else { return nil }
         }

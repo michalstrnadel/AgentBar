@@ -42,6 +42,7 @@ enum PhoneCockpit {
                 DispatchQueue.main.async { [weak peer] in peer?.send(.log(page)) }
             }
         case .wantMac: watch(peer)
+        case .wantMachine(let since): PhoneBusy.want(by: peer, since: since)
         case .fetch(let f):
             let ports = Set(sessions.flatMap(AgentPortsCache.shared.ports))
             PhonePreview.shared.fetch(f, for: .init(id: ObjectIdentifier(peer), send: { [weak peer] in peer?.send($0) },
@@ -56,6 +57,7 @@ enum PhoneCockpit {
     static func left(_ peer: PhoneHub.Peer) {
         PhonePreview.shared.left(ObjectIdentifier(peer))
         watching.removeAll { $0.peer == nil || $0.peer === peer }
+        PhoneBusy.left(peer)
     }
 
     // MARK: - Memory

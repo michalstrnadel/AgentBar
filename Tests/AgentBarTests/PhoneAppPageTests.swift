@@ -25,6 +25,9 @@ import Testing
     }
 
     private func page(_ step: PhoneAppPage.Step, more: Bool = false) -> NSStackView {
+        // Only the test runner's own settings: an earlier run left it on there, and the page
+        // then asks the real Keychain, which puts a question on the person's screen.
+        UserDefaults.standard.set(false, forKey: PhonePairings.someKey)
         let page = PhoneAppPage()
         page.reload()
         page.list(Self.phone, on: step != .off)
@@ -44,9 +47,9 @@ import Testing
         #expect(pair.contains("Pair an iPhone…") && !pair.contains("Memory on the iPhone") && !pair.contains("Open Phone"))
         #expect(code.contains("Scan this") && code.contains("Copy as Text") && !code.contains("Advanced"))
         #expect(paired.contains("Test iPhone") && paired.contains("Remove…") && paired.contains("Prompts and tasks from the iPhone"))
-        #expect(!paired.contains("Apple push key") && !paired.contains("Change…") && !paired.contains("Tailscale"))
+        #expect(!paired.contains("Apple push key") && !paired.contains("Change…") && !paired.contains("Tailscale") && !paired.contains("Merging from"))
         let more = words(page(.paired, more: true))
-        #expect(more.contains("Apple push key") && more.contains("Relay") && more.contains("Hide"))
+        #expect(more.contains("Apple push key") && more.contains("Relay") && more.contains("Merging from the iPhone") && more.contains("Hide"))
     }
 
     @Test func theyFitTheWindow() {

@@ -27,6 +27,7 @@ enum PhoneMachine {
         m.shareBlock = shareBlock
         m.mailBlock = mailBlock
         m.computers = computers
+        m.details = true
         return m
     }
 
@@ -35,17 +36,26 @@ enum PhoneMachine {
         lock.lock(); defer { lock.unlock() }
         guard let now = CPULoad.ticks() else { return nil }
         if let a = last, let p = CPULoad.percent(from: a, to: now) { last = now; return p }
-        usleep(200_000)
-        guard let then = CPULoad.ticks() else { return nil }
-        last = then
-        return CPULoad.percent(from: now, to: then)
+        // Asked often, macOS repeats its last answer for about a second, and two that are the
+        // same say nothing: wait for a fresh one.
+        for _ in 0 ..< 10 {
+            usleep(200_000)
+            guard let then = CPULoad.ticks() else { return nil }
+            last = then
+            if let p = CPULoad.percent(from: now, to: then) { return p }
+        }
+        return nil
     }
 
     /// Forgotten when the phone looks away, so the next look is not an average of an hour.
     static func rest() { lock.lock(); last = nil; lock.unlock() }
 
-    /// What Activity Monitor calls memory used: apps, wired and compressed.
     private static func memory() -> Double? {
+        pages().map { min(100, $0.used / Double(ProcessInfo.processInfo.physicalMemory) * 100) }
+    }
+
+    /// What Activity Monitor calls memory used, in bytes: apps, wired and compressed.
+    static func pages() -> (used: Double, compressed: Double)? {
         var v = vm_statistics64()
         var n = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
         let host = mach_host_self()
@@ -54,9 +64,8 @@ enum PhoneMachine {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics64(host, HOST_VM_INFO64, $0, &n) }
         }
         guard ok == KERN_SUCCESS else { return nil }
-        let apps = Double(v.internal_page_count) - Double(v.purgeable_count)
-        let used = (max(0, apps) + Double(v.wire_count) + Double(v.compressor_page_count)) * Double(getpagesize())
-        return min(100, used / Double(ProcessInfo.processInfo.physicalMemory) * 100)
+        let apps = max(0, Double(v.internal_page_count) - Double(v.purgeable_count)), packed = Double(v.compressor_page_count), page = Double(getpagesize())
+        return ((apps + Double(v.wire_count) + packed) * page, packed * page)
     }
 
     /// Since the Mac started, sleep included.

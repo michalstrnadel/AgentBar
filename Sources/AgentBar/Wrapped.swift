@@ -57,6 +57,8 @@ struct Wrapped: Equatable {
 
     var persona = DayWrap.Persona(title: "The Builder", reason: "", symbol: "hammer.fill")
     var arena = AgentArena()
+    /// As `DayWrap.spend`, since 1 January. The logs may begin later than the day lines.
+    var spend: CostSummary?
 
     var pending = false
     var isEmpty: Bool { sessions == 0 }
@@ -185,8 +187,11 @@ struct Wrapped: Equatable {
 
     /// This Mac's year: the day lines brought up to date, then added up. Writes
     /// `days.jsonl` and reads transcripts — off the main queue.
-    static func load(now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
-        make(days: DayLog.refresh(now: now, calendar: calendar), now: now, calendar: calendar)
+    /// `buckets` as in `DayWrap.load`.
+    static func load(buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
+        var w = make(days: DayLog.refresh(now: now, calendar: calendar), now: now, calendar: calendar)
+        if !buckets.isEmpty { w.spend = CostSummary.year(buckets, now: Date(timeIntervalSince1970: now), calendar: calendar) }
+        return w
     }
 
     // MARK: - Sharing
@@ -200,6 +205,14 @@ struct Wrapped: Equatable {
             DayWrap.ProjectShare(name: "Project \(letters[min(i, letters.count - 1)])",
                                  seconds: p.seconds, sessions: p.sessions)
         }
+        w.spend = nil
+        return w
+    }
+
+    /// The year as it leaves the Mac: names and money only where the person said so.
+    func leaving(names: Bool, spend money: Bool) -> Wrapped {
+        var w = names ? self : shareSafe()
+        w.spend = money ? spend : nil
         return w
     }
 

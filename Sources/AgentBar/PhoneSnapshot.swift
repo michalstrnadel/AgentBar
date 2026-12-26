@@ -12,7 +12,7 @@ enum PhoneSnapshot {
                     recap: cut(s.recap, 2_000), activity: s.activity, model: s.modelChip,
                     context: s.contextPercent, cost: s.costUsd, todoDone: s.todo?.done, todoTotal: s.todo?.total,
                     subagents: s.subagentCount, collision: s.collision != nil, cloud: s.entrypoint == "cloud",
-                    scene: scene(s), promptBlock: promptBlock)
+                    scene: scene(s), promptBlock: promptBlock, stuck: s.stuck.map { LinkStuck(id: $0.id, text: $0.text) })
     }
 
     /// The picture the Mac's own mascot would show.
@@ -89,7 +89,7 @@ enum PhoneSnapshot {
     }
 
     static func day(_ w: DayWrap) -> LinkDay {
-        LinkDay(range: w.range.rawValue, start: w.start, end: w.end, persona: w.persona.title,
+        var d = LinkDay(range: w.range.rawValue, start: w.start, end: w.end, persona: w.persona.title,
                 personaReason: w.persona.reason, personaSymbol: w.persona.symbol, sessions: w.sessions,
                 failed: w.failed, agentSeconds: w.agentSeconds, busySeconds: w.busySeconds, prompts: w.prompts,
                 peak: w.peak, bins: w.bins, binAgents: w.binAgents,
@@ -100,8 +100,83 @@ enum PhoneSnapshot {
                 removed: w.linesRemoved, answered: w.waits.answered, approvals: w.receipt.approvals,
                 denials: w.receipt.denials, byRules: w.waits.byRules, waited: w.waits.waited, comebacks: w.comebacks,
                 handsOff: w.handsOffLongest, nightSeconds: w.nightSeconds, awakeSeconds: w.keptAwake,
-                cost: w.receipt.costMeasured > 0 ? w.receipt.cost : nil,
-                costSessions: w.receipt.costMeasured > 0 ? w.receipt.costMeasured : nil)
+                cost: w.spend?.hasData == true ? w.spend?.knownCost : nil)
+        d.spend = w.spend.map { spend($0) }
+        return d
+    }
+
+    /// What a phone asks for by name: "today", "yesterday" for an evening's word opened the
+    /// morning after, "week", "month", "year". One this Mac does not know is today.
+    static func recap(_ name: String, buckets: [CostLedger.Key: CostLedger.Bucket], now: Date = Date(), calendar: Calendar = .current) -> LinkDay {
+        switch name {
+        case "year": return year(Wrapped.load(buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar), calendar: calendar)
+        case "yesterday":
+            return yesterday(DayWrap.load(.today, buckets: buckets, now: endOfYesterday(now, calendar), calendar: calendar), calendar: calendar)
+        default: return day(DayWrap.load(DayWrap.Range(rawValue: name) ?? .today, buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar))
+        }
+    }
+
+    static func endOfYesterday(_ now: Date, _ calendar: Calendar) -> Double { calendar.startOfDay(for: now).timeIntervalSince1970 - 1 }
+    /// A whole day that is over, told as one.
+    static func yesterday(_ w: DayWrap, calendar: Calendar = .current) -> LinkDay {
+        var w = w
+        w.persona = DayWrap.persona(for: w, calendar: calendar, phrase: "that day")
+        var d = day(w)
+        d.range = "yesterday"
+        return d
+    }
+
+    /// A year from its day lines. What they do not keep (files, lines, the longest task) stays nought.
+    static func year(_ w: Wrapped, calendar: Calendar = .current) -> LinkDay {
+        let month = calendar.component(.month, from: Date(timeIntervalSince1970: w.end))
+        var d = LinkDay(range: "year", start: w.start, end: w.end, persona: w.persona.title, personaReason: w.persona.reason,
+                        personaSymbol: w.persona.symbol, sessions: w.sessions, failed: w.failed, agentSeconds: w.agentSeconds,
+                        busySeconds: 0, prompts: w.prompts, peak: w.peak, bins: w.months.prefix(month).map { $0 ?? 0 }, binAgents: [],
+                        agents: w.agents.prefix(6).map { .init(id: $0.id, name: $0.name, seconds: $0.seconds, sessions: $0.sessions) },
+                        projects: w.projects.map { .init(id: $0.name, name: $0.name, seconds: $0.seconds, sessions: $0.sessions) },
+                        longestTask: "", longestAgent: w.longestAgent, longestSeconds: w.longest, files: 0, added: 0, removed: 0,
+                        answered: w.answered, approvals: w.allowed, denials: w.denied, byRules: w.byRules, waited: w.waited,
+                        comebacks: 0, handsOff: w.handsOff, nightSeconds: w.night, awakeSeconds: 0,
+                        cost: w.spend?.hasData == true ? w.spend?.knownCost : nil)
+        d.since = w.partial ? w.since : nil
+        d.activeDays = w.activeDays
+        d.spend = w.spend.map { spend($0, year: w.start) }
+        return d
+    }
+
+    /// The Mac's own sums, cut to what a phone shows, with the rest as one row.
+    static func spend(_ s: CostSummary, year start: Double? = nil) -> LinkSpend {
+        func part(_ name: String, _ cost: Double, _ tokens: Int, _ unpriced: Int) -> LinkSpend.Part {
+            .init(name: name, tokens: tokens, cost: tokens > unpriced ? cost : nil, unpriced: unpriced > 0 ? unpriced : nil)
+        }
+        func total(_ name: String, _ r: [(cost: Double, tokens: Int, unpriced: Int)]) -> LinkSpend.Part {
+            part(name, (r.reduce(0) { $0 + $1.cost } * 100).rounded() / 100, r.reduce(0) { $0 + $1.tokens }, r.reduce(0) { $0 + $1.unpriced })
+        }
+        func list(_ r: [CostSummary.Rank], _ most: Int, _ name: (String) -> String) -> [LinkSpend.Part] {
+            // Two ids may be one model to a person ("claude-opus-4-5" with a date and without).
+            let r = r.reduce(into: [CostSummary.Rank]()) { out, x in
+                var x = x; x.name = name(x.name)
+                guard let i = out.firstIndex(where: { $0.name == x.name }) else { out.append(x); return }
+                out[i].cost = ((out[i].cost + x.cost) * 100).rounded() / 100; out[i].tokens += x.tokens; out[i].unpriced += x.unpriced
+            }
+            let shown = r.count > most ? most - 1 : r.count
+            var out = r.prefix(shown).map { part($0.name, $0.cost, $0.tokens, $0.unpriced) }
+            if r.count > shown { out.append(total("\(r.count - shown) others", r.dropFirst(shown).map { ($0.cost, $0.tokens, $0.unpriced) })) }
+            return out
+        }
+        var out = LinkSpend(all: part("", s.cost, s.tokens, s.unpricedTokens), activeDays: s.activeDays)
+        if start != nil {
+            // "2026-03-…": by the month of the day's own name.
+            let months = Dictionary(grouping: s.days) { String($0.day.prefix(7)) }
+            out.bins = months.keys.sorted().map { m in total(m, months[m]!.map { ($0.cost, $0.tokens, $0.unpriced) }) }
+        } else if s.days.count > 1 {
+            out.bins = s.days.map { part($0.day, $0.cost, $0.tokens, $0.unpriced) }
+        }
+        out.models = list(s.models, 7, ModelPrices.displayName)
+        out.projects = list(s.projects, 9) { $0 == "elsewhere" ? "No project" : cut($0, 60) }
+        out.agents = list(s.providers, 6) { $0 }
+        if let start, let first = s.days.first(where: { $0.tokens > 0 }).flatMap({ CostLedger.day($0.day) })?.timeIntervalSince1970, first >= start + 86_400 { out.since = first }
+        return out
     }
 
     static func rewind(_ o: Rewind.Outcome) -> LinkRewind {
@@ -160,7 +235,7 @@ enum PhoneSnapshot {
             }, note: r.note, stale: r.isStale(now: now), asOf: r.isStale(now: now) ? r.asOf?.timeIntervalSince1970 : nil)
         }
         let buckets = CostLedger.shared.snapshot
-        if !buckets.isEmpty { s.spendToday = CostSummary.make(buckets, days: 1, now: now).knownCost.map { ($0 * 100).rounded() / 100 } }
+        if !buckets.isEmpty { s.spendToday = CostSummary.make(buckets, days: 1, now: now).knownCost }
         s.shows = ShowStore.shared.shows
         s.shares = PageShare.shared.shares
         s.promptsAllowed = PhoneHub.Prefs.prompts
@@ -168,6 +243,9 @@ enum PhoneSnapshot {
         s.push = PhoneHub.shared.push.state
         if s.promptsAllowed { offer(PhoneStart.shared.offer, sessions: sessions, into: &s) }
         s.takesPhotos = s.promptsAllowed
+        // Shown also with prompts off when some are left: taking one back needs no switch.
+        if s.promptsAllowed || !TaskQueue.shared.tasks.isEmpty { s.tasks = TaskQueue.shared.link }
+        s.givesYear = true
         Desks.shared.annotate(&s)
         AgentControls.annotate(&s, sessions)
         StopOne.annotate(&s, sessions)

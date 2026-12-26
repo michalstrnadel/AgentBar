@@ -211,7 +211,7 @@ final class UsagePage: NSView {
             ("Today", model.today.spent, Self.under(model.today)),
             ("Last \(days) days", all.spent, Self.under(all)),
             ("Per active day", perActiveDay(all),
-             "\(all.days.filter { $0.tokens > 0 }.count) of \(days) days"),
+             "\(all.activeDays) of \(days) days"),
         ]
         let col = w / CGFloat(figures.count)
         for (i, f) in figures.enumerated() {
@@ -395,7 +395,7 @@ final class UsagePage: NSView {
     }
 
     private func perActiveDay(_ s: CostSummary) -> String {
-        let active = max(1, s.days.filter { $0.tokens > 0 }.count)
+        let active = max(1, s.activeDays)
         return CostSummary.spent(s.cost / Double(active), s.tokens / active, unpriced: s.unpricedTokens == 0 ? 0 : max(1, s.unpricedTokens / active))
     }
 

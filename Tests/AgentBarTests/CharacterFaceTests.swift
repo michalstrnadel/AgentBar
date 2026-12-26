@@ -156,6 +156,16 @@ import Testing
         #expect(p.expression == .idle && p.dx > 0)
     }
 
+    /// The caches hold while several threads draw at once: unlocked, a dictionary that grew
+    /// under a reader brought the whole run down somewhere else.
+    @Test func severalThreadsMayDrawAtOnce() {
+        DispatchQueue.concurrentPerform(iterations: 1200) { i in
+            let frame = CharacterFrame(openness: Double(i % 300) / 300)
+            #expect(CharacterArt.menuBarImage(frame, color: false, ink: .white).isTemplate)
+            #expect(CharacterArt.islandEyes(frame, ink: .white).size.width > 0)
+        }
+    }
+
     @Test func theColourIsWhiteUntilPickedAndRoundTrips() {
         let name = "character-colour-\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!

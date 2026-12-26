@@ -82,6 +82,8 @@ struct Session {
     /// tree (`Collisions`, set by `SessionStore`). A marker and a line on the row,
     /// on both surfaces, and nothing else.
     var collision: Collisions.Mark?
+    /// It goes round in circles (`StuckWatch`, set by `SessionStore`): a line on the row.
+    var stuck: Stuck?
     var modSeen = false
     /// The row is waiting because a mod is holding a call, not because Claude Code
     /// asked: there is no request to answer from here, only a pane in the terminal.

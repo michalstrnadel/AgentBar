@@ -68,10 +68,12 @@ import Testing
         #expect(phone.mac.bytes - quiet < 200)
 
         // It lost its place: the whole again, and changes from there on.
-        phone.say(.takesChanges)
+        // Counted from here: on a loaded Mac heartbeats sent the whole before it said so first.
         let whole = { phone.got.filter { if case .snapshot = $0 { true } else { false } }.count }
-        try await settle { whole() == 2 }
-        #expect(whole() == 2)
+        let before = whole()
+        phone.say(.takesChanges)
+        try await settle { whole() > before }
+        #expect(whole() == before + 1)
     }
 
     /// By last write they would change places with every label.

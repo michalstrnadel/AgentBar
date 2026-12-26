@@ -37,6 +37,8 @@ extension IslandController {
         newTask.target = self
         newTask.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
         items.append(newTask)
+        // What the person lined up, only while there is any.
+        items += TaskMenu.shared.items()
         // The games and the Office, one level down: the first level is about agents.
         // Island only: the menu bar has nowhere to play them.
         items.append(extrasMenuItem())

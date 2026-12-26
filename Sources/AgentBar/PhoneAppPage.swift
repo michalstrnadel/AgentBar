@@ -1,7 +1,7 @@
 import Cocoa
 
 /// Settings ▸ iPhone App. One thing at a time: the switch, then the code, and once an
-/// iPhone is paired what it may do here. Relay and push key (`PhonePushCard`) wait behind
+/// iPhone is paired what it may do here. Merging, relay and push key (`PhonePushCard`) wait behind
 /// Advanced. Nothing listens until the first switch is on, and nowhere else can switch any
 /// of this on (CLAUDE.md rule 2). What works without an iPhone is `SharingPage`.
 final class PhoneAppPage: NSObject {
@@ -11,7 +11,7 @@ final class PhoneAppPage: NSObject {
     /// What the page is about at this moment.
     enum Step: Equatable { case off, pair, code, paired }
 
-    private var onBox: NSSwitch!, promptBox: NSSwitch!, memoryBox: NSSwitch!, previewBox: NSSwitch!
+    private var onBox: NSSwitch!, promptBox: NSSwitch!, memoryBox: NSSwitch!, previewBox: NSSwitch!, mergeBox: NSSwitch!
     private let qr = NSImageView()
     private let problem = SettingsChrome.caption("")
     private var moreButton: NSButton!
@@ -19,7 +19,7 @@ final class PhoneAppPage: NSObject {
     private let phones = SettingsChrome.column()
     private let relay = SettingsChrome.column()
     private var listed: [String]?, anyone = false, relayed: String?
-    private var withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!
+    private var withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
     private var moreCard: NSView!, footnote: NSView!
     private var more = false
     private(set) lazy var views: [NSView] = build()
@@ -39,6 +39,7 @@ final class PhoneAppPage: NSObject {
         promptBox = toggle(#selector(togglePrompts))
         memoryBox = toggle(#selector(toggleMemory))
         previewBox = toggle(#selector(togglePreview))
+        mergeBox = toggle(#selector(toggleMerges))
         moreButton = button("Show", #selector(toggleMore))
 
         withoutCard = SettingsChrome.card([
@@ -57,10 +58,14 @@ final class PhoneAppPage: NSObject {
                                control: memoryBox),
             SettingsChrome.row("Preview of local pages", "Open the pages your agents serve on this Mac.", control: previewBox),
         ])
-        moreCard = SettingsChrome.card([
-            SettingsChrome.row("Advanced", "Notifications, and a relay for when you are away from home.", control: moreButton),
+        mergeCard = SettingsChrome.card([
+            SettingsChrome.row("Merging from the iPhone", "One pull request at a time, held and confirmed with Face ID. Needs GitHub's gh, "
+                               + "signed in, and pull requests shown, in General.", control: mergeBox),
         ])
-        footnote = SettingsChrome.header("Allowing, rewinding, prompts and changes ask for Face ID on the iPhone. "
+        moreCard = SettingsChrome.card([
+            SettingsChrome.row("Advanced", "A relay and notifications for when you are away, and merging.", control: moreButton),
+        ])
+        footnote = SettingsChrome.header("Allowing, rewinding, merging, prompts and changes ask for Face ID on the iPhone. "
                                          + "A command that reaches far can only be allowed on this Mac.")
         return [
             SettingsChrome.header("See your agents on your iPhone, answer them and stop them. It talks to this Mac "
@@ -68,7 +73,7 @@ final class PhoneAppPage: NSObject {
             SettingsChrome.card([
                 SettingsChrome.row("Let my iPhone connect", "AgentBar for iPhone is in a closed test for now.", control: onBox),
             ]),
-            problem, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, footnote,
+            problem, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
         ]
     }
 
@@ -105,7 +110,7 @@ final class PhoneAppPage: NSObject {
         draw(code: hub.offer.flatMap { PhonePage.qrImage($0.text) })
         problem.stringValue = on ? hub.problem ?? "" : ""
         list(paired, on: on)
-        for (box, set) in [(promptBox!, PhoneHub.Prefs.prompts), (memoryBox!, PhoneHub.Prefs.memory), (previewBox!, PhoneHub.Prefs.preview)] {
+        for (box, set) in [(promptBox!, PhoneHub.Prefs.prompts), (memoryBox!, PhoneHub.Prefs.memory), (previewBox!, PhoneHub.Prefs.preview), (mergeBox!, PhoneHub.Prefs.merges)] {
             box.state = set ? .on : .off
         }
         draw(relay: URL(string: PhoneHub.Prefs.relay)?.host)
@@ -125,6 +130,7 @@ final class PhoneAppPage: NSObject {
         phones.isHidden = !(step == .paired || step == .off && anyone)
         moreCard.isHidden = !extra
         for v in [relay, push.view] { v.isHidden = !extra || !more }
+        mergeCard.isHidden = step != .paired || !more
         moreButton.title = more ? "Hide" : "Show"
     }
 
@@ -162,6 +168,7 @@ final class PhoneAppPage: NSObject {
     @objc private func togglePrompts() { PhoneHub.Prefs.prompts = promptBox.state == .on; PhoneHub.shared.apply(); reload() }
     @objc private func toggleMemory() { PhoneHub.Prefs.memory = memoryBox.state == .on; PhoneHub.shared.apply() }
     @objc private func togglePreview() { PhoneHub.Prefs.preview = previewBox.state == .on; PhoneHub.shared.apply() }
+    @objc private func toggleMerges() { PhoneHub.Prefs.merges = mergeBox.state == .on; PhoneHub.shared.apply() }
     @objc private func toggleMore() { more.toggle(); reload() }
     @objc private func openPhone() { onOpenPhone?() }
     @objc private func pair() { PhoneHub.shared.makeOffer() }

@@ -78,6 +78,8 @@ enum PhoneLog {
             let text = clean(d["text"] as? String ?? "")
             (kind, title) = d["started"] == nil ? (.prompt, "Sent “\(text)”") : (.started, text.isEmpty ? "Started an agent" : "Started “\(text)”")
         case "control": (kind, title) = (.prompt, d["change"] as? String ?? "Changed an agent")
+        case "fix": (kind, title) = (d["change"] as? String == "asked" ? .prompt : .rule, r.display)
+        case "merge": (kind, title) = (.allowed, r.display)
         case "awake":
             let c = d["change"] as? String ?? ""
             (kind, title) = (.awake, c == "off" ? "Let the Mac sleep" : c.hasPrefix("on") ? "Asked the Mac to stay awake" : "Kept the Mac awake longer")

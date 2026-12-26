@@ -95,7 +95,7 @@ import Testing
 
     @Test func withoutALimitTheLogsSpeak() throws {
         let day = CostLedger.dayString(now)
-        let b = [CostLedger.Key(day: day, provider: "Codex", model: "gpt-6-luna", project: "api"): CostLedger.Bucket(output: 700)]
+        let b = [CostLedger.Key(day: day, provider: "Codex", model: "gpt-unlisted", project: "api"): CostLedger.Bucket(output: 700)]
         let d = maker([], buckets: b).make()
         #expect(d.providers.map(\.name) == ["Codex"] && d.providers[0].spans.map(\.name) == ["today", "week"])
         let s = d.providers[0].spans[0]

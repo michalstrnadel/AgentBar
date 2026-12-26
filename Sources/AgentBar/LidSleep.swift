@@ -210,8 +210,9 @@ final class LidSleep {
         let err = Pipe()
         p.standardError = err
         p.standardOutput = FileHandle.nullDevice
+        let end = ProcessEnd(p)
         do { try p.run() } catch { return (false, "Could not ask for the password") }
-        p.waitUntilExit()
+        end.wait()
         let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         if p.terminationStatus == 0 { return (true, "") }
         // -128 is the person pressing Cancel: not an error worth a sentence.

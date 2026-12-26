@@ -35,6 +35,8 @@ final class IconRenderer {
     }
 
     static let shared = IconRenderer()
+    /// Held around the dictionary only, never while drawing.
+    private let cacheLock = NSLock()
     private var cache: [String: Sprite] = [:]
 
     func sprite(for agent: Agent) -> Sprite {
@@ -42,9 +44,9 @@ final class IconRenderer {
         // can change under the same id; the key carries it so a rename redraws.
         var key = agent.id
         if case .monogram(let letter) = agent.artwork { key += "\u{0}\(letter)" }
-        if let s = cache[key] { return s }
+        if let s = cacheLock.withLock({ cache[key] }) { return s }
         let s = build(agent)
-        cache[key] = s
+        cacheLock.withLock { cache[key] = s }
         return s
     }
 

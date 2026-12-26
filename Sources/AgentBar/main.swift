@@ -75,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KeepAwake.shared.observe(sessions)
             // Which row is which background session, before anything asks.
             Desks.shared.observe(sessions, self.requestStore.requests)
+            // Then what the person lined up: something may be over, and the next may go.
+            TaskQueue.shared.observe()
             PhoneHub.shared.changed()
             // Which dev servers the sessions started; scans only while there are any.
             AgentPortsCache.shared.observe(sessions)
@@ -152,6 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The background sessions that ran on while AgentBar was gone.
         Desks.shared.onChange = { PhoneHub.shared.changed() }
         Desks.shared.start()
+        // The tasks lined up for the agents, after the sessions they may already run in.
+        TaskQueue.shared.onChange = { PhoneHub.shared.changed() }
+        TaskQueue.shared.start()
         // One-use computers: closes what outlived its use, and answers `agentbar computer`.
         Computers.shared.onChange = { [weak self] in
             self?.controller.computersChanged()
@@ -376,6 +381,13 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-hunt-game"),
    CommandLine.arguments.indices.contains(i + 1) {
     _ = NSApplication.shared
     exit(HuntGameView.renderForVerification(
+        to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) ? 0 : 1)
+}
+
+if let i = CommandLine.arguments.firstIndex(of: "--render-dirt-loop"),
+   CommandLine.arguments.indices.contains(i + 1) {
+    _ = NSApplication.shared
+    exit(DirtLoopView.renderForVerification(
         to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) ? 0 : 1)
 }
 

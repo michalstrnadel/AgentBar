@@ -168,7 +168,8 @@ final class OldTalks {
             }
             return t
         }
-        guard let f = Self.files(p).first(where: { $0.id == ask.id }) else { return LinkOldTalk(ask: ask, missing: Self.gone) }
+        // Or named by its session, which the phone knows from a notification.
+        guard let f = Self.files(p).first(where: { $0.id == ask.id || LinkOldHit.id(session: $0.session) == ask.id }) else { return LinkOldTalk(ask: ask, missing: Self.gone) }
         return OldTalkPage.read(f, ask)
     }
     static let gone = "That conversation is no longer on your Mac"

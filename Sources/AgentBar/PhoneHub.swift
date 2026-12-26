@@ -93,9 +93,11 @@ final class PhoneHub {
             if push.route.key == nil { push.route.use(ApplePushKey.load()) }
             if listener == nil { listen() }
             syncRelays()
+            MacCourse.shared.start()
         } else {
             cancelOffer()
             listener?.cancel(); listener = nil
+            MacCourse.shared.stop()
             relays.values.forEach { $0.close() }; relays = [:]
             peers.forEach { $0.pipe.close() }
         }
@@ -173,6 +175,7 @@ final class PhoneHub {
             // What waits on the person first.
             peer?.post.drained()
             peer?.pictures.drained()
+            peer?.documents.drained()
         }
         pipe.onClose = { [weak self, weak peer, weak pipe] _ in
             guard let self else { return }
@@ -322,7 +325,10 @@ final class PhoneHub {
                 PhoneTalkFollow(session: id, find: { [weak self] in self?.sessions().first { $0.id == id } },
                                 send: { [weak peer] in peer?.post.say($0) })
             })
-        case .push(let wish): push.wish(wish, from: phone.id)
+        case .push(let wish):
+            let rang = push.rang(on: phone.id)
+            if !rang.isEmpty { peer.send(.rang(rang)) }
+            push.wish(wish, from: phone.id)
         case .testPush: push.test(phone.id) { [weak self, weak peer] wrong in
             peer?.send(.result(id: LinkPushState.testID, ok: wrong == nil, text: wrong ?? "")); self?.changed()
         }
@@ -331,13 +337,17 @@ final class PhoneHub {
         case .seen(let id, let seq): ComputerLooks.shared.seen(id, seq, by: peer)
         case .wantTrail(let id): ComputerTrails.shared.want(id, by: peer)
         case .holds(let id): Computers.shared.holds(id)
-        case .wantMemories, .wantMemory, .wantLog, .wantMac, .fetch: PhoneCockpit.answer(m, to: peer, sessions: sessions())
-        case .wantPicture(let id): peer.pictures.want(id)
+        case .wantMemories, .wantMemory, .wantLog, .wantMac, .wantMachine, .fetch: PhoneCockpit.answer(m, to: peer, sessions: sessions())
+        case .wantPicture(let id): id.hasPrefix(LinkWorks.prefix) ? peer.documents.want(id) : peer.pictures.want(id)
+        case .dropPicture(let id): peer.documents.drop(id)
+        case .wantWorks(let id):
+            guard let s = local(id) else { peer.send(.works(LinkWorks(session: id))); return }
+            Works.shared.refresh(s, atMostEvery: 2) { [weak peer] in peer?.send(.works($0)) }
         case .wantChanged, .wantChangedFile: PhoneChanges.answer(m, to: peer, sessions: sessions())
         case .wantDay(let raw):
-            let range = DayWrap.Range(rawValue: raw) ?? .today
+            let buckets = CostLedger.shared.snapshot
             DispatchQueue.global(qos: .userInitiated).async {
-                let day = PhoneSnapshot.day(DayWrap.load(range))
+                let day = PhoneSnapshot.recap(raw, buckets: buckets)
                 DispatchQueue.main.async { peer.send(.day(day)) }
             }
         case .wantUsage: PhoneUsage.shared.want(sessions: sessions()) { [weak peer] in peer?.post.usage($0) }
@@ -366,7 +376,9 @@ final class PhoneHub {
             }
             // One signature, one time.
             guard peer.used.insert(c.id).inserted else { return }
+            if action.needsProof { TaskQueue.shared.seen() }
             perform(action, id: c.id) { ok, text in peer.send(.result(id: c.id, ok: ok, text: text)) }
+        case .wantSince(let t): Self.since(t, sessions: sessions(), requests: requests()) { [weak peer] in peer?.send(.since($0)) }
         case .wantFound, .wantOldTalk: PhoneFind.answer(m, to: peer)
         }
     }
@@ -459,7 +471,11 @@ final class PhoneHub {
             }
         case .mark(let show, let text, let picture): ShowMarks.send(show: show, text: text, picture: picture, id: id, sessions: sessions, done: done)
         case .photo(let sid, let text, let picture): PromptPhoto.send(session: sid, text: text, picture: picture, id: id, sessions: sessions, done: done)
+        case .task(let c): let r = TaskQueue.shared.change(c); done(r.ok, r.said)
         case .openComputer, .closeComputer, .hand: computer(action, done: done)
+        case .fixChecks(let sid): FixChecks.ask(sid, among: sessions, id: id, done: done)
+        case .fixItself(let sid, let on): FixItself.shared.set(on, sid, among: sessions(), done: done)
+        case .merge(let sid, let what): PullMerge.shared.merge(what, session: sid, among: sessions(), id: id, done: done)
         case .stop(let sid): StopOne.stop(sid, among: sessions(), via: "phone", record: { Self.record($0, id: id) }, done: done)
         case .rewind(let sid, let point, let digest):
             guard let s = local(sid), Self.pointID(point) else { done(false, "That session has ended"); return }
@@ -544,6 +560,9 @@ extension PhoneHub {
         func belongs(to id: String) -> Bool { phone?.id == id || claimed?.id == id }
         private(set) lazy var post = PhonePost(backlog: { [weak self] in self?.pipe.backlog ?? 0 }, send: { [weak self] in self?.send($0) })
         private(set) lazy var pictures = PhonePictures(backlog: { [weak self] in self?.pipe.backlog ?? 0 }, send: { [weak self] in self?.send(.picture($0)) })
+        /// A road of their own: one document may wait for macOS to let AgentBar into its folder.
+        private(set) lazy var documents = PhonePictures(backlog: { [weak self] in self?.pipe.backlog ?? 0 }, send: { [weak self] in self?.send(.picture($0)) },
+                                                        load: { Works.shared.pieces(of: $0, done: $1) })
         /// The one conversation it has open.
         private var following: PhoneTalkFollow?
         func follow(_ f: PhoneTalkFollow?) { following?.stop(); following = f; f?.start() }

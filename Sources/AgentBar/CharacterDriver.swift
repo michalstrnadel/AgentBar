@@ -44,6 +44,9 @@ final class CharacterDriver {
     private var pollTimer: Timer?
     /// The next pointer read's wait: fast while the pointer is near a mark.
     private var pollInterval = CharacterDriver.farPoll
+    /// Whether any session waits on the person, for the conductor: it stands over the
+    /// rows while agents work, so `activity` alone does not say.
+    private var asking = false
     private var displayAsleep = false
     private var lastActive: Bool?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -51,6 +54,8 @@ final class CharacterDriver {
     /// Pointer reads: near the top of the screen, and anywhere else.
     static let nearPoll: TimeInterval = 0.1
     static let farPoll: TimeInterval = 0.5
+    /// In Low Power Mode a far pointer is looked for this seldom.
+    static let savingPoll: TimeInterval = 2
     /// How far below an anchor the fast poll starts, beyond the notice radius.
     static let nearBand = CharacterState.Timing.noticeRadius + 80
 
@@ -123,6 +128,11 @@ final class CharacterDriver {
         } else {
             a = .idle
         }
+        let asks = sessions.contains { $0.state.waitsOnHuman }
+        if asks != asking {
+            asking = asks
+            if conductor != nil { conductor!.state.asked(asks, now: Self.now); tick() }
+        }
         guard a != activity else { return }
         activity = a
         motion.state.activity(a, now: Self.now)
@@ -159,10 +169,12 @@ final class CharacterDriver {
             var c = motion
             c.state.conduct(look: nil, expression: nil, now: now)
             c.state.summon(now: now)
+            c.state.asked(asking, now: now)
             conductor = c
             conductorPublished = nil
         } else if wasUp, headers.isEmpty, var c = conductor {
             c.state.conduct(look: nil, expression: nil, now: now)
+            c.state.asked(false, now: now)
             if activity == .idle, motion.state.phase == .present, c.state.phase == .present {
                 motion = c
             }
@@ -174,9 +186,9 @@ final class CharacterDriver {
     }
 
     /// Where the conductor looks and the face it holds (`ConductorGaze`).
-    func aim(_ look: (x: Double, y: Double)?, expression: CharacterExpression?) {
+    func aim(_ look: (x: Double, y: Double)?, expression: CharacterExpression?, guise: CharacterGuise = .none) {
         guard conductor != nil else { return }
-        conductor!.state.conduct(look: look, expression: expression, now: Self.now)
+        conductor!.state.conduct(look: look, expression: expression, guise: guise, now: Self.now)
         tick()
     }
 
@@ -280,7 +292,8 @@ final class CharacterDriver {
             look = (toward, true)
         }
         // Reduce Motion does no tracking, so it never needs the fast read.
-        pollInterval = look.near && !Self.reduceMotion ? Self.nearPoll : Self.farPoll
+        pollInterval = look.near && !Self.reduceMotion ? Self.nearPoll
+            : motion.state.moments.saving ? Self.savingPoll : Self.farPoll
         motion.state.pointer(look.direction, now: Self.now)
         tick()
     }

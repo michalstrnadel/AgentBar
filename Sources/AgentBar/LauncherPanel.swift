@@ -58,7 +58,9 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     private(set) var handedFrom: String?
     /// The branch of a lane the launcher was opened in (`Lanes`): the hint names it,
     /// so the person sees where the new session will run before pressing Return.
-    private var lane: String?
+    private(set) var lane: String?
+    /// The field writes into the list of tasks (`LauncherPanel+Line`), and starts nothing.
+    private(set) var line: Line?
     private var shownAt = Date.distantPast
 
     // MARK: - Showing
@@ -80,6 +82,9 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// start is dropped and the usual first agent stays chosen — a link naming
     /// something that is not installed is not a reason to show nothing.
     func show(prefill: URLCommands.Prefill?, handedFrom: String? = nil, lane: String? = nil) {
+        // Words for the list are not words for a task to start now.
+        if line != nil { field?.stringValue = "" }
+        line = nil
         projects = Launcher.recentProjects(sessions: Self.sessions(),
                                            history: HistoryStore.cached())
         agents = Launcher.launchableAgents()
@@ -132,6 +137,31 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     }
 
     func close() { panel?.orderOut(nil) }
+
+    /// Only the field, for the list of tasks.
+    func show(writing l: Line, words: String) {
+        line = l
+        fromLink = false; armed = true; handedFrom = nil; lane = nil
+        shownAt = Date()
+        if panel == nil { build() }
+        field.stringValue = words
+        selectedSession = nil
+        rebuildRows()
+        refreshSessions()
+        syncHint()
+        centreOnActiveScreen()
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
+        panel?.makeFirstResponder(field)
+    }
+
+    /// The agent and the folder picked, for a task that waits.
+    var chosen: (Agent, String)? {
+        guard agents.indices.contains(chosenAgent), projects.indices.contains(chosenProject) else { return nil }
+        return (agents[chosenAgent], projects[chosenProject].cwd)
+    }
+
+    func say(_ s: String) { hint.stringValue = s }
 
     /// Closing on blur is what makes it a launcher rather than a window: it is
     /// either the thing you are doing or it is gone.
@@ -217,6 +247,9 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     private func rebuildRows() {
         projectRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         agentRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        projectRow.isHidden = line != nil
+        agentRow.isHidden = line != nil
+        guard line == nil else { fitToContent(); return }
         for (i, project) in projects.enumerated() {
             let b = pill(project.project, tag: i, action: #selector(chooseProject(_:)))
             b.toolTip = project.cwd
@@ -268,6 +301,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     /// that cannot be handed a prompt says so here rather than swallowing what you
     /// typed.
     func syncHint() {
+        if let line { hint.stringValue = lineHint(line); return }
         if let i = selectedSession, listed.indices.contains(i) {
             hint.stringValue = Self.jumpHint(listed[i]) + " · ↑ back to the task · esc closes"
             return
@@ -298,7 +332,8 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
         // move to ⌥↑↓; with none listed the arrows are the projects' as they were.
         let keys = [listed.isEmpty ? nil : "↓ jump to a session",
                     projects.count > 1 ? (listed.isEmpty ? "↑↓ project" : "⌥↑↓ project") : nil,
-                    agents.count > 1 ? "⇥ agent" : nil]
+                    agents.count > 1 ? "⇥ agent" : nil,
+                    mayLineUp && agent.takesPrompt ? "⌘⏎ next in line" : nil]
             .compactMap { $0 }
         hint.stringValue = text + (keys.isEmpty ? "" : " · " + keys.joined(separator: " · ")) + " · esc closes"
     }
@@ -318,6 +353,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     }
 
     @objc private func startFromField() {
+        if line != nil { lineUp(); return }
         guard armed else {
             // The first Return confirms you have seen it; a second, deliberate one
             // starts it. A Return inside the first second is the one that was
@@ -356,7 +392,7 @@ final class LauncherPanel: NSObject, NSWindowDelegate {
     private static func report(_ outcome: Launcher.Outcome, terminal: TerminalApp) {
         switch outcome {
         case .started:
-            return
+            NotificationCenter.default.post(name: Launcher.didStart, object: nil)
         case .copied:
             note("\(terminal.name) can't be handed a command",
                  "The command is on your clipboard — paste it in the window that just opened.")
@@ -390,8 +426,10 @@ final class KeyPanel: NSPanel {
 
     /// ⌘F: the same words, in what was said before.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "f"
-        else { return super.performKeyEquivalent(with: event) }
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return super.performKeyEquivalent(with: event) }
+        // ⌘⏎: in line, instead of now.
+        if event.keyCode == 36 { LauncherPanel.shared.lineUp(); return true }
+        guard event.charactersIgnoringModifiers == "f" else { return super.performKeyEquivalent(with: event) }
         LauncherPanel.shared.findOld()
         return true
     }
@@ -401,6 +439,7 @@ extension LauncherPanel: NSTextFieldDelegate {
     /// The pills by keyboard: ↑ and ↓ walk the projects, ⇥ and ⇧⇥ the agents. The
     /// field keeps the focus, so typing carries on where it was.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if line != nil { return false }
         func step(_ i: Int, _ by: Int, _ count: Int) -> Int { count == 0 ? i : (i + by + count) % count }
         // ⌥↑ and ⌥↓ arrive as paragraph moves, whatever their selector: read the key.
         if let e = NSApp.currentEvent, e.type == .keyDown, e.modifierFlags.contains(.option),

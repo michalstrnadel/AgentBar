@@ -51,6 +51,16 @@ import Testing
         return r
     }
 
+    /// The evening's word opened the morning after: all of that day, and none of this one.
+    @Test func yesterdayIsAWholeDayByItself() {
+        let h = [record("claude", "AgentBar", from: at(9, day: 6), to: at(11, day: 6)), record("claude", "Site", from: at(8), to: at(9))]
+        let end = PhoneSnapshot.endOfYesterday(Date(timeIntervalSince1970: at(10)), calendar)
+        #expect(end == at(0) - 1)
+        let d = PhoneSnapshot.yesterday(DayWrap.make(.today, history: h, ledger: [], now: end, calendar: calendar), calendar: calendar)
+        #expect(d.range == "yesterday" && d.sessions == 1 && d.agentSeconds == 7_200 && d.end == end)
+        #expect(d.projects.map(\.name) == ["AgentBar"] && !d.personaReason.contains("today"))
+    }
+
     @Test func anEmptyDayIsEmpty() {
         let w = DayWrap.make(.today, history: [], ledger: [], now: at(18), calendar: calendar)
         #expect(w.isEmpty)
@@ -244,8 +254,6 @@ import Testing
         #expect(w.receipt.toolsMeasured == 2)
         #expect(w.receipt.tools.map(\.name) == ["Bash", "Read", "Edit"])
         #expect(w.receipt.tools.first?.count == 7)
-        #expect(w.receipt.cost == 3.75)
-        #expect(w.receipt.costMeasured == 2)
         #expect(w.receipt.approvals == 2)
         #expect(w.receipt.denials == 1)
         // A stopped `ls` reached nothing: not a risk.

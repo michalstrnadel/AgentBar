@@ -33,6 +33,10 @@ final class PhonePush {
         /// Requests the island is to open for, by `LinkAsk.id`, and those it could not.
         var ring: Set<String> = []
         var unrung: Set<String> = []
+        /// What was said that way, for the phone's own list. As words, so in memory only.
+        var rang: [LinkPushNote] = []
+        /// Agents going round in circles that this phone was told of (`Notifier.stuckEvents`).
+        var stuck: [String: Notifier.StuckTold] = [:]
     }
 
     /// A request on the phone's own screen for this long has been seen.
@@ -54,6 +58,9 @@ final class PhonePush {
     private let pairings: PhonePairings
     private let file: URL?
     private var phones: [String: Phone] = [:]
+    /// The last day each phone was told is ready, over a restart too (`phone-days.json`).
+    private var days: [String: String] = [:]
+    private var addingUp = false
     private var problem = ""
     /// After a refusal only a person can mend.
     private var blockedUntil = Date.distantPast
@@ -84,6 +91,14 @@ final class PhonePush {
         let (s, _) = HistoryDigest.digest(HistoryStore.cached(), since: a, until: b)
         return s.isEmpty ? "" : HistoryDigest.headline(s)
     }
+    /// Today as Your Day has it. Reads transcripts, so it answers later.
+    var today: (@escaping (LinkDay) -> Void) -> Void = { done in
+        let buckets = CostLedger.shared.snapshot
+        DispatchQueue.global(qos: .utility).async {
+            let d = PhoneSnapshot.recap("today", buckets: buckets)
+            DispatchQueue.main.async { done(d) }
+        }
+    }
     /// The state a phone and the Settings page are shown has changed.
     var onChange: (() -> Void)?
 
@@ -92,6 +107,7 @@ final class PhonePush {
         if let d = file.flatMap({ try? Data(contentsOf: $0) }), let t = LinkProtocol.decode([String: [String: Bool]].self, d) {
             phones = t.mapValues { var p = Phone(); p.told = $0; return p }
         }
+        if let d = daysFile.flatMap({ try? Data(contentsOf: $0) }) { days = LinkProtocol.decode([String: String].self, d) ?? [:] }
     }
 
     /// Ready, or why not. For the phone and for Settings.
@@ -147,7 +163,12 @@ final class PhonePush {
         changed()
     }
 
-    func forget(_ id: String) { phones[id] = nil; save() }
+    /// Said again on every connection: the phone files a request once, and may not have
+    /// heard it the last time.
+    static let rangMost = 30
+    func rang(on id: String) -> [LinkPushNote] { phones[id]?.rang ?? [] }
+
+    func forget(_ id: String) { phones[id] = nil; save(); if days.removeValue(forKey: id) != nil { saveDays() } }
 
     /// Something may have moved. Coalesced; a look with no phone to tell costs nothing.
     func changed() {
@@ -169,6 +190,7 @@ final class PhonePush {
         let mine = pairings.all.filter { $0.wish != nil }
         guard !mine.isEmpty else { return }
         route.askRelay { [weak self] in self?.onChange?() }
+        if mine.contains(where: { dayDue($0, t) != nil }) { dayIsReady() }
         let away = isAway(), fleet = fleet(live, asked, t).warning(limits)
         let first = asked.min { $0.ts < $1.ts }.map(Self.id)
         for p in mine {
@@ -180,6 +202,7 @@ final class PhonePush {
                     tell(p, PhonePushWords.failed(s, discreet: w.discreet), t)
                 }
             }
+            stuck(p, w, live, here: here, away: away, t)
             allQuiet(p, w, live, here: here, away: away, t)
             activity(p, fleet.naming(first, key: LinkPushSeal.key(pairing: p.key)), here: here, away: away, t)
             widgets(p, fleet, here: here, t)
@@ -222,11 +245,33 @@ final class PhonePush {
             // told: whoever chose Always and leans back hears of it half a minute later.
             if !away, isLooking(r.sessionId) { continue }
             // The island opens for it: told, and without a banner to take back.
-            if rings { phones[p.id]?.told[id] = false; phones[p.id]?.ring.insert(id); continue }
+            if rings {
+                phones[p.id]?.told[id] = false; phones[p.id]?.ring.insert(id)
+                var note = PhonePushWords.waits(r, project: project, discreet: w.discreet).note; note.ts = t.timeIntervalSince1970
+                let rang = (phones[p.id]?.rang ?? []).filter { $0.ask != id } + [note]
+                phones[p.id]?.rang = rang.suffix(Self.rangMost)
+                continue
+            }
             phones[p.id]?.told[id] = true
-            tell(p, PhonePushWords.waits(r, project: project, discreet: w.discreet), t)
+            tell(p, PhonePushWords.waits(r, project: project, discreet: w.discreet, task: TaskQueue.shared.works(on: r.sessionId)), t)
         }
         if phones[p.id]?.told != before { save() }
+    }
+
+    /// Told once for one trouble. A phone that is looking has it on the row, and hears of it
+    /// after all when it leaves and the agent still goes round.
+    private func stuck(_ p: PhonePairing, _ w: LinkPushWish, _ live: [Session], here: Bool, away: Bool, _ t: Date) {
+        let may = !here && (!w.onlyAway || away) && sends(p, w.token, t)
+        let (post, over, told) = Notifier.stuckEvents(told: phones[p.id]?.stuck ?? [:], sessions: live) {
+            may && w.wantsStuck(project: PhonePushWords.project(of: $0), at: t)
+        }
+        phones[p.id, default: Phone()].stuck = told
+        if !over.isEmpty {
+            let since = phones[p.id]?.goneSince ?? t
+            phones[p.id]?.gone += over.map { "stuck|" + $0 }
+            phones[p.id]?.goneSince = since
+        }
+        for (s, x) in post { tell(p, PhonePushWords.stuck(s, x, discreet: w.discreet), t) }
     }
 
     private func allQuiet(_ p: PhonePairing, _ w: LinkPushWish, _ live: [Session], here: Bool, away: Bool, _ t: Date) {
@@ -236,6 +281,39 @@ final class PhonePush {
         guard let over, !here, w.wants(.quiet, project: "", at: t) else { return }
         let s = summary(over.since, over.until)
         if !s.isEmpty { tell(p, PhonePushWords.quiet(s), t) }
+    }
+
+    // MARK: - The day
+
+    private var daysFile: URL? { file?.deletingLastPathComponent().appendingPathComponent("phone-days.json") }
+    private func saveDays() {
+        guard let f = daysFile else { return }
+        FileManager.default.createFile(atPath: f.path, contents: LinkProtocol.encode(days), attributes: [.posixPermissions: 0o600])
+    }
+
+    /// The person set the hour themselves, so it comes at that hour: wherever they are and
+    /// also in the quiet hours. Not to a phone with the app open, and only for as long as
+    /// the time is right; the phone has its own word for when no Mac spoke.
+    private func dayDue(_ p: PhonePairing, _ t: Date) -> String? {
+        guard let w = p.wish, let day = w.dayDue(at: t), days[p.id] != day, !isLive(p.id), sends(p, w.token, t) else { return nil }
+        return day
+    }
+
+    private func dayIsReady() {
+        guard !addingUp else { return }
+        addingUp = true
+        today { [weak self] d in
+            guard let self else { return }
+            self.addingUp = false
+            let t = self.now()
+            for p in self.pairings.all {
+                guard self.enabled(), let day = self.dayDue(p, t) else { continue }
+                // An empty day is settled too, or it would be added up again every few seconds.
+                self.days[p.id] = day
+                self.saveDays()
+                if let said = PhonePushWords.day(d, on: day, discreet: p.wish?.discreet ?? true) { self.tell(p, said, t) }
+            }
+        }
     }
 
     func usageChanged(_ readings: [UsageCenter.Reading]) {
@@ -258,6 +336,15 @@ final class PhonePush {
         for p in pairings.all {
             let said = PhonePushWords.alarm(trip, sessions: live, discreet: p.wish?.discreet ?? true)
             if wanted(.alarm, p, project: said.note.project ?? "", away: away, t) { tell(p, said, t) }
+        }
+    }
+
+    /// A lined-up task stopped with nobody there to see it.
+    func task(_ q: QueuedTask) {
+        let t = now(), away = isAway()
+        guard begun, enabled() else { return }
+        for p in pairings.all where wanted(.failed, p, project: q.project, away: away, t) {
+            tell(p, PhonePushWords.task(q, discreet: p.wish?.discreet ?? true), t)
         }
     }
 
@@ -293,14 +380,15 @@ final class PhonePush {
         note.gone = phones[p.id]?.gone ?? []
         guard let payload = ApplePush.alert(note, category: said.category, thread: note.project ?? note.kind.rawValue, key: key) else { return }
         phones[p.id]?.gone = []; phones[p.id]?.goneSince = nil
-        let life: TimeInterval = note.kind == .failed || note.kind == .alarm || note.kind == .shown ? 4 * 3_600 : 3_600
+        // The phone speaks for itself soon after the window: what comes later would be twice.
+        let life: TimeInterval = note.day != nil ? 180 : note.kind == .failed || note.kind == .alarm || note.kind == .shown ? 4 * 3_600 : 3_600
         out(ApplePush(kind: .alert, token: w.token, environment: w.environment, payload: payload, expires: t.addingTimeInterval(life),
                       collapse: ApplePush.hashed(note.id, key: key)), p) { [weak self] later in
             guard let self, let later else { return }
             if let id = note.ask {
                 // Not told after all. If it still waits by then, the next look tells it.
                 if self.phones[p.id]?.told[id] == true { self.phones[p.id]?.told[id] = nil; self.save() }
-            } else if tries < 3 {
+            } else if tries < 3, note.day == nil || later <= 60 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + later) { [weak self] in
                     guard let self, self.enabled(), !self.isLive(p.id) else { return }
                     self.tell(p, said, self.now(), tries: tries + 1)
@@ -410,6 +498,7 @@ final class PhonePush {
 
     private func unheard(_ asks: Set<String>, _ id: String) {
         for a in asks where phones[id]?.told[a] == false { phones[id]?.told[a] = nil; phones[id]?.unrung.insert(a) }
+        phones[id]?.rang.removeAll { asks.contains($0.ask ?? "") }
         changed()
     }
 
@@ -472,6 +561,7 @@ extension LinkPushWish {
         w.gmtOffset = min(max(gmtOffset, -50_400), 50_400)
         w.quietFrom = quietFrom.map { min(max($0, 0), 1_439) }
         w.quietTo = quietTo.map { min(max($0, 0), 1_439) }
+        w.dayAt = dayAt.map { min(max($0, 0), 1_439) }
         w.mutedProjects = mutedProjects.filter { $0.count <= 200 }
         return w
     }

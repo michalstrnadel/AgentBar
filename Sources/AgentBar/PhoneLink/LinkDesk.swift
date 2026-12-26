@@ -133,6 +133,70 @@ struct LinkMac: Codable, Equatable {
     /// Why a page can only be shared with anyone who has the link, or nil.
     var mailBlock: String?
     var computers = LinkComputers()
+    /// Whether it answers `wantMachine`; nil from an older Mac, which does not know the word.
+    var details: Bool?
+}
+
+/// What keeps the Mac busy, and how it bears up, for the page that says so. `cpu` is a share
+/// of the whole Mac, 0 to 100 however many cores it has, and `agents`, `apps`, `more` and
+/// `rest` add up to it. Names of programs only, never what they were started with. What
+/// macOS does not tell an ordinary app is left out.
+struct LinkMachine: Codable, Equatable {
+    struct Taker: Codable, Equatable, Identifiable {
+        var id: String
+        /// The session it leads to; nil for an app, or where several share one process.
+        var session: String?
+        var name: String
+        var agent: String?
+        var cpu: Double
+        /// Bytes, as Activity Monitor counts them; compressed and swapped ones are in it.
+        var memory: Double?
+        /// The programs that used the most of it, the most first.
+        var parts: [Part]?
+        /// How many it stands for, when that is more than one.
+        var count: Int?
+    }
+    struct Part: Codable, Equatable { var name: String; var cpu: Double }
+    /// How busy it was on average over the minute that ended at `t`.
+    struct Moment: Codable, Equatable { var t: Double; var cpu: Double }
+    struct Memory: Codable, Equatable {
+        enum Pressure: String, Codable { case normal, high, critical }
+        var size: Double
+        var used: Double
+        var compressed: Double?
+        var swap: Double?
+        var pressure: Pressure?
+    }
+    struct Power: Codable, Equatable {
+        /// To empty on the battery, to full on the cable; nil while macOS works it out.
+        var seconds: Double?
+        var charging = false
+        var onBattery = false
+        /// Of the charger.
+        var watts: Double?
+        var cycles: Int?
+        /// Low Power Mode.
+        var saving = false
+    }
+    enum Heat: String, Codable { case normal, warm, hot, critical }
+
+    var ts: Double
+    var cores: Int?
+    var cpu: Double?
+    var agents: [Taker] = []
+    var apps: [Taker] = []
+    /// The apps left off the list, together.
+    var more: Taker?
+    /// macOS itself, other users, and what had ended before it could be seen.
+    var rest: Double?
+    /// The minutes since the one the phone has, oldest first.
+    var course: [Moment] = []
+    var memory: Memory?
+    /// What the rewind backups take of the disk, and when that was counted.
+    var backups: Double?
+    var backupsAt: Double?
+    var power: Power?
+    var heat: Heat?
 }
 
 /// One page or file from a dev server on the Mac, carried over the link.

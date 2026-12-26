@@ -67,6 +67,10 @@ struct LinkSnapshot: Codable, Equatable {
     var oldTalks: Bool?
     /// Whether it takes a picture with a prompt and with a new task. Nil from an older Mac.
     var takesPhotos: Bool?
+    /// What is lined up for the agents. Nil from a Mac that keeps no such list.
+    var tasks: LinkTasks?
+    /// Whether it adds up a year too. An older Mac would answer `wantDay("year")` with today.
+    var givesYear: Bool?
 
     var waiting: [LinkSession] { sessions.filter(\.waits) }
     var working: [LinkSession] { sessions.filter(\.works) }
@@ -111,10 +115,20 @@ struct LinkSession: Codable, Equatable, Identifiable, Hashable {
     var stop: String?
     /// Its branch's pull request, where the person lets the Mac ask (`PullRequests`).
     var pull: LinkPull?
+    /// It goes round in circles (`StuckWatch` on the Mac); nil when it does not, and from an
+    /// older Mac.
+    var stuck: LinkStuck?
 
     var waits: Bool { state == "permission" || state == "question" }
     var works: Bool { state == "thinking" || state == "tool" }
     var failed: Bool { state == "error" }
+}
+
+/// What an agent is stuck on, in the words of the Mac's own row.
+struct LinkStuck: Codable, Equatable, Hashable {
+    /// The same for as long as it is the same trouble.
+    var id: String
+    var text: String           // "Same test failed 6 times"
 }
 
 struct LinkAsk: Codable, Equatable, Identifiable, Hashable {
@@ -257,6 +271,34 @@ struct LinkDay: Codable, Equatable {
     var cost: Double?
     /// How many of `sessions` that is the cost of. Nil from a Mac that does not say.
     var costSessions: Int?
+    /// What the logs on the Mac say was used. Nil from an older Mac, and where nothing is known.
+    var spend: LinkSpend?
+    /// For a year: where the record begins, when it begins later than the year.
+    var since: Double?
+    /// For a year: days with any work on them.
+    var activeDays: Int?
+}
+
+/// Tokens, and dollars at the API's list prices where the model has one: an estimate, never
+/// what a plan bills. Whole cents, and every list adds up to the whole (`CostSummary`).
+struct LinkSpend: Codable, Equatable {
+    struct Part: Codable, Equatable {
+        var name: String
+        var tokens: Int
+        /// Nil when no token of it has a known price.
+        var cost: Double?
+        /// Those of the tokens no known price covers, so not in `cost`.
+        var unpriced: Int?
+    }
+    var all: Part
+    var activeDays: Int
+    /// One for each day of a week or a month, or month of a year, beside `LinkDay.bins`.
+    var bins: [Part] = []
+    var models: [Part] = []
+    var projects: [Part] = []
+    var agents: [Part] = []
+    /// For a year: the first day the logs still told of, when that is later than its start.
+    var since: Double?
 }
 
 struct LinkPoint: Codable, Equatable, Identifiable {
@@ -334,6 +376,15 @@ enum LinkAction: Codable, Equatable {
     case stop(session: String)
     /// A prompt with the person's own picture. Only for a Mac that `takesPhotos`.
     case photo(session: String, text: String, picture: Data)
+    /// Tells this session's agent which checks of its pull request failed. The Mac writes the
+    /// words, from what GitHub says at that moment.
+    case fixChecks(session: String)
+    /// The same without a tap, for this session only and a few times at most (`FixItself`).
+    case fixItself(session: String, on: Bool)
+    /// Merges the pull request of this session's branch, if it still is what was seen.
+    case merge(session: String, LinkMerge)
+    /// A change to the tasks lined up for the agents. Only for a Mac that sends `tasks`.
+    case task(LinkTaskChange)
 
     /// The ones that let something happen rather than stop it: they carry a
     /// signature made behind Face ID (`LinkSigning`). Deny, Stop and the cup do not,
@@ -341,10 +392,12 @@ enum LinkAction: Codable, Equatable {
     /// is an instruction, and is signed like one.
     var needsProof: Bool {
         switch self {
-        case .allow, .answer, .resume, .prompt, .rewind, .start, .type, .saveMemory, .share, .openComputer, .hand, .mark, .photo: return true
+        case .allow, .answer, .resume, .prompt, .rewind, .start, .type, .saveMemory, .share, .openComputer, .hand, .mark, .photo, .fixChecks, .merge: return true
         case .deny(_, _, let note): return !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .fixItself(_, let on): return on
         // Taking one back is a brake.
         case .control(_, let c): if case .cancel = c { return false } else { return true }
+        case .task(let c): return c.needsProof
         case .stopAll, .keepAwake, .keepAwakeOff, .keepAwakeExtend, .endDesk, .showDesk, .unshare, .closeComputer, .stop: return false
         }
     }
@@ -401,6 +454,16 @@ enum PhoneMessage: Codable, Equatable {
     /// stops looking, and so do other words. An older Mac skips both of these.
     case wantFound(words: String?)
     case wantOldTalk(LinkOldAsk)
+    /// What this session has published and written, answered with `works`. An older Mac is silent.
+    case wantWorks(session: String)
+    /// The person left before all of a document had come: the rest stays on the Mac.
+    case dropPicture(id: String)
+    /// What happened since then, when this phone last looked. Answered with `since`; an older
+    /// Mac skips it.
+    case wantSince(Double)
+    /// What keeps the Mac busy: answered with `machine` as `wantMac` is with `mac`. `since` is
+    /// the newest minute of `course` the phone has. Only for a Mac whose `mac` has `details`.
+    case wantMachine(since: Double?)
 }
 
 enum MacMessage: Codable, Equatable {
@@ -434,4 +497,11 @@ enum MacMessage: Codable, Equatable {
     /// Only after they were asked for.
     case found(LinkFound)
     case oldTalk(LinkOldTalk)
+    case works(LinkWorks)
+    case since(LinkSince)
+    /// Only after `wantMachine`.
+    case machine(LinkMachine)
+    /// The requests the island opened for on this phone, in place of a notification. Sent when
+    /// it connects, because nothing on the phone ran then that could have kept them.
+    case rang([LinkPushNote])
 }

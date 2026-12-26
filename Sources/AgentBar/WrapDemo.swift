@@ -99,6 +99,21 @@ enum WrapDemo {
                             now: range == .today ? end : end, calendar: calendar)
     }
 
+    /// What the made-up days came to: Claude with prices, and some Codex without.
+    static func spend(days: Int, now: Date, calendar: Calendar = .current) -> CostSummary {
+        var buckets: [CostLedger.Key: CostLedger.Bucket] = [:]
+        let midnight = calendar.startOfDay(for: now)
+        for d in 0..<days where d == 0 || d % 7 != 5 {
+            guard let at = calendar.date(byAdding: .day, value: -d, to: midnight) else { continue }
+            let day = CostLedger.dayString(at), k = d % 4 + 1
+            buckets[.init(day: day, provider: "Claude", model: "claude-opus-5-6", project: d % 3 == 0 ? "AgentBar" : "api")] =
+                .init(input: 90_000 * k, output: 210_000 * k, cacheWrite: 900_000 * k, cacheRead: 19_000_000 * k)
+            buckets[.init(day: day, provider: "Codex", model: "gpt-6-luna", project: "landing-site")] =
+                .init(input: 40_000 * k, output: 22_000 * k, cacheRead: 700_000 * k)
+        }
+        return .make(buckets, days: days, now: now, calendar: calendar)
+    }
+
     // MARK: - A made-up year
 
     /// 20 December 2026, 18:00 local: when the README's Wrapped was "made".

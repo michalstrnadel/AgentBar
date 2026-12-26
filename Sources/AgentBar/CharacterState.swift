@@ -126,6 +126,9 @@ struct CharacterState {
         var breath: Double = 0
         /// The landing's squash: 1 for its beat, 0 otherwise; -1 is a stretch.
         var squash: Double = 0
+        /// A scene's turn round itself, 0 to 1, and what it has on (`CharacterScenes`).
+        var turn: Double = 0
+        var guise = CharacterGuise.none
     }
 
     enum Phase: Equatable {
@@ -159,6 +162,8 @@ struct CharacterState {
     /// The conductor's held face, and the end of its nod's dip.
     private var conductFace: CharacterExpression?
     private var nodBackAt: Double?
+    /// What the conductor's eyes are, what they were, and when that changed.
+    private var conductGuise: (now: CharacterGuise, was: CharacterGuise, since: Double) = (.none, .none, 0)
     /// The last time something happened: an agent, or the pointer nearby.
     private var lastStir: Double
 
@@ -174,6 +179,8 @@ struct CharacterState {
     private var earnedHappy = false
     /// What AgentBar is up to, held and momentary (`CharacterCues` sets it).
     private(set) var moments = CharacterMoments()
+    /// A row under the conductor waits on the person: nothing plays over that.
+    private(set) var asked = false
 
     /// For the tests: how many blinks have started, and how many of them were doubles.
     private(set) var blinks = 0
@@ -305,7 +312,15 @@ struct CharacterState {
     /// The open island's header (`ConductorGaze`): where to look, as a direction from
     /// the eyes, and a face to hold meanwhile (a squint at a failed turn), nil for none.
     /// Only a picture of what already happened; it never moves anything but the eyes.
-    mutating func conduct(look: (x: Double, y: Double)?, expression: CharacterExpression?, now: Double) {
+    /// A `guise` (the greeting of an agent with a face of its own) comes and goes at the
+    /// bottom of a blink.
+    mutating func conduct(look: (x: Double, y: Double)?, expression: CharacterExpression?,
+                          guise: CharacterGuise = .none, now: Double) {
+        if guise != conductGuise.now {
+            advance(to: now)
+            conductGuise = (guise, conductGuise.now, now)
+            if !reduceMotion { blinkStart = now; queuedBlinkAt = nil }
+        }
         if expression != conductFace {
             advance(to: now)
             conductFace = expression
@@ -363,7 +378,7 @@ struct CharacterState {
     }
 
     /// Stop all came on or was lifted. Paused, the face is its own still flat lines;
-    /// lifted, they open with a blink.
+    /// lifted, they open with a blink, or with the look out a tripwire left it (`.duck`).
     mutating func paused(_ on: Bool, now: Double) {
         advance(to: now)
         guard on != moments.paused else { return }
@@ -396,6 +411,23 @@ struct CharacterState {
     mutating func tired(_ on: Bool, now: Double) {
         advance(to: now)
         moments.tired = on
+    }
+
+    /// Low Power Mode: lids a quarter down, slower blinks and no looking about.
+    mutating func saving(_ on: Bool, now: Double) {
+        advance(to: now)
+        guard on != moments.saving else { return }
+        moments.saving = on
+        if on { stopGlance(now: now) }
+    }
+
+    /// The conductor's: a request in the rows it stands over came, or the last went.
+    /// It cuts short whatever plays, at once.
+    mutating func asked(_ on: Bool, now: Double) {
+        advance(to: now)
+        guard on != asked else { return }
+        asked = on
+        if on { moments.interrupt() }
     }
 
     /// Night: sleepy after three minutes rather than ten.
@@ -439,6 +471,7 @@ struct CharacterState {
     /// the end of a moment. Safe to call late — a display that slept for an hour wakes
     /// to the right state.
     mutating func advance(to now: Double) {
+        moments.dropStale(now: now)
         // Phases first, looped: a long gap can carry a settle straight through the
         // slide-in to present.
         var guardSteps = 0
@@ -555,7 +588,7 @@ struct CharacterState {
         p.expression = expression(at: now)
         if phase == .present, [.idle, .curious, .caffeinated, .wide].contains(p.expression) {
             p.lid = asleep(at: now) ? .asleep : sleepy(at: now) ? .sleepy
-                : moments.tired && !moments.caffeinated ? .heavy : .open
+                : heavy ? .heavy : .open
         }
         if !reduceMotion {
             let g = gazeValue(now)
@@ -574,7 +607,14 @@ struct CharacterState {
             if let s = squashAt, now >= s, now < s + Timing.squashFor { p.squash = 1 }
             if let sq = overlay?.squash { p.squash = sq }
         }
-        p.slide = slideValue(now)
+        p.slide = overlay?.slide ?? slideValue(now)
+        p.turn = overlay?.turn ?? 0
+        if let g = overlay?.guise {
+            p.guise = g
+        } else if overlay == nil, phase == .present, !moments.paused {
+            let g = conductGuise
+            p.guise = !reduceMotion && now < g.since + CharacterScenes.swap ? g.was : g.now
+        }
         return p
     }
 
@@ -661,11 +701,13 @@ struct CharacterState {
 
     /// Caffeinated, paused or with a drag in hand, it does not get sleepy.
     private var canTire: Bool { !moments.caffeinated && !moments.paused && !moments.dragging }
+    /// Near a limit or in Low Power Mode, and not kept awake.
+    private var heavy: Bool { (moments.tired || moments.saving) && !moments.caffeinated }
     private var sleepyAfter: Double { moments.night ? Timing.nightSleepyAfter : Timing.sleepyAfter }
 
     /// A moment plays only over the character's own idle face: not mid-handover, not
     /// over the happy landing, never while paused.
-    private var canPlayMoment: Bool { phase == .present && happyUntil == nil && !moments.paused }
+    private var canPlayMoment: Bool { phase == .present && happyUntil == nil && !moments.paused && !asked }
 
     /// Openness at `now` from the blink in progress.
     func openness(at now: Double) -> Double {
@@ -693,7 +735,7 @@ struct CharacterState {
 
     private func glancesAllowed(_ now: Double) -> Bool {
         !reduceMotion && !looking && !sleepy(at: now) && happyUntil == nil
-            && moments.current == nil && !moments.paused && !moments.menuOpen && !moments.dragging
+            && moments.current == nil && !moments.paused && !moments.saving && !moments.menuOpen && !moments.dragging
     }
 
     private func gazeValue(_ now: Double) -> (x: Double, y: Double) { gaze.value(at: now) }
@@ -711,7 +753,7 @@ struct CharacterState {
             queuedBlinkAt = t + Timing.blinkLength + Timing.doubleBlinkGap
         }
         let wait = random(sleepy(at: now) ? Timing.sleepyBlinkEvery : Timing.blinkEvery)
-        nextBlinkAt = t + wait * (moments.tired && !moments.caffeinated ? Timing.tiredBlinkFactor : 1)
+        nextBlinkAt = t + wait * (heavy ? Timing.tiredBlinkFactor : 1)
     }
 
     private mutating func doubleBlink(at t: Double) {
@@ -723,9 +765,11 @@ struct CharacterState {
     }
 
     /// Down and in place: the earned landing gets its ^ ^ and the squash, any other a
-    /// double blink.
+    /// double blink. After a long run the stars are the landing's face (`.starry`).
     private mutating func land(at t: Double, now: Double) {
-        if earnedHappy {
+        if earnedHappy, moments.pending == .starry, !reduceMotion {
+            earnedHappy = false
+        } else if earnedHappy {
             earnedHappy = false
             happyUntil = t + Timing.happyFor
             squashAt = reduceMotion ? nil : t

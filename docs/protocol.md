@@ -29,12 +29,14 @@ locks. All timestamps (`ts`) are Unix seconds.
   mods.d/      one JSON per Claude Code session the AgentBar mod sees (writer: the mod; reader: frontends)
   mods/        installed copy of the AgentBar Claude Code mod, and its config.json (writer: frontends)
   stops.d/     one JSON per session the person stopped by itself (writer: frontends; reader: hooks; mode 0700). See "stops.d"
+  tasks.d/     what the person lined up for the agents: tasks.json and their photos (AgentBar only; mode 0700)
   prompts.d/   one JSON per session with a prompt from the paired iPhone waiting (writer: frontends; reader: the mod; mode 0700)
   memory-backups/  an agent's instruction file as it was before the paired iPhone changed it, newest 60 (writer: the app; mode 0700)
   shows/       what agents showed the person: a picture and a json each, 40 at most, a week at most (writer: the app; mode 0700)
   marks/       pictures the person sent or drew on from the iPhone, for the agent they were for: 40 at most, a week at most (writer: the app; mode 0700)
   shows/in/    requests of `agentbar show` and their answers (writer: the CLI and the app; see "shows/in")
   shares/      config and process note of pages being shared right now (writer: the app; mode 0700). Internal
+  phone-days.json  the last day each paired iPhone was told is ready, so it is said once (writer: the macOS app; 0600). Internal
   phone-told.json  which requests the paired iPhone was notified of, by id, so a restart does not say it twice (writer: the macOS app; 0600). Internal
   desks/       one JSON and one socket per background session (writer: the desk's own process; mode 0700). See docs/desk.md
   computers/   one-use computers: asks/ (writer: `agentbar computer`), answers/ (writer: the app), <id>/ what came out (mode 0700)
@@ -927,6 +929,25 @@ skill with its own effort, or `/model` and `/effort` in the terminal go before t
 saved anywhere, so a `--resume` starts without them. Claude Code's own status line, its
 compaction and subagents that inherit do not know of them.
 
+## tasks.d — what the person lined up
+
+`tasks.d/tasks.json` (0600, folder 0700) is AgentBar's own: written whole and renamed into
+place, read once at start. **No other program may write it**; to give an agent work from
+outside, run the agent. `photos/` beside it holds one small picture per task that has one.
+
+`{"version": 1, "tasks": […]}`. A file of a newer version is left as it is, and nothing is
+lined up until AgentBar is updated. One that cannot be read is moved to
+`tasks.json.unreadable` and nothing in it is started.
+
+A task goes `waiting` → `handing` → `working` ⇄ `needsYou` → `done` or `failed`. **`handing`
+is on the disk, with a new random token, before anything is handed over**, and the token is the
+proof afterwards: a new session's `desks/<id>/desk.json` carries it as `task`, and a running
+Claude Code session acknowledges it as `prompt_ack` (the id in `prompts.d/`). After a crash
+or restart a task found in `handing` is `working` if its proof is there. Without one it is
+`unsure`: AgentBar never hands it over a second time by itself, removes the leftover
+`prompts.d` file with that token, and asks the person.
+
+
 ## The iPhone link: memory, log, machine, preview
 
 The messages are `PhoneMessage` and `MacMessage` in `PhoneLink/LinkModels.swift`, their
@@ -939,10 +960,26 @@ types in `LinkDesk.swift`. What the types do not say:
   answered with `takesChanges` again, and that with a whole `snapshot`; for the other two the
   phone asks for the screen or the talk again. A phone that never says it gets the whole each
   time, and a Mac that does not know the word ignores it.
+- `rang` comes after a phone's `push`: the requests for which this Mac opened its Dynamic Island
+  in place of a notification, as notes, the last 30. The same ones come on every connection
+  until AgentBar on the Mac is started again; the phone files each once.
+- `wantOldTalk` takes a found conversation's id, or `s|` and a session's id.
 - A session's `controls` (`LinkControls`) are what can be changed about it now; none means
   nothing can. `efforts` and `models` come from the session, so a phone shows them as they
   are and sends one back (`control`). The `result` says only that the session took it: what
   is so, what waits and how the last one ended is in the next `controls`.
+- A session's `pull` says how its pull request stands, and what a phone may do about it. No
+  `fix` means its agent cannot be asked (`fixChecks`, `fixItself`). `merge` takes `number`, `url`,
+  `head` and `base` as they were in the `pull` on screen, and is offered only with `mayMerge` and
+  `ready`. An older Mac sends none of these, and then nothing is offered.
+- `snapshot.tasks` (`LinkTasks.swift`) is the whole line, in its order; none means the Mac keeps
+  no line, and a phone then offers none. `held` is a sentence for the person, `asks` says that
+  it wants their word (`goOn` without an id), and `refills` has the Unix second each agent's
+  limit refills, only where its provider states one. A state or a `when` the phone does not
+  know reads as `unknown` and is shown, not guessed. `task` changes it: `add`, `edit` (with the
+  `rev` it was read at; an older one is refused), `move`, `again` and `goOn` are signed,
+  `takeBack` and `clear` are not, and the answer is a `result`. `ref` in a draft is the phone's own name for it: the same one twice is
+  one task. A time is an absolute Unix second, so a change of time zone moves nothing.
 - `wantMemories` is answered with `memories`, everywhere first, then project by project as
   last used. Empty while `snapshot.memoryAllowed` is false. `wantMemory(id)` is answered with
   `memory`; `missing` says why there is no text. `saveMemory` sends the whole new text and the
@@ -954,6 +991,25 @@ types in `LinkDesk.swift`. What the types do not say:
 - `wantMac` is answered with `mac` at once and then every 5 seconds until 15 have passed since
   the last `wantMac`. A page that stays open asks again every 10; one that closes just stops.
   A dev server's `title` comes with the answer after the one that first names its port.
+- `wantDay(range)` is answered once with `day`: "today", "week" (the last seven days), "month"
+  (the last thirty) and, where the snapshot has `givesYear`, "year" and "yesterday". A Mac
+  without `givesYear` answers an unknown range with today, so a phone does not ask it. `spend`
+  is what the logs say was used: whole cents at API list prices, `unpriced` for the tokens no
+  known price covers, and `bins` (days, or months of a year), `models`, `projects` and `agents`,
+  each of which adds up to `all`. It is absent from an older Mac. A year has no files, lines or
+  longest task; `since` is where its record begins, and a project's `sessions` are days there.
+- `push` may carry `dayAt`, minutes since midnight on the phone's clock: when the person wants to
+  hear that their day is ready. The Mac says it within ten minutes of that or not at all, once
+  a day, never of an empty one, as a `quiet` note with `day` set to the date.
+- `wantMachine(since)` is answered with `machine` as `wantMac` is with `mac`: at once (after the
+  second a first measure takes), then every 5 seconds until 15 have passed. Ask only a Mac whose
+  `mac` has `details: true`; an older one is silent. All processor figures are shares of the whole
+  Mac, 0 to 100 on any number of cores, and `agents`, `apps`, `more` and `rest` add up to `cpu`. An
+  agent has its own process, everything under it, and what was left running in its project with
+  no parent; a program that ended counts for the one that ran it. `rest` is macOS, other
+  users and what nobody could be asked about. A `session` is missing where several share one
+  process. Names of programs only, never paths or arguments. `course` has the minutes after
+  `since`, at most 180; keep them and send the newest `t` with the next ask.
 - `wantUsage` is answered once with `usage` (`LinkUsageDetail.swift`): a page that stays open
   asks again. The Mac works it out off its main thread, from what it already keeps, and gives
   the same answer to everybody for 30 seconds. A `span` with `used` is a limit from its start to
@@ -981,9 +1037,33 @@ types in `LinkDesk.swift`. What the types do not say:
   computer, nil stops (`LinkTrail.swift`). The pictures and files it names come through
   `wantPicture`, by the ids `computer/<id>/step/<picture>` and `computer/<id>/file/<n>`: a
   picture while the computer is open, a file until AgentBar quits.
+- `wantWorks(session)` is answered with `works` (`LinkWorks.swift`): the `artifacts` the session
+  published and the `files` it finished, newest first, at most 60 of each; empty for a session the
+  Mac does not know and for one in the cloud. Ask again for a newer one. An artifact is its
+  `url`, `title` and `ts`; one whose address does not pass `LinkWorks.artifact` is dropped by
+  both sides. A file has an `id` that means something only to this Mac, `name`, the `folder` it
+  is in (its name, no path), `kind`, `bytes`, `ts`, and `gone` when it is no longer there. A
+  `kind` the phone does not know is shown as a file. Its bytes come through `wantPicture` by the
+  id `work/<id>/<n>`, in pieces, on a road of their own beside the pictures; `error` says why not.
+  `n` is the phone's, another each time it asks, so that pieces of an asking it gave up are not
+  taken for the next one's.
+- `dropPicture(id)` says that nobody waits for these pieces any more. What is already on its way
+  may still come. An older Mac ignores both messages: the phone then shows no documents, and
+  the pictures come as before.
 - `holds(computer)`, unsigned, says the person is about to use its screen: for five seconds
   its agent waits. `LinkComputer.yours` is true meanwhile. A Mac that does not know either
   message ignores it, and the phone then shows no steps.
+- `wantSince(moment)` is answered once with `since` (`LinkSince.swift`): what was finished, went
+  wrong and waits since then. `done`, `wrong`, `waits` and `files` count everything; `items` are
+  the ones with a name, the newest first. The Mac's own "While You Were Away…" is made of the
+  same (`SinceFacts.swift`), and `sentences` words it on both sides. The phone keeps the moment
+  it last had the app open, per Mac, and asks after ten minutes or more. An older Mac does not
+  answer, and the phone then shows nothing.
+- A session's `stuck` (`id`, `text`) is there while it goes in circles
+  ([stuck-agents.md](stuck-agents.md)). The `id` stays the same for the same trouble. A phone asks
+  to be notified with `stuck` in its wish, beside `kinds`, because an older Mac could not read a
+  kind it does not know. The note is of the kind `failed` with `stuck` set, its `id` is
+  `stuck|` and the session, and it is taken back when the agent gets on.
 
 ## shows/in — a picture for the person
 
@@ -1319,7 +1399,7 @@ in a linked worktree; `mount` is the disk's mount point when that is not the hom
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`, `clean`, `control`), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`, `clean`, `control`, `fix`, `merge`), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
 frozen), `unstoppable`, or for a stop of one session (`stops.d`) `session` and `agent`
@@ -1329,7 +1409,7 @@ instead; for `resume`: `thawed`, `pausedFor` (ms); for `trip`:
 never a decoy's value), `rule`, `action` (`refused`, `paused`); for `tamper`: `file`
 (`~/<config>`), `agent`, `change` (`removed`: nothing of AgentBar's is left in it;
 `edited`: its entries differ from what the installer wrote); for `prompt` (from the paired
-iPhone): `session`, `text` (its first 300 characters), and for a new task started from it
+iPhone): `session`, `text` (its first 300 characters), `queued` when it waited in line (`via` is `mac` for one written there), and for a new task started from it
 `started` (the agent), with `session` empty and `top` its folder; for `awake`: `change`; for
 `memory` (an agent's instruction file or note changed from the paired iPhone): `file`
 (`~/.claude/CLAUDE.md`), `top` (its project, `""` for one that holds everywhere) and
@@ -1339,7 +1419,12 @@ others): `port`, `change` (`started`, with `minutes` and `limited`; `ended`, wit
 (`ended`), `desk`, `session`, `agent`. A `prompt` typed at one, or that started one, has `desk`
 too; for `computer` (a one-use computer): `change`, and `why` it ended; for `clean` (rewind's
 backups cleaned): `projects` (stores deleted), `points`, `bytes` freed: counts, never a path; for `control` (a
-running agent's effort, model or conversation): `session`, `agent`, `change` ("Asked for high effort"). A frontend that cannot seal (the CLI on Linux) leaves the
+running agent's effort, model or conversation): `session`, `agent`, `change` ("Asked for high effort"); for `fix` (failing
+checks): `session`, `agent`, `change` (`on` and `off` for the switch, `asked` for each time an agent
+was told), and with `asked` also `pull` (its address), `number`, `commit` and `itself` (`true` when
+the switch did it, with `via: "auto"`); for `merge` (from the paired iPhone): `pull`, `number`,
+`commit`, `base`, `method`, `session` and `outcome` (`merged`, or `unknown` when GitHub took it and
+had not merged it yet, or did not answer). A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1354,7 +1439,7 @@ A ledger reader names each row by what it records — `decision`, or the event �
 holds an event row to its kind: one this version does not know, one whose `detail`
 says another kind, or a `rewind` without `to`, a `trip` without `wire` or `action`,
 a `tamper` without `file` or `change`, a `prompt` without `session` or `text`, an
-`awake` without `change`, a `memory` without `file` or `change`, a `control` without `session` or `change`,
+`awake` without `change`, a `memory` without `file` or `change`, a `control` or a `fix` without `session` or `change`, a `merge` without `pull` or `commit`,
 a `share` without `port` or `change`, a `clean` without `points` or `bytes`, is a gap in what the record proves (partial),
 never a break. `agentbar ledger verify --json` carries the counts as `kinds`.
 

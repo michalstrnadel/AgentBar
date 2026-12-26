@@ -26,6 +26,8 @@ struct DeskRecord: Codable, Equatable {
     var pidStart: Double = 0
     var exited: Int?
     var endedAt: Double?
+    /// The lined-up task it was started for (`QueuedTask.token`).
+    var task: String?
 }
 
 /// Everything a desk's process needs, handed to it on its standard input.

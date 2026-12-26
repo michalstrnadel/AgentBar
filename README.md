@@ -60,6 +60,9 @@ put you, says when you will run out at this rate, and who spent the window.
 - **When nothing runs, AgentBar's own character keeps watch.** It sits in the menu bar
   item and the resting island, blinks, follows the pointer, and gets sleepy after a
   long quiet. Pick white, lime or your system accent in Settings ▸ General.
+  Now and then something earns a short scene: stars for eyes when a long run lands
+  clean, `>_` when you start a task from the launcher, once round itself when a usage
+  limit is back, a peek from above after a tripwire. A request ends any of them at once.
 - **Open the island and it conducts.** A slim band over the rows holds its eyes. They
   point at the request waiting on you, else at the row under the pointer, and its face
   reacts to what just happened: a nod when a turn ends, a squint when one fails, a
@@ -75,7 +78,13 @@ put you, says when you will run out at this rate, and who spent the window.
   marked), the stops and trips that hit it, its approvals and its cost.
 - **While You Were Away…** — since you left, overnight or the last 24 hours: what
   finished, failed or waits on you, what your rules answered, what tripped, what it
-  cost. `agentbar away` prints the same.
+  cost. It begins with at most three sentences, and the iPhone app opens with the same ones.
+  `agentbar away` prints the numbers.
+- **Going in circles** — when an agent fails the same test again and again, or repeats the same
+  few steps, its row says so ("Same test failed 6 times"), on the Mac and the iPhone, with
+  **Stop** beside it. Waiting for CI, long builds and subagents do not count
+  ([what does](docs/stuck-agents.md)). Claude Code and Codex. A notification while you are away
+  is a switch in Settings ▸ Notifications.
 - **Protection** (Settings, and `agentbar doctor --protection`) — for each agent,
   what a stop, rewind, tripwires and decoy secrets cover, and where a call still
   gets through, with the fix. If something removes AgentBar's hooks, it says so and
@@ -186,9 +195,10 @@ with a CLI for Linux.
 | Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
 | The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
 | Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
+| ⌘↩ in the launcher, or right-click a session ▸ **What Comes Next…** | **Line up tasks.** Agents take them one after another: next in line, at a time tonight, or when the limit refills. One at a time in a folder, each started once, and the line stops and says why when one fails or waits on you. Claude Code with AgentBar's mod and any agent in the background can go on in the same conversation; the others start each task as a new one. **Tasks** in the menu shows them all |
 | **Search Old Conversations…** in the menu or the island's ⋯, or ⌘F in the launcher | One field over everything you and your agents said on this Mac, in any project: which project, which agent, when, and the line. Click one to read it there. Accents and capitals do not matter, and likely secrets are covered |
 | A session whose branch has a pull request | A quiet **PR #123** on its row, with draft, open, merged, closed or checks failing on its page. A click opens it. Off until you switch on **Settings ▸ General ▸ Show each branch's pull request**; needs GitHub's `gh`, signed in |
-| **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, the cost |
+| **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, and the estimated spend if you include it |
 | Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
 | **Your Day ▸ Year** (or `open agentbar://year`) | **AgentBar Wrapped 2026** plays in the window, with the Agent Arena; Share saves it as a 9:16 video |
 | `agentbar statusline --install` | A line under Claude Code's prompt naming the *other* sessions that wait on you |
@@ -497,7 +507,7 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   downloaded, checked against the running app's own signing certificate, and
   installed automatically once nothing is waiting on you and you have stepped away.
   Switch it off in Settings ▸ General to install from **Check for Updates…** instead.
-- **Take a break** — the island's ⋯ ▸ **Extras** holds two small games
+- **Take a break** — the island's ⋯ ▸ **Extras** holds three small games
   and **the Office**, every session at its own desk.
   **Space Bugs** is an arcade shooter: Clawd against a formation of bugs, with a
   score, a best and a few tokens to catch. It steps aside the moment an agent needs
@@ -508,6 +518,11 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   bugs a round, enough hits to go on, a perfect round for a bonus; Game A flies one
   at a time, Game B two. Aim with the pointer and click, or the arrows and Space. It
   steps aside for your agents exactly like Space Bugs.
+  **Dirt Loop** is the third: AgentBar's own character on a motocross bike, hills, jumps
+  and pits, against the clock. Up is gas, Down brakes, Left and Right shift its weight,
+  which lifts the front wheel on the ground and turns the bike over in the air. A flip
+  landed takes a second off, a fall costs two and goes back to the last flag at once.
+  Six tracks with three stars each, and one that never ends.
 - **Release notes where you'll look for them** — **Settings ▸ What's New** has the
   notes of the update on offer before it installs, and of every release that arrived
   since you last looked, marked **New**. After an update the menu offers
@@ -546,6 +561,8 @@ thirty days.
   on you), **your prompts**, **the longest run**, **the busiest hour** and **where
   the work went**. Flat paper and ink — the agents' colours
   appear on their bars and nowhere else.
+- **What it cost**, for the day, week, month or year: an estimate at API list prices, not
+  what a plan bills. The same figure as on the Usage Report and on the iPhone.
 - **Honest numbers, as everywhere in AgentBar**: working time comes from Claude
   Code's own transcript (every prompt and every step is stamped; a silence of more
   than five minutes inside a turn is waiting, not work) or, for other agents, from
@@ -556,7 +573,8 @@ thirty days.
 - **Share it**: **Copy** (⌘C) puts the card on the clipboard; **Share** saves it
   as a story (1080 × 1920) or square PNG, saves it building itself as a 6-second MP4
   or a looping GIF, or hands it to the share sheet. **Project names stay out of
-  everything you export** unless you tick **Include Project Names** in that menu.
+  everything you export** unless you tick **Include Project Names** in that menu, and the
+  cost unless you tick **Include Estimated Spend**.
 - It never opens by itself. It builds once when it opens, then holds still — a click
   or Space builds it again, Esc closes — and Reduce Motion shows it finished.
 - **A week or a month is a skyline**: a column a day, as tall as that day's agent
@@ -565,7 +583,7 @@ thirty days.
   the same recap as a till slip — tool calls by name, what you approved and denied,
   what your rules answered and auto mode stopped, the riskiest command that was
   stopped (read off the ledger's first 60 characters, so its reach is a lower
-  bound), the cost where the Claude Code mod measured it, and the decision record's
+  bound), the estimated spend if you include it, and the decision record's
   chain head with whether it still verifies.
 - **Crossed paths**: when two sessions edit the same file within ten minutes, Your
   Day says so ("Codex and Claude both edited auth.swift, 4 min apart"), and while
@@ -658,7 +676,7 @@ the agents are done.
 
 ## Take a break
 
-Two small games live in the island, under ⋯ ▸ **Extras**. They
+Three small games live in the island, under ⋯ ▸ **Extras**. They
 open only when you ask, pause the moment you click elsewhere, and step aside the
 instant an agent needs you.
 
@@ -1227,8 +1245,11 @@ the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 AgentBar for iPhone is in a closed test for now. It shows your agents, lets you allow with
 Face ID, deny, stop one or all and rewind, and can prompt a session or start one in the
 background. You can change an agent's model and effort, read what it changed line by line,
-send it a photo and search old conversations. The Dynamic Island says who waits and what for,
-and AgentBar on Apple Watch shows it on your wrist, where you can deny and stop but never allow.
+open the documents it wrote and the artifacts it published, send it a photo and search old
+conversations. Line up tasks for the night, and what you write while an agent works waits its
+turn where you can see it. Or talk: say it, pause, and the answer is read to you. Every
+notification stays in one list, and Stats adds up a day, a week, a month or a year. The
+Dynamic Island says who waits and what for, and AgentBar on Apple Watch shows it on your wrist, where you can deny and stop but never allow.
 The Mac's side is in this release and off: **Settings ▸ iPhone App**. It listens to nothing
 until you switch it on there. In the test? [docs/iphone.md](docs/iphone.md). What protects it:
 [SECURITY.md](SECURITY.md#the-iphone-app). Without it, the pushes above reach any phone.
@@ -1246,7 +1267,8 @@ Three more switches on the same page, all off by default, ask for Gemini CLI's q
 quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
 accounts), each with the login that tool stored on this Mac, never refreshed and never
 sent anywhere else. **Show each branch's pull request** in Settings ▸ General, off by default,
-asks GitHub through your own `gh` ([SECURITY.md](SECURITY.md#pull-requests)). **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
+asks GitHub through your own `gh`, and only a merge you hold a button for on your iPhone changes
+anything there ([SECURITY.md](SECURITY.md#pull-requests)). **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
 network only once you switch them on.
 Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook

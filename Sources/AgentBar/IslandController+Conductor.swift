@@ -13,6 +13,8 @@ extension IslandController {
         var frame: CharacterFrame?
         /// What each row was last time, for what changed (`ConductorGaze.cues`).
         var seen: [String: Session.State] = [:]
+        /// Every session and request seen while the band was up: each is greeted once.
+        var known: Set<String> = []
         var reaction: (reaction: ConductorGaze.Reaction, start: Double)?
         var stepWork: DispatchWorkItem?
         var nodWork: DispatchWorkItem?
@@ -107,6 +109,7 @@ extension IslandController {
         conductorRun.darting = nil
         // What is on screen as the panel opens is the starting point, not news.
         conductorRun.seen = Dictionary(visibleSessions.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+        conductorRun.known.formUnion(visibleSessions.map(\.id) + requests.map(\.identity))
         character.conduct(conductorSink) { [weak self] frame in
             guard let self else { return }
             let snapped = frame.map(CharacterArt.islandFrame)
@@ -146,14 +149,32 @@ extension IslandController {
     func conductorObserve() {
         guard conductorRun.up else { return }
         let rows = visibleSessions.map { (id: $0.id, state: $0.state) }
-        let cues = ConductorGaze.cues(from: conductorRun.seen, to: rows)
+        let cues = conductorFarCues() + ConductorGaze.cues(from: conductorRun.seen, to: rows).map(conductorGreeting)
+        conductorRun.known.formUnion(rows.map(\.id) + requests.map(\.identity))
         conductorRun.seen = Dictionary(rows.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
         // The weightiest thing that happened, one at a time.
+        // Of two of the same weight the first: a request known to reach far.
         if let best = cues.map(ConductorGaze.reaction(for:)).max(by: { $0.priority < $1.priority }) {
             react(best)
         }
         updateDarting()
         conductorAim()
+    }
+
+    /// A start, as the greeting when it is a session's first and its agent has one.
+    private func conductorGreeting(_ cue: ConductorGaze.Cue) -> ConductorGaze.Cue {
+        guard case .started(let id) = cue, !conductorRun.known.contains(id),
+              let agent = visibleSessions.first(where: { $0.id == id })?.agentID,
+              let guise = ConductorGaze.greeting(agent) else { return cue }
+        return .arrived(id, guise)
+    }
+
+    /// Requests that came since the last look and reach far, on the rows they are in.
+    private func conductorFarCues() -> [ConductorGaze.Cue] {
+        requests.filter { r in
+            !conductorRun.known.contains(r.identity) && visibleSessions.contains { $0.id == r.sessionId }
+                && BlastRadius.severity(of: BlastRadius.chips(for: r, cwd: r.cwd)) >= .high
+        }.map { .farReaching($0.sessionId) }
     }
 
     /// A tripwire fired (`EventsIngest`): startled, then a look at the row whose
@@ -262,10 +283,12 @@ extension IslandController {
         }
         // Rounded to what reads as a different look, so a still pointer sends nothing.
         let where_ = look.map { "\(Int(($0.x * 12).rounded())),\(Int(($0.y * 12).rounded()))" } ?? "-"
-        let sent = "\(where_)|\(String(describing: expression))"
+        // Nobody is greeted while somebody waits.
+        let guise = aim?.why == .waiting ? .none : reaction?.reaction.guise ?? .none
+        let sent = "\(where_)|\(String(describing: expression))|\(guise)"
         guard sent != conductorRun.sent else { return }
         conductorRun.sent = sent
-        character.aim(look, expression: expression)
+        character.aim(look, expression: expression, guise: guise)
     }
 
     /// The point on the panel the eyes go to for a row: where the pointer is along a

@@ -309,10 +309,11 @@ enum WeightReader {
                   let info = payload["info"] as? [String: Any],
                   let t = info["total_token_usage"] as? [String: Any]
             else { continue }
-            let cached = t["cached_input_tokens"] as? Int ?? 0
-            out = Weight(input: max(0, (t["input_tokens"] as? Int ?? 0) - cached),
+            // What was written to the cache is inside the input as well.
+            let cached = t["cached_input_tokens"] as? Int ?? 0, written = t["cache_write_input_tokens"] as? Int ?? 0
+            out = Weight(input: max(0, (t["input_tokens"] as? Int ?? 0) - cached - written),
                          output: t["output_tokens"] as? Int ?? 0,
-                         cacheWrite: t["cache_write_input_tokens"] as? Int ?? 0,
+                         cacheWrite: written,
                          cacheRead: cached,
                          source: "codex-rollout")
         }

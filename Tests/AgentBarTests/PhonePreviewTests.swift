@@ -207,6 +207,13 @@ private final class DevServer: @unchecked Sendable {
         #expect(!m.previewAllowed)
     }
 
+    /// macOS then repeats an old answer, and there was no figure at all.
+    @Test func theLoadIsThereAlsoWhenAskedOften() {
+        PhoneMachine.rest()
+        for _ in 0 ..< 40 { _ = CPULoad.ticks() }
+        #expect(PhoneMachine.read(ports: [], previewAllowed: false, shareBlock: nil).cpu != nil)
+    }
+
     @Test func aPortBelongsToOneSession() throws {
         func s(_ id: String, _ project: String) throws -> Session {
             let u = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(id).json")

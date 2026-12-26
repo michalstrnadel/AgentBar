@@ -453,6 +453,13 @@ enum WrapRenderer {
             out.append(Tile(caption: "Changed", value: "+" + S.grouped(w.linesAdded), detail: detail, color: S.added,
                             second: ("−" + S.grouped(w.linesRemoved), S.removed)))
         }
+        // What it would have cost on the API. The words that say it is no bill come
+        // first, so they are the last to go when the line is short.
+        if let s = w.spend, s.hasData {
+            let tokens = "\(UsageCenter.compact(s.tokens)) tokens"
+            out.append(Tile(caption: "Estimated spend", value: s.spent, detail: "at API prices, not your bill" + (s.spent == tokens ? "" : " · " + tokens),
+                            color: S.ink))
+        }
         // Trust: what was decided, and what auto mode stopped on its own — beside
         // your answers, never in the figure: nobody asked you about those.
         let decided = w.waits.answered + w.waits.byRules
@@ -504,7 +511,7 @@ enum WrapRenderer {
                             detail: forAgents ? "for your agents" : "by Keep Mac Awake", color: S.ink))
         }
         if let p = w.projects.first {
-            let rest = w.projects.dropFirst().map(\.name)
+            let rest = w.projects.dropFirst().prefix(2).map(\.name)
             let detail = rest.isEmpty
                 ? (p.seconds > 0 ? HistoryDigest.duration(p.seconds) : "\(p.sessions) session\(p.sessions == 1 ? "" : "s")")
                 : "then " + rest.joined(separator: ", ")

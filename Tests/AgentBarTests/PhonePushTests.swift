@@ -120,6 +120,25 @@ import Testing
         #expect(apple.got[1].value(forHTTPHeaderField: "apns-priority") == "5")
     }
 
+    @Test func anAgentInCirclesIsToldOnceAndOnlyToWhoAsked() throws {
+        var s = try session("s1", "tool")
+        s.stuck = Stuck(kind: .test, count: 5, id: "test|1")
+        // A phone from before does not ask for it.
+        let old = try engine(wish())
+        old.sessions = { [s] }; old.begin(); old.look()
+        #expect(apple.got.isEmpty)
+        let p = try engine(wish { $0.stuck = true; $0.discreet = true })
+        p.sessions = { [s] }
+        p.begin(); p.look(); p.look()
+        #expect(apple.got.count == 1)
+        let n = try note(0)
+        #expect(n.kind == .failed && n.stuck == true && n.id == "stuck|s1" && !n.body.contains("test"))
+        s.stuck = nil
+        p.look(); clock.now += 2; p.look()
+        #expect(apple.kinds() == ["alert", "background"])
+        #expect(try note(1).gone == ["stuck|s1"])
+    }
+
     @Test func aRestartTellsNothingTwice() throws {
         let s = try session("s1", "permission"), r = try request()
         for _ in 0 ..< 2 {
@@ -480,6 +499,9 @@ import Testing
         let state = try #require(try aps(1)["content-state"] as? [String: Any]), id = asked[0].fileName + "|" + asked[0].identity
         #expect(state["ask"] as? String == LinkPushSeal.hashed(id, key: LinkPushSeal.key(pairing: phone.key)) && state["wants"] as? String == "command")
         #expect(!String(decoding: apple.got[1].httpBody ?? Data(), as: UTF8.self).contains("swift test"))
+        // Nothing on the phone could keep it, so it is told of it on connecting; also once settled.
+        asked = []; p.look()
+        #expect(p.rang(on: "phone").map(\.ask) == [id] && p.rang(on: "phone")[0].ts == clock.now.timeIntervalSince1970 && p.rang(on: "nobody").isEmpty)
         // Later the counts go out again, without a sound.
         clock.now += 13 * 60; p.look()
         #expect(try aps(2)["alert"] == nil)
@@ -493,7 +515,7 @@ import Testing
         p.begin(); p.look()
         for _ in 0 ..< 200 where apple.got.count < 2 { try await Task.sleep(for: .milliseconds(10)); p.look() }
         #expect(apple.kinds() == ["liveactivity", "alert"])
-        #expect(try note(1).ask == r.fileName + "|" + r.identity)
+        #expect(try note(1).ask == r.fileName + "|" + r.identity && p.rang(on: "phone").isEmpty)
     }
 
     @Test func aPhoneThatDidNotChooseItIsNotRung() throws {
@@ -596,5 +618,70 @@ import Testing
         let f = dir.appendingPathComponent("old.json")
         try Data(old.utf8).write(to: f)
         #expect(PhonePairings(file: f).all.first?.id == "p")
+    }
+
+    // MARK: - The day
+
+    /// 1_800_000_000 is 08:00 in Greenwich on 15 January 2027.
+    private func dayEngine(at minute: Int = 480, _ d: LinkDay = SpendTests.day(), _ change: (inout LinkPushWish) -> Void = { _ in }) throws -> PhonePush {
+        let p = try engine(wish { $0.dayAt = minute; $0.kinds = []; change(&$0) })
+        p.today = { $0(d) }
+        p.begin()
+        return p
+    }
+
+    @Test func theDayIsSaidOnceAlsoOverARestart() throws {
+        let p = try dayEngine()
+        p.look(); clock.now += 30; p.look()
+        #expect(apple.kinds() == ["alert"])
+        let n = try note(0)
+        #expect(n.kind == .quiet && n.day == "2027-01-15" && n.title == "Your day is ready")
+        #expect(n.body == "3 h 12 min of agent work in 9 sessions, over $14.20 at API prices so far")
+        // Gone before the phone would say it itself.
+        #expect(apple.got[0].value(forHTTPHeaderField: "apns-expiration") == "1800000180")
+        try dayEngine().look()
+        #expect(apple.got.count == 1)
+        clock.now += 86_400 - 30
+        p.look()
+        #expect(apple.got.count == 2)
+        #expect(try note(1).day == "2027-01-16")
+    }
+
+    @Test func theDayComesAtItsHourAndNoOther() throws {
+        for minute in [481, 469] { try dayEngine(at: minute).look() }
+        #expect(apple.got.isEmpty)
+        try dayEngine(at: 471).look()
+        #expect(apple.got.count == 1)
+        // By the phone's clock, not the Mac's, and never over midnight.
+        #expect(wish { $0.dayAt = 600; $0.gmtOffset = 7_200 }.dayDue(at: clock.now) == "2027-01-15")
+        #expect(wish { $0.dayAt = 1_439; $0.gmtOffset = -8 * 3_600 - 60 }.dayDue(at: clock.now) == "2027-01-14")
+        #expect(wish { $0.dayAt = 1_439; $0.gmtOffset = -8 * 3_600 }.dayDue(at: clock.now) == nil)
+    }
+
+    @Test func noDayWithoutWorkOrWithoutTheWish() throws {
+        var empty = SpendTests.day(); empty.agentSeconds = 30
+        try dayEngine(at: 480, empty).look()
+        for (w, live) in [(wish(), false), (wish { $0.dayAt = 480; $0.mutedUntil = 1_900_000_000 }, false), (wish { $0.dayAt = 480 }, true)] {
+            let p = try engine(w)
+            p.today = { _ in Issue.record("nobody asked") }
+            p.isLive = { _ in live }
+            p.begin(); p.look()
+        }
+        #expect(apple.got.isEmpty)
+    }
+
+    /// The person chose the hour, so neither the Mac being in use nor quiet hours hold it back.
+    @Test func theChosenHourWinsAndDiscreetSaysNoMoney() throws {
+        let p = try dayEngine { $0.quietFrom = 0; $0.quietTo = 1_000; $0.discreet = true }
+        p.isAway = { false }
+        p.look()
+        #expect(try note(0).body == "3 h 12 min of agent work in 9 sessions so far")
+    }
+
+    @Test func anOldPhoneAsksForNoDay() throws {
+        let old = LinkProtocol.encode(wish())
+        #expect(!String(decoding: old, as: UTF8.self).contains("dayAt"))
+        #expect(LinkProtocol.decode(LinkPushWish.self, old)?.dayAt == nil)
+        #expect(wish { $0.dayAt = 9_000 }.checked?.dayAt == 1_439)
     }
 }

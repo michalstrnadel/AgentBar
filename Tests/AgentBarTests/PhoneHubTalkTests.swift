@@ -29,6 +29,12 @@ import Testing
         func said(_ id: String) async throws -> String? { try await phone.until { if case .result(id, false, let t) = $0 { t } else { nil } } }
         #expect(try await said("1") == "Not confirmed with Face ID")
         #expect(try await said("2")?.contains("Turn on prompts") == true)
+        // A task in line is no way around either: it is a prompt that goes later.
+        let line = LinkAction.task(.add(LinkTaskDraft(text: "go", agent: "claude", project: "x")))
+        try phone.act(line, id: "3", signed: false)
+        try phone.act(line, id: "4", signed: true)
+        #expect(try await said("3") == "Not confirmed with Face ID")
+        #expect(try await said("4")?.contains("prompts") == true)
         phone.mac.close()
         #expect(hub.connected.isEmpty)
     }

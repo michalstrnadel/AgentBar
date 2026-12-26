@@ -9,9 +9,9 @@ import Cocoa
 /// eyes at rest are 12 × 20 pills (radius 6) centred at x 37 and 63, y 46.
 enum CharacterArt {
     static let viewBox = NSSize(width: 100, height: 80)
-    static let body = NSRect(x: 14, y: 0, width: 72, height: 80)
-    static let bodyCorner: CGFloat = 18
-    static let eyeHomes: [CGPoint] = [CGPoint(x: 37, y: 46), CGPoint(x: 63, y: 46)]
+    static let body = CharacterPaths.body
+    static let bodyCorner = CharacterPaths.bodyCorner
+    static let eyeHomes = CharacterPaths.eyeHomes
     static let eyeHeight: CGFloat = 20
 
     /// The brand lime: the body in the menu bar's Color mode, or wherever the person
@@ -75,6 +75,9 @@ enum CharacterArt {
         f.face.squash = step(frame.face.squash, 0.01)
         f.face.length = step(frame.face.length, unit)
         f.slide = step(frame.slide, unit / Double(slideDistance))
+        // A fiftieth of a turn moves an eye by about a pixel.
+        f.turn = step(frame.turn, 0.02)
+        f.guise = snapped(frame.guise) { step($0, unit) }
         f.openness = min(1, step(frame.openness, unit / Double(eyeHeight)))
         return f
     }
@@ -102,10 +105,12 @@ enum CharacterArt {
                              ink: CharacterColor = CharacterColor.chosen) -> NSImage {
         let body: NSColor? = ink != .white ? ink.ink : color ? lime : nil
         let key = MenuKey(frame: frame, body: body == nil ? nil : (ink != .white ? ink.cacheKey : "lime"))
-        if let hit = menuBarCache[key] { return hit }
+        if let hit = cacheLock.withLock({ menuBarCache[key] }) { return hit }
         let image = drawMenuBarImage(frame, body: body)
-        if menuBarCache.count >= cacheLimit { menuBarCache.removeAll(keepingCapacity: true) }
-        menuBarCache[key] = image
+        cacheLock.withLock {
+            if menuBarCache.count >= cacheLimit { menuBarCache.removeAll(keepingCapacity: true) }
+            menuBarCache[key] = image
+        }
         return image
     }
 
@@ -124,19 +129,15 @@ enum CharacterArt {
             ctx.translateBy(x: 50, y: 0)
             ctx.scaleBy(x: 1 / sq.squareRoot(), y: sq)
             ctx.translateBy(x: -50, y: 0)
-            ctx.addPath(bodyPath(length: CGFloat(face.length)))
+            let shape = bodyPath(length: CGFloat(face.length), hem: hem(of: frame.guise))
+            ctx.addPath(shape)
             ctx.setFillColor((body ?? .black).cgColor)
             ctx.fillPath()
             // The eyes, clipped to the body so a slide leaves through its top edge.
-            ctx.addPath(bodyPath(length: CGFloat(face.length)))
+            ctx.addPath(shape)
             ctx.clip()
-            if color {
-                ctx.setFillColor(NSColor.black.cgColor)
-            } else {
-                ctx.setBlendMode(.destinationOut)
-                ctx.setFillColor(NSColor.black.cgColor)
-            }
-            drawEyes(face, openness: frame.openness, lift: CGFloat(frame.slide) * menuBarSlide, in: ctx)
+            drawFace(frame, face, slide: menuBarSlide, half: self.body.width / 2,
+                     pen: Pen(mark: color ? .black : nil, ground: body ?? .black), sheet: false, in: ctx)
             return true
         }
         image.isTemplate = !color
@@ -159,7 +160,7 @@ enum CharacterArt {
     private static func eyes(_ frame: CharacterFrame, ink: CharacterColor, scale s: CGFloat,
                              canvas size: NSSize, slide: CGFloat) -> NSImage {
         let key = IslandKey(frame: frame, ink: ink.cacheKey, scale: s)
-        if let hit = islandCache[key] { return hit }
+        if let hit = cacheLock.withLock({ islandCache[key] }) { return hit }
         let colour = ink.ink
         let face = frame.face.sanitized
         let image = NSImage(size: size, flipped: true) { _ in
@@ -167,13 +168,15 @@ enum CharacterArt {
             // The eyes' resting pair centred on the canvas.
             ctx.translateBy(x: size.width / 2 - 50 * s, y: size.height / 2 - 46 * s)
             ctx.scaleBy(x: s, y: s)
-            ctx.setFillColor(colour.cgColor)
-            drawEyes(face, openness: frame.openness, lift: CGFloat(frame.slide) * slide, in: ctx)
+            drawFace(frame, face, slide: slide, half: size.width / s / 2 - 1,
+                     pen: Pen(mark: colour, ground: nil), sheet: true, in: ctx)
             return true
         }
         image.accessibilityDescription = "AgentBar"
-        if islandCache.count >= cacheLimit { islandCache.removeAll(keepingCapacity: true) }
-        islandCache[key] = image
+        cacheLock.withLock {
+            if islandCache.count >= cacheLimit { islandCache.removeAll(keepingCapacity: true) }
+            islandCache[key] = image
+        }
         return image
     }
 
@@ -181,71 +184,27 @@ enum CharacterArt {
 
     /// Images already drawn, by snapped frame. A blink is the same few frames every
     /// time, and handing a surface the image it had before lets AppKit reuse what it
-    /// rendered rather than drawing the paths again. Main thread only.
+    /// rendered rather than drawing the paths again. The app draws on the main thread, the
+    /// tests on several, so the lock is held around the dictionaries, never while drawing.
     /// `body` nil is the template image; otherwise which colour the body was filled with.
     private struct MenuKey: Hashable { let frame: CharacterFrame; let body: String? }
     private struct IslandKey: Hashable { let frame: CharacterFrame; let ink: String; let scale: CGFloat }
+    private static let cacheLock = NSLock()
     private static var menuBarCache: [MenuKey: NSImage] = [:]
     private static var islandCache: [IslandKey: NSImage] = [:]
     private static let cacheLimit = 256
 
-    // MARK: - Paths (view box, y down)
+    // MARK: - Paths (`CharacterPaths`)
 
-    static func bodyPath(length: CGFloat = 0) -> CGPath {
-        let p = CGMutablePath()
-        let r = bodyCorner
-        let bottom = body.maxY + length
-        p.move(to: CGPoint(x: body.minX, y: body.minY - 1))
-        p.addLine(to: CGPoint(x: body.maxX, y: body.minY - 1))
-        p.addLine(to: CGPoint(x: body.maxX, y: bottom - r))
-        p.addArc(center: CGPoint(x: body.maxX - r, y: bottom - r), radius: r,
-                 startAngle: 0, endAngle: .pi / 2, clockwise: false)
-        p.addLine(to: CGPoint(x: body.minX + r, y: bottom))
-        p.addArc(center: CGPoint(x: body.minX + r, y: bottom - r), radius: r,
-                 startAngle: .pi / 2, endAngle: .pi, clockwise: false)
-        p.closeSubpath()
-        return p
+    static func bodyPath(length: CGFloat = 0, hem: CGFloat = 0) -> CGPath { CharacterPaths.bodyPath(length: length, hem: hem) }
+    static func scallops(_ p: CGMutablePath, from right: CGFloat, to left: CGFloat, low: CGFloat, depth: CGFloat) {
+        CharacterPaths.scallops(p, from: right, to: left, low: low, depth: depth)
     }
-
-    /// Both eyes, in the context's current fill colour and blend mode. `lift` is the
-    /// slide, units upward.
-    static func drawEyes(_ face: CharacterFace, openness: Double, lift: CGFloat, in ctx: CGContext) {
-        for (eye, home) in zip([face.left, face.right], eyeHomes) {
-            drawEye(eye, home: CGPoint(x: home.x, y: home.y - lift), openness: CGFloat(openness), in: ctx)
-        }
+    static func drawEyes(_ face: CharacterFace, openness: Double, lift: CGFloat, turn: Double = 0,
+                         half: CGFloat = body.width / 2, in ctx: CGContext) {
+        CharacterPaths.drawEyes(face, openness: openness, lift: lift, turn: turn, half: half, in: ctx)
     }
-
-    /// One eye: a rounded rectangle, its top cut flat by the lid, an arc cut up into it
-    /// from below, squashed by the blink about the middle of what is left, tilted about
-    /// its centre. Y grows downward.
     static func drawEye(_ e: CharacterFace.Eye, home: CGPoint, openness: CGFloat, in ctx: CGContext) {
-        let w = CGFloat(e.width), h = CGFloat(e.height)
-        let c = CGPoint(x: home.x + CGFloat(e.dx), y: home.y - CGFloat(e.dy))
-        let rect = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-        let lidY = rect.minY + CGFloat(e.topLid) * h
-        // The blink squashes the part of the eye the lid leaves, about its middle.
-        let mid = (lidY + rect.maxY) / 2
-        ctx.saveGState()
-        ctx.translateBy(x: c.x, y: c.y)
-        ctx.rotate(by: -CGFloat(e.tilt) * .pi / 180)
-        ctx.translateBy(x: -c.x, y: -c.y)
-        ctx.translateBy(x: 0, y: mid)
-        ctx.scaleBy(x: 1, y: max(0.02, min(1, openness)))
-        ctx.translateBy(x: 0, y: -mid)
-        // The lid: nothing above its edge.
-        ctx.clip(to: CGRect(x: rect.minX - 1, y: lidY, width: w + 2, height: rect.maxY - lidY + 1))
-        // The arc from below: everything but an ellipse rising from the bottom edge.
-        if e.bottomCurve > 0.001 {
-            let ry = CGFloat(e.bottomCurve) * h
-            let arc = CGMutablePath()
-            arc.addRect(rect.insetBy(dx: -2, dy: -2))
-            arc.addEllipse(in: CGRect(x: c.x - w * 0.46, y: rect.maxY - ry, width: w * 0.92, height: ry * 2))
-            ctx.addPath(arc)
-            ctx.clip(using: .evenOdd)
-        }
-        let r = min(CGFloat(e.radius), w / 2, h / 2)
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
-        ctx.fillPath()
-        ctx.restoreGState()
+        CharacterPaths.drawEye(e, home: home, openness: openness, in: ctx)
     }
 }

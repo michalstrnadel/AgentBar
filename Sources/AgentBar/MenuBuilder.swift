@@ -42,6 +42,8 @@ enum MenuBuilder {
                         menu.addItem(note)
                         if let lane = laneItem(for: s) { menu.addItem(lane) }
                     }
+                    // It goes round in circles: said, and stopping it a click away.
+                    for line in [stuckItem(for: s, controller: controller), stuckStopItem(for: s)].compactMap({ $0 }) { menu.addItem(line) }
                     if let desk = DeskMenu.shared.item(for: s) {
                         desk.submenu?.delegate = controller
                         menu.addItem(desk)
@@ -52,6 +54,11 @@ enum MenuBuilder {
                     }
                     let more = PageShareMenu.items(for: s, ports: AgentPortsCache.shared.ports(for: s)) + [PullOpener.item(for: s), ShowMenu.item(for: s)].compactMap { $0 }
                     for line in more { line.indentationLevel = 1; menu.addItem(line) }
+                    if let works = WorksMenu.item(for: s) {
+                        works.submenu?.delegate = controller // hold live refresh while it is open
+                        works.indentationLevel = 1
+                        menu.addItem(works)
+                    }
                 }
                 let sessionRequests = requests.filter { $0.sessionId == s.id }
                 // Cloud rows get no approval affordances: there is no local hook a
@@ -133,6 +140,10 @@ enum MenuBuilder {
         newTask.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
         if LauncherPanel.shortcutEnabled { newTask.toolTip = KeyCombo.launch.display }
         menu.addItem(newTask)
+        for item in TaskMenu.shared.items() {
+            item.submenu?.delegate = controller // hold live refresh while it is open
+            menu.addItem(item)
+        }
 
         // Open
         let openParent = NSMenuItem(title: "Open", action: nil, keyEquivalent: "")

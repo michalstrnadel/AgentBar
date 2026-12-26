@@ -83,7 +83,7 @@ final class EventsIngest {
     /// how to say (it is still removed: the file was read, and a newer AgentBar will
     /// have written its own row).
     static func row(_ fact: [String: Any], id: String) -> DecisionLedger.Record? {
-        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control"].contains(kind)
+        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge"].contains(kind)
         else { return nil }
         var r = DecisionLedger.Record()
         let ms = (fact["ts"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
@@ -121,10 +121,23 @@ final class EventsIngest {
         case "trip":
             let wire = f["wire"] as? String ?? "tripwire"
             return "Tripwire \(wire)" + ((f["action"] as? String).map { " · \($0)" } ?? "")
+        case "prompt" where f["queued"] != nil:
+            return (f["started"] == nil ? "Lined-up prompt sent" : "Lined-up task started") + (f["via"] as? String == "phone" ? " from the iPhone: " : ": ")
+                + String(ApprovalRequest.oneLine(f["text"] as? String ?? "").prefix(80))
         case "prompt":
             return (f["started"] == nil ? "Prompt" : "Task started") + " from the iPhone: " + String(ApprovalRequest.oneLine(f["text"] as? String ?? "").prefix(80))
         case "control":
             return (f["change"] as? String ?? "Changed") + " in " + (f["agent"] as? String ?? "an agent") + (f["via"] as? String == "phone" ? " from the iPhone" : "")
+        case "fix":
+            let who = f["agent"] as? String ?? "an agent", number = (f["number"] as? NSNumber)?.stringValue ?? "?"
+            switch f["change"] as? String {
+            case "on": return "\(who) may be asked to fix failing checks by itself"
+            case "off": return "\(who) is no longer asked to fix failing checks by itself"
+            default: return "Asked \(who) to fix the checks of PR #\(number)" + (f["itself"] as? Bool == true ? " by your switch" : " from the iPhone")
+            }
+        case "merge":
+            return (f["outcome"] as? String == "merged" ? "Merged" : "Asked GitHub to merge") + " PR #\((f["number"] as? NSNumber)?.stringValue ?? "?") into "
+                + (f["base"] as? String ?? "its branch") + " from the iPhone"
         case "awake":
             return "Keep Mac Awake from the iPhone: " + (f["change"] as? String ?? "")
         case "memory":

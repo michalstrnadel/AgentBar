@@ -294,7 +294,7 @@ final class IslandController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.sayHello() }
         // The game is a panel that pauses the instant it loses the keyboard, which is
         // what happens when you go to look at it. CONTRIBUTING lists it.
-        // `-bool true` opens Take a break; `hunt` opens Bug Hunt.
+        // `-bool true` opens Take a break; `hunt` opens Bug Hunt, `dirt` Dirt Loop.
         let debugGame = UserDefaults.standard.string(forKey: "islandGameDebug").flatMap(GameChoice.init)
             ?? (UserDefaults.standard.bool(forKey: "islandGameDebug") ? .spaceBugs : nil)
         if let debugGame, placement == .current {

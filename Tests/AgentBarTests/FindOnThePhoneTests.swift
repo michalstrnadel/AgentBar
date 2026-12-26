@@ -13,7 +13,7 @@ import Testing
         let phone = PhoneOnAPipe(), pairings = PhonePairings(file: file)
         pairings.add(phone.pairing)
         let hub = PhoneHub(pairings: pairings, port: 0)
-        hub.adopt(phone.mac); phone.connect()
+        hub.adopt(phone.mac, fromRelay: phone.pairing.id); phone.connect()
         #expect(try await phone.until { if case .pong = $0 { true } else { nil } } == true)
         phone.say(.wantFound(words: "ko")); phone.say(.wantFound(words: "kosik"))
         let f = try #require(try await phone.until { if case .found(let f) = $0, f.done, f.words == "kosik" { f } else { nil } })

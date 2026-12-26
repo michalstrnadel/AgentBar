@@ -5,15 +5,22 @@ import Foundation
 /// tightened for prose: an instruction file that says "token: see the docs" holds no
 /// token, and one marked by mistake cannot be edited from the phone.
 enum SecretMask {
-    static let cover = "[hidden secret]"
+    static let cover = LinkWorks.cover
 
     static func holds(_ s: String) -> Bool { mask(s) != s }
 
-    static func mask(_ s: String) -> String {
+    /// Only what is a key or a credential by its form. For a page: its code and the pictures
+    /// inside it are full of long random words, and must stay whole.
+    static func maskKnown(_ s: String) -> String {
         var out = s
         for r in known { out = replace(r, in: out) { _, _ in cover } }
         // The word before the credential stays, so the line still says what it was.
         for r in credentials { out = replace(r, in: out) { m, t in t.substring(with: m.range(at: 1)) + cover + t.substring(with: m.range(at: 3)) } }
+        return out
+    }
+
+    static func mask(_ s: String) -> String {
+        var out = maskKnown(s)
         out = replace(named, in: out) { m, t in
             let value = t.substring(with: m.range(at: 3))
             guard isValue(value, assigned: t.substring(with: m.range(at: 2)).contains("=")) else { return nil }

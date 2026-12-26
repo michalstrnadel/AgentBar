@@ -107,6 +107,10 @@ enum Launcher {
 
     // MARK: - Starting it
 
+    /// Posted on the main queue once a terminal took a task from the launcher; the
+    /// character reacts to it (`CharacterCues`).
+    static let didStart = Notification.Name("AgentBar.launcherDidStart")
+
     @discardableResult
     static func start(_ task: Task, terminal: TerminalApp) -> Outcome {
         guard let argv = argv(for: task), let shell = shellCommand(for: task) else {

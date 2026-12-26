@@ -3,6 +3,124 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+## 1.79.0 - 2026-12-26
+
+### Added
+- **iPhone: a notification centre**, the bell beside the settings gear. Every notification that came
+  to the phone is there once: also silent ones, ones you swiped away, and requests that opened the
+  Dynamic Island instead. What still waits is on top, the rest by day, and a tap goes where the
+  notification goes. Filter by what waits, what went wrong, an agent or a project. When an agent
+  is gone from the Mac, its line opens the old conversation where there is one. It keeps
+  60 days on this iPhone only, and replaces **Recently** in the notification settings. The old
+  conversations and what the island said need 1.79.0 on the Mac too.
+- **iPhone: Stats, where Today was.** Pick today, a week, a month or a year at the top and the
+  whole page follows: how long agents worked and when, what it cost, who you were, what got
+  done and what you answered. Tap the cost for the days, models and projects behind it.
+  A year needs 1.79.0 on the Mac.
+- **What it cost, in Your Day, on the Mac and the iPhone.** An estimate at API prices, not your
+  bill. It stays off every picture you share until you switch on **Include Estimated Spend**,
+  or **Show the cost** on the iPhone.
+- **Codex has an estimate in dollars too**, from OpenAI's published prices, everywhere Claude
+  has one. A model OpenAI lists no price for still shows tokens and is left out of the sum.
+- **iPhone: "Your day is ready"**, one notification in the evening with how long your agents
+  worked. A tap plays the story. Off until you say yes on Stats or in **Settings ▸ What and
+  when**, where you set the time. A day with nothing in it says nothing.
+- **Dirt Loop, a third game for your break, on the Mac and the iPhone.** Ride a bike over hills
+  against the clock: gas, brake, and your weight back or forward to lift the front wheel, land on
+  both, or turn a flip. A flip takes a second off, a fall adds two and puts you back at the last
+  flag at once. Six tracks with three stars each, and Infinite Loop, which goes on until you fall.
+  On the iPhone it is played with two thumbs, or with one and by tilting the phone. Like the
+  others, it steps aside the moment an agent needs you.
+- **iPhone: find any note your agents keep.** One row above the notes, which stays there as you
+  scroll, picks who reads them and where they hold (everywhere, one project, or changed this
+  week), and searches names, first lines, projects and paths, with or without accents.
+- **iPhone: Take a break is at the top left** in every place, with every game one tap
+  away and your best scores.
+- **iPhone: what keeps your Mac busy.** Tap the card with processor, memory and disk on the Mac
+  tab. Your agents come first, each with the builds, tests and servers it runs, then the other
+  apps, with processor and memory for each. 100% is the whole Mac, so the rows add up. Below:
+  the last three hours, memory, disk and what the rewind backups take of it, battery and
+  charger, heat and uptime. Tap an agent to get to it. It is measured only while you look, and
+  a program is sent by its name, never with what it was started with. It needs 1.79.0 on the Mac too.
+- **The character has new scenes on the Mac**, the best of the iPhone's redrawn for a mark this
+  small. A tripwire that stops every agent sends it out of reach, and once you resume it peeks
+  out before it comes down. A usage limit that was near and is back turns it once round itself.
+  A task started from the launcher makes its eyes a prompt, `>_`. Fifteen minutes or more of
+  agent work with nothing failed lands with stars for eyes. On the evening before the weekend
+  it has sunglasses, and at Halloween a sheet.
+- **In the open island** a new Codex session is greeted with `>_` and a Gemini one with stars,
+  and after the "!" a request that reaches far gets a wary look for a moment.
+- **In Low Power Mode it takes it easy**: lids a little down, no looking about, no scenes for fun.
+- **iPhone: since last time.** Open the app after a while and it says in at most three sentences
+  what is done, what went wrong and what waits for you. Tap a sentence to go there. It is gone
+  once you have read it. **While You Were Away…** on the Mac begins with the same sentences.
+- **AgentBar says when an agent goes in circles**, such as "Same test failed 6 times", under its
+  row on the Mac and on the iPhone, with **Stop** and a way to write to it. A notification while
+  you are away is a switch of its own, off at first. Claude Code and Codex
+  ([what counts](docs/stuck-agents.md)).
+- **Line up tasks, and your agents take them one after another.** Next in line, at a time, or when
+  the limit refills: write them in the evening and read what came of them in the morning. On the
+  iPhone under **Start** in New task, on the Mac with ⌘↩ in the launcher. **Tasks** shows them
+  all: change one, take it back, and on the iPhone drag them into order.
+- **iPhone: hold the send button to send after this turn.** It waits over the field, where you can
+  change it or take it back. A tap still sends into the turn at once.
+- The line stops and says why when a task fails or waits on you, when everything is stopped, or when a
+  limit is used up. Each task starts once, also after a crash, and at most six start while
+  you are away. What they ask still waits for you.
+- **iPhone: finish the work.** The end of a conversation says how it stands: what changed, the
+  pull request, its checks in plain words, and what the agent does about them.
+- **iPhone: a note to a line.** Tap a line an agent changed and write what you think. Your notes
+  go to it together, each with its file and code.
+- **iPhone: Let it fix this**, when checks fail on an agent's pull request. **Fix failing checks
+  by itself** does it without a tap, for that session only and three times at most. Off until you
+  switch it on.
+- **iPhone: merge a pull request** that is ready, by holding a button and Face ID. Exactly what
+  you saw is merged, or nothing. Off until you switch on **Merging from the iPhone** in
+  Settings ▸ iPhone App ▸ Advanced.
+- **iPhone: open what an agent finished.** Artifacts it published on claude.ai and documents it
+  wrote (PDF, Word, Excel, PowerPoint, Markdown, web pages, tables, text and pictures) stand at the
+  end of its conversation and in the ⋯ menu. A document opens right there and can be shared; an
+  artifact opens in Claude or your browser, also while the Mac sleeps. For Claude Code and Codex.
+- **Files and Artifacts** in a session's right-click menu on the Mac opens the same things. Hold
+  Option to show a document in the Finder.
+- **iPhone: talk with an agent.** The microphone next to the message field and in a new task
+  opens one page: say it, pause, and it is sent the way a written message is. You have three
+  seconds to stop it. When the agent is done, its answer is read to you, short and without code
+  or paths, and you can speak again. A request for your yes is only announced: you still read it
+  and answer it with the buttons. Czech and English, and any language your iPhone understands by
+  itself; the answer is read in its own language.
+
+### Changed
+- **iPhone: Play and Share are one tap from Stats**, for the time you picked, a year included.
+- **Everything adds up.** The same days cost the same on the Mac and the iPhone, and every list
+  comes to the figure above it.
+- **Receipts leave the cost out** unless you include the spend, like every other picture.
+- **iPhone: the ready prompts under a conversation have signs** and run to the edge of the
+  screen. The one offered because of what just happened, Commit and push, has its sign in lime.
+- **iPhone: the character has the top of the page to itself**, and is larger in every place. The
+  agents at work stood there too and again in the list; now they are in the list only, so more of
+  it fits on the screen.
+- **iPhone: a project's notes are one line until you open it**, and then a sheet with a line for
+  each note, so hundreds of notes fit in a few screens. "Changed lately" is now a choice in that
+  row, and shows everything from the week instead of three notes.
+- **iPhone: the processor line on the Mac tab is filled below**, so a Mac at 100% all the time
+  no longer looks like a stroke along the edge.
+- Scenes for fun keep at least five minutes between them, and a request ends any of them at
+  once, now in the open island too.
+- **iPhone: what you say is turned into words on the iPhone.** Before, dictation in a language
+  your iPhone had not loaded went to Apple without a word about it. Now the language is loaded
+  once, and Apple's servers hear only a language you allowed them to.
+
+### Fixed
+- **AgentBar could crash while it waited for another program**, such as `gh` or `git`. It now waits
+  in a way that leaves macOS's own queues alone.
+- **Codex tokens were counted too high.** What it wrote to its cache was counted twice, and a
+  conversation continued from another counted that one again. Past days are corrected once.
+- **iPhone: the processor figure on the Mac tab no longer goes missing** for a moment on a busy Mac.
+- **iPhone: yesterday is no longer shown as today** when the app stayed open overnight.
+
 ## 1.78.1 - 2026-12-26
 
 ### Added

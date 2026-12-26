@@ -49,6 +49,8 @@ import Testing
         ["kind": "computer", "ts": 1_789_646_410_000, "via": "phone", "change": "opened"],
         ["kind": "clean", "ts": 1_789_646_411_000, "via": "app", "projects": 2, "points": 9, "bytes": 1_500_000_000],
         ["kind": "control", "ts": 1_789_646_412_000, "via": "phone", "session": "s1", "agent": "Claude", "change": "Asked for high effort"],
+        ["kind": "fix", "ts": 1_789_646_413_000, "via": "auto", "session": "s1", "agent": "Claude", "change": "asked", "pull": "https://github.com/me/shop/pull/7", "number": 7, "commit": "abc", "itself": true],
+        ["kind": "merge", "ts": 1_789_646_414_000, "via": "phone", "pull": "https://github.com/me/shop/pull/7", "number": 7, "commit": "abc", "base": "main", "outcome": "merged"],
     ]
 
     @Test func everyV2KindVerifiesAndIsCounted() throws {
@@ -61,10 +63,10 @@ import Testing
         seal.flush()
         let r = seal.verify(url: url)
         #expect(r.status == .intact)
-        #expect(r.rows == 15)
-        #expect(r.kinds == ["decision": 2, "rewind": 1, "stop": 1, "resume": 1, "trip": 1, "tamper": 1, "prompt": 1, "awake": 1, "memory": 1, "share": 1, "desk": 1, "computer": 1, "clean": 1, "control": 1])
-        #expect(r.events == 13)
-        #expect(r.summary.hasPrefix("Intact: 15 rows (2 decisions, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change, 1 prompt, 1 keep-awake change, 1 memory change, 1 page share, 1 background session, 1 one-use computer change, 1 backup cleaning, 1 agent change), 15 sealed"))
+        #expect(r.rows == 17)
+        #expect(r.kinds == ["decision": 2, "rewind": 1, "stop": 1, "resume": 1, "trip": 1, "tamper": 1, "prompt": 1, "awake": 1, "memory": 1, "share": 1, "desk": 1, "computer": 1, "clean": 1, "control": 1, "fix": 1, "merge": 1])
+        #expect(r.events == 15)
+        #expect(r.summary.hasPrefix("Intact: 17 rows (2 decisions, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change, 1 prompt, 1 keep-awake change, 1 memory change, 1 page share, 1 background session, 1 one-use computer change, 1 backup cleaning, 1 agent change, 1 check-fixing event, 1 merge), 17 sealed"))
     }
 
     @Test func aLedgerOfDecisionsOnlySaysWhatItAlwaysSaid() throws {

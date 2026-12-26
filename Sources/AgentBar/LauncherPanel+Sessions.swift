@@ -10,7 +10,7 @@ extension LauncherPanel {
     /// handoff filled in lists nothing: it is there to start one task, and a list
     /// that changes what the arrows do is the last thing a prompt to be read needs.
     func refreshSessions() {
-        let all = (fromLink || handedFrom != nil) ? [] : Self.sessions()
+        let all = (fromLink || handedFrom != nil || line != nil) ? [] : Self.sessions()
         let branches = Dictionary(all.map { ($0.id, $0.gitBranch) }, uniquingKeysWith: { a, _ in a })
         let picked = SessionSwitch.filter(all.map { SessionSwitch.Candidate($0, branch: branches[$0.id] ?? nil) },
                                           query: field.stringValue)
@@ -71,7 +71,7 @@ extension LauncherPanel {
 
     /// With what is typed, unless somebody else wrote it.
     @objc func findOld() {
-        let words = fromLink || handedFrom != nil ? "" : field.stringValue
+        let words = fromLink || handedFrom != nil || line != nil ? "" : field.stringValue
         close()
         WrapWindow.shared.showFind(words)
     }

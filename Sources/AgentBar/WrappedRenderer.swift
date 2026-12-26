@@ -454,6 +454,7 @@ enum WrappedRenderer {
             ("Agent time", w.agentSeconds > 0 ? Wrapped.hours(w.agentSeconds) : "—"),
             ("Sessions", S.grouped(w.sessions)),
         ]
+        if let s = w.spend, s.hasData { cells += [("Estimated spend at API prices", s.spent), ("Days at work", S.grouped(w.activeDays))] }
         if w.answered > 0 { cells += [("You answered", S.grouped(w.answered)), ("You said no", S.grouped(w.denied))] }
         else if w.byRules > 0 { cells += [("Rules answered", S.grouped(w.byRules)), ("Days at work", S.grouped(w.activeDays))] }
         if w.handsOff >= 60 { cells.append(("Longest hands-off", HistoryDigest.duration(w.handsOff))) }
@@ -465,7 +466,7 @@ enum WrappedRenderer {
 
         let colW = (f.inner - 40 * f.u) / 2
         let cellH = 205 * f.u
-        for (i, c) in cells.prefix(8).enumerated() {
+        for (i, c) in cells.prefix(10).enumerated() {
             let a = f.a(0.15 + Double(i) * 0.07, 0.45)
             let col = i % 2, row = i / 2
             let x = f.m + CGFloat(col) * (colW + 40 * f.u)
@@ -478,7 +479,7 @@ enum WrappedRenderer {
             let vf = S.fitting(c.1, max: 84 * f.u, width: colW, weight: .semibold, tracking: -25)
             S.text(c.1, vf, S.ink, x: x, y: cy + 80 * f.u, width: colW * 2, tracking: -25, alpha: CGFloat(a))
         }
-        y += CGFloat((min(8, cells.count) + 1) / 2) * cellH
+        y += CGFloat((min(10, cells.count) + 1) / 2) * cellH
         S.fill(CGRect(x: f.m, y: y, width: f.inner, height: max(1, 2 * f.u)), S.hairline.withAlphaComponent(CGFloat(f.a(0.6))))
         let pa = f.a(0.75, 0.5)
         let line = NSMutableAttributedString(string: "You were \(w.persona.title). ", attributes: [

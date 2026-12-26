@@ -566,9 +566,10 @@ final class IslandRowView: NSView {
     /// agent, watch its last turn played back (`ReplayMenu`), go back to an
     /// earlier point of its project (`RewindMenu`), read it at length
     /// (`SessionMenu`, the Session page), open the last picture it showed
-    /// (`ShowMenu`), share the page it serves (`PageShareMenu`) — and, while it collides with another
+    /// (`ShowMenu`) or something it finished (`WorksMenu`), share the page it serves (`PageShareMenu`) — and, while it collides with another
     /// session, move it to a worktree of its own (`LaneMenu`). One that runs in the
-    /// background can be ended (`DeskMenu`), and one that works can be stopped (`StopMenu`).
+    /// background can be ended (`DeskMenu`), one that takes prompts can be told what comes next
+    /// (`TaskMenu`), and one that works can be stopped (`StopMenu`).
     override func menu(for event: NSEvent) -> NSMenu? {
         let first = HandoffMenu.shared.menu(for: session,
                                             runningOut: Handoff.runningOut(session, readings: UsageCenter.shared.readings))
@@ -576,9 +577,9 @@ final class IslandRowView: NSView {
         let handoff = ControlMenu.shared.adding(to: first, for: session)
         let menu = RewindMenu.shared.adding(to: ReplayMenu.shared.adding(to: handoff, for: session), for: session)
         // A colliding row can be moved out of the shared checkout (`Lanes`).
-        let more = PageShareMenu.adding(to: ShowMenu.adding(to: menu, for: session), for: session, ports: AgentPortsCache.shared.ports(for: session))
+        let more = PageShareMenu.adding(to: WorksMenu.adding(to: ShowMenu.adding(to: menu, for: session), for: session), for: session, ports: AgentPortsCache.shared.ports(for: session))
         let whole = DeskMenu.shared.adding(to: LaneMenu.shared.adding(to: PullOpener.adding(to: SessionMenu.adding(to: more, for: session), for: session), for: session), for: session)
-        return StopMenu.shared.adding(to: whole, for: session)
+        return StopMenu.shared.adding(to: TaskMenu.shared.adding(to: whole, for: session), for: session)
     }
 
     override func accessibilityPerformPress() -> Bool {

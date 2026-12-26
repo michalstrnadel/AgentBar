@@ -554,8 +554,9 @@ final class UpdateChecker {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
+        let end = ProcessEnd(p)
         try p.run()
-        p.waitUntilExit()
+        end.wait()
         guard p.terminationStatus == 0 else {
             throw NSError(domain: "AgentBar", code: Int(p.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "\(tool) exited \(p.terminationStatus)"])

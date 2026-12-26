@@ -15,12 +15,12 @@ enum PhonePushWords {
         sessions.first { $0.id == r.sessionId }.map(project) ?? (r.cwd as NSString).lastPathComponent
     }
 
-    static func waits(_ r: ApprovalRequest, project: String, discreet: Bool) -> Said {
+    static func waits(_ r: ApprovalRequest, project: String, discreet: Bool, task: Bool = false) -> Said {
         let a = PhoneSnapshot.ask(r, project: project)
         var note = LinkPushNote.asked(a, project: project, agent: r.agent.id)
         if discreet { note.title = "\(a.agentName) \(a.kind.wants())"; note.body = "Open AgentBar to read it" }
         note.title = PhoneSnapshot.cut(PhoneSnapshot.plain(note.title), 120)
-        note.body = PhoneTalk.text(note.body)
+        note.body = (task ? "Your lined-up task waits for this\n" : "") + PhoneTalk.text(note.body)
         return (note, a.kind == .question ? .news : a.mayAllow ? .ask : .askFar)
     }
 
@@ -29,6 +29,22 @@ enum PhonePushWords {
         return (LinkPushNote(kind: .failed, title: title(s.agent.name, p),
                              body: discreet || label.isEmpty ? "The turn ended with an error" : "The turn ended with an error: \(label)",
                              session: s.id, project: p, agent: s.agentID), .news)
+    }
+
+    /// One lined up for an agent stopped, and the ones behind it wait (`TaskQueue`). The
+    /// words of the task are the person's own, and still not for a lock screen when discreet.
+    static func task(_ t: QueuedTask, discreet: Bool) -> Said {
+        let words = PhoneSnapshot.cut(ApprovalRequest.oneLine(PhoneSnapshot.plain(t.text)), 120)
+        return (LinkPushNote(kind: .failed, title: title(Agent.byID(t.agent).name, t.project),
+                             body: "A lined-up task needs you. \(t.why)" + (discreet || words.isEmpty ? "" : "\n\(words)"),
+                             session: t.session, project: t.project, agent: t.agent), .news)
+    }
+
+    static func stuck(_ s: Session, _ stuck: Stuck, discreet: Bool) -> Said {
+        let p = project(of: s)
+        return (LinkPushNote(kind: .failed, title: title(s.agent.name, p),
+                             body: (discreet ? "Goes in circles" : stuck.text) + ". It goes on until you write to it or stop it",
+                             session: s.id, project: p, agent: s.agentID, stuck: true), .news)
     }
 
     /// `trip` is a fact from `events.d` (docs/protocol.md).
@@ -54,6 +70,10 @@ enum PhonePushWords {
 
     static func quiet(_ summary: String) -> Said {
         (LinkPushNote(kind: .quiet, title: "All quiet", body: summary), .news)
+    }
+
+    static func day(_ d: LinkDay, on day: String, discreet: Bool) -> Said? {
+        LinkPushNote.dayReady(d, on: day, discreet: discreet).map { ($0, .news) }
     }
 
     static func limit(_ e: Notifier.Event) -> Said { (LinkPushNote(kind: .limit, title: e.title, body: e.body, session: e.id), .news) }

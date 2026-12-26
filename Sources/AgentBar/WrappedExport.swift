@@ -68,7 +68,7 @@ enum WrappedExport {
     static func renderForVerification(to dir: URL, demo: Bool, video: Bool) -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let w = demo ? WrapDemo.year() : Wrapped.load().shareSafe()
+        let w = demo ? WrapDemo.year() : Wrapped.load(buckets: [:]).shareSafe()
         var ok = true
         func write(_ rep: NSBitmapImageRep?, _ name: String) {
             guard let rep, let data = WrapExport.png(rep) else { ok = false; return }
@@ -80,6 +80,11 @@ enum WrappedExport {
             }, "slide-\(i + 1)-\(slide).png")
         }
         write(summaryCard(w), "wrapped-card.png")
+        if demo {
+            var paid = w
+            paid.spend = WrapDemo.spend(days: 300, now: Date(timeIntervalSince1970: w.end))
+            write(summaryCard(paid), "wrapped-card-spend.png")
+        }
         write(arenaCard(w.arena, title: "\(w.year)", span: "On this Mac, in \(w.year)."), "arena.png")
         if video {
             do {

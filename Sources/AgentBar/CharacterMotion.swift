@@ -7,6 +7,10 @@ struct CharacterFrame: Hashable {
     var openness: Double = 1
     /// 0 is in place; 1 is slid up all the way out of view.
     var slide: Double = 0
+    /// How far round itself it has turned, 0 to 1.
+    var turn: Double = 0
+    /// What its eyes are, or what is over them.
+    var guise = CharacterGuise.none
 }
 
 /// The character's behaviour (`CharacterState`) and its springs (`CharacterSprings`)
@@ -51,7 +55,8 @@ struct CharacterMotion {
             springs.step(dt)
         }
         wasVisible = true
-        return CharacterFrame(face: springs.value.sanitized, openness: pose.openness, slide: pose.slide)
+        return CharacterFrame(face: springs.value.sanitized, openness: pose.openness, slide: pose.slide,
+                              turn: pose.turn, guise: pose.guise)
     }
 
     /// When to step next: a frame while a spring is moving, else the state's next event.

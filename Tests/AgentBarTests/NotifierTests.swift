@@ -317,4 +317,31 @@ import Testing
         #expect(!defaults.bool(forKey: "notifyFailures"))
         #expect(!defaults.bool(forKey: "notifyQuiet"))
     }
+
+    // MARK: - Going in circles
+
+    @Test func oneBannerForOneTroubleAndTakenBack() throws {
+        var s = try session("a", state: "tool")
+        s.stuck = Stuck(kind: .test, count: 5, id: "test|1")
+        // At the Mac the row says it; it is told once they are away and it still goes round.
+        var r = Notifier.stuckEvents(told: [:], sessions: [s]) { _ in false }
+        #expect(r.post.isEmpty && r.told.isEmpty)
+        r = Notifier.stuckEvents(told: r.told, sessions: [s]) { _ in true }
+        #expect(r.post.map { Notifier.stuckEvent($0.0, $0.1).body } == ["Same test failed 5 times. It goes on until you write to it or stop it."])
+        s.stuck?.count = 6
+        r = Notifier.stuckEvents(told: r.told, sessions: [s]) { _ in true }
+        #expect(r.post.isEmpty && r.withdraw.isEmpty)
+        // It gets on: the banner goes. Back in the same: not said again. Another: said.
+        s.stuck = nil
+        r = Notifier.stuckEvents(told: r.told, sessions: [s]) { _ in true }
+        #expect(r.withdraw == ["a"])
+        s.stuck = Stuck(kind: .test, count: 7, id: "test|1")
+        r = Notifier.stuckEvents(told: r.told, sessions: [s]) { _ in true }
+        #expect(r.post.isEmpty && r.withdraw.isEmpty)
+        s.stuck = Stuck(kind: .command, count: 4, id: "command|2")
+        r = Notifier.stuckEvents(told: r.told, sessions: [s]) { _ in true }
+        #expect(r.post.count == 1)
+        r = Notifier.stuckEvents(told: r.told, sessions: []) { _ in true }
+        #expect(r.withdraw == ["a"] && r.told.isEmpty)
+    }
 }

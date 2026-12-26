@@ -223,6 +223,15 @@ final class OldHome {
         #expect(h.talks.page(LinkOldAsk(id: id, at: 7, part: .after)).lines.isEmpty)
     }
 
+    /// The phone's notification centre knows the session and nothing of its file.
+    @Test func aSessionThatIsOverIsReadByItsName() {
+        let h = OldHome(), f = h.codex([(true, "fix it"), (false, "fixed")], cwd: "/x/shop")
+        h.claude([h.you("hello"), h.said("goodbye")], name: "a1b2")
+        #expect(h.talks.page(LinkOldAsk(id: LinkOldHit.id(session: "a1b2"), at: LinkOldHit.end)).lines.map(\.text) == ["hello", "goodbye"])
+        #expect(h.talks.page(LinkOldAsk(id: LinkOldHit.id(session: "codex-" + f.deletingPathExtension().lastPathComponent.suffix(36)), at: LinkOldHit.end)).lines.last?.text == "fixed")
+        #expect(h.talks.page(LinkOldAsk(id: LinkOldHit.id(session: "../a1b2"), at: 0)).missing == OldTalks.gone)
+    }
+
     @Test func otherAgentsAreFoundByWhatAgentBarNoted() throws {
         let h = OldHome(), line = #"{"agent":"gemini","sessionId":"g1","project":"docs","cwd":"/x/docs","prompt":"Zkontroluj odkazy, password=zebra77stripes42","label":"Done","endedAt":1760000000,"startedAt":1759999000,"state":"done"}"#
         h.records = HistoryStore.read(url: h.write(line + "\n", to: "history.jsonl", 0))

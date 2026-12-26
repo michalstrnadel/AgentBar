@@ -204,7 +204,12 @@ final class Desks {
 
     // MARK: - Starting one
 
-    struct Plan { var agent: Agent; var cwd: String; var project: String; var argv: [String]; var lane: Bool }
+    struct Plan {
+        var agent: Agent; var cwd: String; var project: String; var argv: [String]; var lane: Bool
+        /// Which handing-over of a lined-up task this is (`TaskQueue`): in the desk's record it
+        /// proves, also after a crash, that the task was started.
+        var task: String? = nil
+    }
 
     /// Off the main queue: a worktree may take a while, and a new process a moment.
     /// `done` on the main queue, with the desk once it is running.
@@ -235,7 +240,7 @@ final class Desks {
         var id = DeskFolder.newID()
         while FileManager.default.fileExists(atPath: folder.record(id).path) { id = DeskFolder.newID() }
         var r = DeskRecord(id: id, agent: p.agent.id, agentName: p.agent.name, project: p.project, cwd: p.cwd, lane: nil,
-                           startedAt: Date().timeIntervalSince1970)
+                           startedAt: Date().timeIntervalSince1970, task: p.task)
         do { try folder.prepare(binary: binary) } catch { return .failure(.init(why: "Its folder could not be made: \(error.localizedDescription)")) }
         if p.lane {
             // The rules of a colliding session's lane: a new branch from the last commit,

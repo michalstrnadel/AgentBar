@@ -50,6 +50,8 @@ extension MenuBuilder {
 
 final class AwayPage: WrapDrawnPage {
     var model = AwayReport(since: 0, until: 0) { didSet { needsDisplay = true } }
+    /// The same in a few sentences, as the iPhone says it (`LinkSince`). Nil while it is read.
+    var facts: LinkSince? { didSet { needsDisplay = true } }
     var span: AwayReport.Span = .overnight
     var spanChoices: [AwayReport.Span] = []
     var loading = false
@@ -83,7 +85,9 @@ final class AwayPage: WrapDrawnPage {
         loading = true
         let (since, until) = span.bounds(now: Date().timeIntervalSince1970)
         model = AwayReport(since: since, until: until)
-        let live = AgentActions.currentSessions().map(AwayReport.Live.init)
+        facts = nil
+        let sessions = AgentActions.currentSessions(), live = sessions.map(AwayReport.Live.init)
+        let now = SinceFacts.Now(sessions: sessions, requests: PhoneHub.shared.requests())
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let report = AwayReport.make(since: since, until: until, history: HistoryStore.read(),
                                          live: live, ledger: DecisionLedger.all())
@@ -91,6 +95,13 @@ final class AwayPage: WrapDrawnPage {
                 guard let self, t == self.ticket else { return }
                 self.loading = false
                 self.model = report
+                self.pane?.relayout()
+            }
+            // After the numbers: it reads the end of each transcript.
+            let facts = SinceFacts.make(report, now: now)
+            DispatchQueue.main.async {
+                guard let self, t == self.ticket else { return }
+                self.facts = facts
                 self.pane?.relayout()
             }
         }
@@ -120,6 +131,7 @@ final class AwayPage: WrapDrawnPage {
     func exportImage() -> Data? {
         let copy = AwayPage()
         copy.model = model
+        copy.facts = facts
         copy.span = span
         copy.redacted = !exportNames
         return copy.bitmap(width: 720).flatMap(WrapExport.png)
@@ -149,10 +161,17 @@ final class AwayPage: WrapDrawnPage {
     override func fittingHeight(width: CGFloat) -> CGFloat {
         var h: CGFloat = 8 + 30 + 20 + 26 + 66 + 30
         if model.stops + model.rewinds > 0 || !model.otherTrips.isEmpty { h += 22 + CGFloat(model.otherTrips.count) * 18 }
+        h += leadHeight(width - margin * 2)
         h += 36
         for r in model.rows { h += rowHeight(r) }
         if model.rows.isEmpty { h += 40 }
         return max(h + 50, 460)
+    }
+
+    private static let leadFont = NSFont.systemFont(ofSize: 14)
+    private var lead: [String] { facts?.sentences(names: !redacted).map(\.text) ?? [] }
+    private func leadHeight(_ w: CGFloat) -> CGFloat {
+        lead.isEmpty ? 0 : lead.reduce(20) { $0 + Self.textHeight($1, Self.leadFont, width: min(w, 560)) + 4 }
     }
 
     private func rowHeight(_ r: AwayReport.Row) -> CGFloat { 46 + CGFloat(r.trips.count) * 18 }
@@ -170,6 +189,9 @@ final class AwayPage: WrapDrawnPage {
         y += text("\(WrapDrawnPage.dayClock.string(from: from)) – \(WrapDrawnPage.when(to, now: from == to ? to : Date())) · \(length)",
                   .systemFont(ofSize: 12), WrapStyle.secondary, y: y, width: w, oneLine: true)
         y += 26
+
+        for s in lead { y += text(s, Self.leadFont, WrapStyle.ink, y: y, width: min(w, 560)) + 4 }
+        if !lead.isEmpty { y += 20 }
 
         let files = model.filesChanged
         y = figures([

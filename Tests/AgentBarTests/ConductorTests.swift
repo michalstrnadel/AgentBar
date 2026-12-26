@@ -262,7 +262,8 @@ import Testing
 
     // MARK: - The edge
 
-    @Test func theEdgeEyesFitTheRestingDot() {
+    // The image cache is the main thread's.
+    @Test @MainActor func theEdgeEyesFitTheRestingDot() {
         #expect(CharacterArt.edgeCanvas.width <= EdgeLayout.dotWidth)
         #expect(CharacterArt.edgeCanvas.height <= EdgeLayout.dotHeight)
         // Both eyes, at rest, inside the canvas with room to look about.

@@ -59,9 +59,38 @@ enum ModelPrices {
         ("claude-3-5-haiku", .init(input: 0.8, output: 4, cacheWrite: 1, cacheRead: 0.08)),
     ]
 
+    /// OpenAI's standard list prices for the models Codex runs. Checked 2026-12-26 against
+    /// developers.openai.com/api/docs/pricing. By the exact name the logs write and no
+    /// other: a model that is not on that page stays in tokens. Left out as well: the -pro
+    /// models, for which it names no price for cached input. A request of more than 272,000
+    /// tokens costs more, and Fast mode does; the ledger keeps sums, not requests, so both are
+    /// counted at the lower rate. Where the page names no price for a cache write there is no
+    /// charge for one, and what was written is input like any other.
+    private static let openAI: [String: ModelPrice] = [
+        "gpt-6.3-astra": .init(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.40),
+        "gpt-6.2-astra": .init(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.40),
+        "gpt-6-astra": .init(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
+        "gpt-6.2-sol": .init(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.10),
+        "gpt-6.1-sol": .init(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.10),
+        "gpt-6-sol": .init(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.20),
+        "gpt-6.1-terra": .init(input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.05),
+        "gpt-6-luna": .init(input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01),
+        "gpt-5.6-sol": .init(input: 5, output: 30, cacheWrite: 6.25, cacheRead: 0.50),
+        "gpt-5.6-terra": .init(input: 2, output: 12, cacheWrite: 2.5, cacheRead: 0.20),
+        "gpt-5.6-luna": .init(input: 0.20, output: 1.20, cacheWrite: 0.25, cacheRead: 0.02),
+        "gpt-5.5": .init(input: 5, output: 30, cacheWrite: 5, cacheRead: 0.50),
+        "gpt-5.4": .init(input: 2.5, output: 15, cacheWrite: 2.5, cacheRead: 0.25),
+        "gpt-5.4-mini": .init(input: 0.75, output: 4.5, cacheWrite: 0.75, cacheRead: 0.075),
+        "gpt-5.4-nano": .init(input: 0.20, output: 1.25, cacheWrite: 0.20, cacheRead: 0.02),
+        "gpt-5.3-codex": .init(input: 1.75, output: 14, cacheWrite: 1.75, cacheRead: 0.175),
+        "gpt-5.2": .init(input: 1.75, output: 14, cacheWrite: 1.75, cacheRead: 0.175),
+        "gpt-5.1": .init(input: 1.25, output: 10, cacheWrite: 1.25, cacheRead: 0.125),
+    ]
+
     /// The longest matching prefix wins, so `claude-opus-4-8` never falls through
     /// to `claude-opus-4`; a dated suffix (`-20250514`) matches its family.
     static func price(for model: String) -> ModelPrice? {
+        if let p = openAI[model] { return p }
         let m = model.lowercased()
         return claude
             .filter { m.hasPrefix($0.prefix) && boundary(m, after: $0.prefix) }
