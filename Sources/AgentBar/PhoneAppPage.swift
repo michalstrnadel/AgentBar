@@ -11,16 +11,19 @@ final class PhoneAppPage: NSObject {
     /// What the page is about at this moment.
     enum Step: Equatable { case off, pair, code, paired }
 
-    private var onBox: NSSwitch!, promptBox: NSSwitch!, memoryBox: NSSwitch!, previewBox: NSSwitch!, mergeBox: NSSwitch!
+    private var onBox: NSSwitch!, awayBox: NSSwitch!, promptBox: NSSwitch!, memoryBox: NSSwitch!, previewBox: NSSwitch!, mergeBox: NSSwitch!
     private let qr = NSImageView()
     private let problem = SettingsChrome.caption("")
     private var moreButton: NSButton!
     private let push = PhonePushCard()
     private let phones = SettingsChrome.column()
     private let relay = SettingsChrome.column()
+    /// Whether it may connect, and from where.
+    private let door = SettingsChrome.column()
+    private var anywhere = "", doored: String?
     private var listed: [String]?, anyone = false, relayed: String?
     private var withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
-    private var moreCard: NSView!, footnote: NSView!
+    private var moreCard: NSView!, footnote: NSView!, intro: NSView!
     private var more = false
     private(set) lazy var views: [NSView] = build()
 
@@ -36,6 +39,7 @@ final class PhoneAppPage: NSObject {
         func toggle(_ action: Selector) -> NSSwitch { SettingsChrome.toggle(target: self, action: action) }
         func button(_ title: String, _ action: Selector) -> NSButton { SettingsChrome.smallButton(title, target: self, action: action) }
         onBox = toggle(#selector(toggleOn))
+        awayBox = toggle(#selector(toggleAway))
         promptBox = toggle(#selector(togglePrompts))
         memoryBox = toggle(#selector(toggleMemory))
         previewBox = toggle(#selector(togglePreview))
@@ -54,7 +58,7 @@ final class PhoneAppPage: NSObject {
         accessCard = SettingsChrome.card([
             SettingsChrome.row("Prompts and tasks from the iPhone", "Tell a session what's next, start one, or search old "
                                + "conversations. Claude Code needs its mod, in Agents.", control: promptBox),
-            SettingsChrome.row("Memory on the iPhone", "Read and change what your agents remember. The old text is kept here.",
+            SettingsChrome.row("Memory on the iPhone", "Read and change what your agents remember.",
                                control: memoryBox),
             SettingsChrome.row("Preview of local pages", "Open the pages your agents serve on this Mac.", control: previewBox),
         ])
@@ -63,16 +67,13 @@ final class PhoneAppPage: NSObject {
                                + "signed in, and pull requests shown, in General.", control: mergeBox),
         ])
         moreCard = SettingsChrome.card([
-            SettingsChrome.row("Advanced", "A relay and notifications for when you are away, and merging.", control: moreButton),
+            SettingsChrome.row("Advanced", "Notifications, merging, and a relay of your own.", control: moreButton),
         ])
-        footnote = SettingsChrome.header("Allowing, rewinding, merging, prompts and changes ask for Face ID on the iPhone. "
-                                         + "A command that reaches far can only be allowed on this Mac.")
+        footnote = SettingsChrome.header("Allowing, prompts and changes ask for Face ID. Far-reaching requests stay here.")
+        intro = SettingsChrome.header("See your agents on your iPhone, answer them and stop them. It talks to this Mac "
+                                      + "encrypted, with no account of ours.")
         return [
-            SettingsChrome.header("See your agents on your iPhone, answer them and stop them. It talks to this Mac "
-                                  + "directly, encrypted, with no account."),
-            SettingsChrome.card([
-                SettingsChrome.row("Let my iPhone connect", "AgentBar for iPhone is in a closed test for now.", control: onBox),
-            ]),
+            intro, door,
             problem, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
         ]
     }
@@ -113,6 +114,9 @@ final class PhoneAppPage: NSObject {
         for (box, set) in [(promptBox!, PhoneHub.Prefs.prompts), (memoryBox!, PhoneHub.Prefs.memory), (previewBox!, PhoneHub.Prefs.preview), (mergeBox!, PhoneHub.Prefs.merges)] {
             box.state = set ? .on : .off
         }
+        awayBox.state = hub.offersAnywhere ? .on : .off
+        awayBox.isEnabled = hub.mail.present()
+        anywhere = Self.anywhere(there: hub.mail.present(), on: hub.offersAnywhere, paired: !paired.isEmpty, trouble: hub.mail.trouble, missing: hub.live.missing)
         draw(relay: URL(string: PhoneHub.Prefs.relay)?.host)
         push.reload()
         show(!on ? .off : hub.offer != nil ? .code : paired.isEmpty ? .pair : .paired)
@@ -126,6 +130,9 @@ final class PhoneAppPage: NSObject {
         withoutCard.isHidden = step != .off
         pairCard.isHidden = step != .pair
         codeCard.isHidden = step != .code
+        // Who has paired one knows what it is for.
+        intro.isHidden = step == .paired
+        draw(anywhere: extra ? anywhere : nil)
         for v in [accessCard, footnote] { v?.isHidden = step != .paired }
         phones.isHidden = !(step == .paired || step == .off && anyone)
         moreCard.isHidden = !extra
@@ -137,8 +144,32 @@ final class PhoneAppPage: NSObject {
     /// Internal for the picture of the page.
     func draw(code: NSImage?) { qr.image = code }
 
+    /// The line under the switch: what it does, or what is in the way.
+    static func anywhere(there: Bool, on: Bool, paired: Bool, trouble: MailTrouble?, missing: String?) -> String {
+        guard there else { return "Not in this copy of AgentBar: it was built without iCloud." }
+        guard on else { return "Through your own iCloud, encrypted, when you are not on the same Wi-Fi." }
+        switch paired ? trouble : nil {
+        case .signedOut: return "Sign in to iCloud on this Mac, with the same Apple Account as on your iPhone."
+        case .full: return "Your iCloud storage is full. Make some room there."
+        case .offline, .busy, .gone: return "iCloud does not answer right now. AgentBar keeps trying."
+        case .absent: return "Apple does not let this copy of AgentBar use iCloud."
+        case nil: break
+        }
+        return missing.map { "Through your own iCloud, encrypted. For conversations and screens also: \($0)" }
+            ?? "Through your own iCloud, and a short line over Cloudflare for screens. Both encrypted."
+    }
+
+    /// Internal for the tests. Nil leaves the second switch out.
+    func draw(anywhere text: String?) {
+        guard text ?? "" != doored else { return }
+        doored = text ?? ""
+        SettingsChrome.fill(door, [SettingsChrome.card(
+            [SettingsChrome.row("Let my iPhone connect", "AgentBar for iPhone is in a closed test for now.", control: onBox)]
+            + (text.map { [SettingsChrome.row("Reach this Mac from anywhere", $0, control: awayBox)] } ?? []))])
+    }
+
     func draw(relay host: String?) {
-        let text = host.map { "Through \($0). It sees only encrypted data." } ?? "None. With Tailscale you need none."
+        let text = host.map { "Through \($0). It sees only encrypted data." } ?? "None. You need one only without iCloud and Tailscale."
         guard text != relayed else { return }
         relayed = text
         SettingsChrome.fill(relay, [SettingsChrome.card([
@@ -164,6 +195,7 @@ final class PhoneAppPage: NSObject {
     // MARK: - Clicks
 
     @objc private func toggleOn() { PhoneHub.Prefs.enabled = onBox.state == .on; PhoneHub.shared.apply() }
+    @objc private func toggleAway() { PhoneHub.Prefs.anywhere = awayBox.state == .on; PhoneHub.shared.apply() }
     // Memory follows the prompts until it is set, so its switch may move with theirs.
     @objc private func togglePrompts() { PhoneHub.Prefs.prompts = promptBox.state == .on; PhoneHub.shared.apply(); reload() }
     @objc private func toggleMemory() { PhoneHub.Prefs.memory = memoryBox.state == .on; PhoneHub.shared.apply() }

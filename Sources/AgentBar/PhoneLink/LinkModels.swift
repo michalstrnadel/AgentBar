@@ -63,6 +63,8 @@ struct LinkSnapshot: Codable, Equatable {
     var hosts: [String] = []
     /// The relay this Mac waits at, if the person set one.
     var relay: String?
+    /// Whether this Mac also waits in the person's iCloud (`LinkMail`). Nil from an older Mac.
+    var mail: Bool?
     /// Whether old conversations may be searched from here. Nil from a Mac that cannot.
     var oldTalks: Bool?
     /// Whether it takes a picture with a prompt and with a new task. Nil from an older Mac.
@@ -454,6 +456,9 @@ enum PhoneMessage: Codable, Equatable {
     /// stops looking, and so do other words. An older Mac skips both of these.
     case wantFound(words: String?)
     case wantOldTalk(LinkOldAsk)
+    /// Something is asked for that the mailbox is too slow for: answered with `live`. Only
+    /// ever sent through the mailbox, to a Mac that said `mail`.
+    case wantLive
     /// What this session has published and written, answered with `works`. An older Mac is silent.
     case wantWorks(session: String)
     /// The person left before all of a document had come: the rest stays on the Mac.
@@ -497,6 +502,7 @@ enum MacMessage: Codable, Equatable {
     /// Only after they were asked for.
     case found(LinkFound)
     case oldTalk(LinkOldTalk)
+    case live(LinkLive)
     case works(LinkWorks)
     case since(LinkSince)
     /// Only after `wantMachine`.

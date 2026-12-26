@@ -3,6 +3,19 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.80.0 - 2026-12-26
+
+### Added
+- **iPhone: your Mac from anywhere, right after pairing.** Away from its Wi-Fi the two meet in
+  your own private iCloud, with nothing to set up but the same Apple Account on both. What
+  waits, your answers, prompts and Stop get through in some seconds, sealed so that Apple
+  cannot read them. For a conversation, a terminal or a page the Mac opens a fast encrypted
+  line by itself and closes it when you have gone (needs `cloudflared`; everything else works
+  without). The switch is **Reach this Mac from anywhere** in Settings ▸ iPhone App: on for a
+  first iPhone, off for one you had paired before.
+- **iPhone: Connection says whether away from home would work** while you are still home: not
+  signed in to iCloud, full, or another Apple Account.
+
 ## 1.79.0 - 2026-12-26
 
 ### Added

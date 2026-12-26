@@ -101,6 +101,8 @@ final class PhonePush {
     }
     /// The state a phone and the Settings page are shown has changed.
     var onChange: (() -> Void)?
+    /// A notification goes to that phone, so its answer may come soon (`PhoneMail.expects`).
+    var onTold: (String) -> Void = { _ in }
 
     init(pairings: PhonePairings = .shared, route: PushRoute = PushRoute(key: nil), file: URL? = AgentBarHome.url("phone-told.json")) {
         self.pairings = pairings; self.route = route; self.file = file
@@ -380,6 +382,7 @@ final class PhonePush {
         note.gone = phones[p.id]?.gone ?? []
         guard let payload = ApplePush.alert(note, category: said.category, thread: note.project ?? note.kind.rawValue, key: key) else { return }
         phones[p.id]?.gone = []; phones[p.id]?.goneSince = nil
+        onTold(p.id)
         // The phone speaks for itself soon after the window: what comes later would be twice.
         let life: TimeInterval = note.day != nil ? 180 : note.kind == .failed || note.kind == .alarm || note.kind == .shown ? 4 * 3_600 : 3_600
         out(ApplePush(kind: .alert, token: w.token, environment: w.environment, payload: payload, expires: t.addingTimeInterval(life),

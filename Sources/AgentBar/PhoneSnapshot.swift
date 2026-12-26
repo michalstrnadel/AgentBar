@@ -253,6 +253,7 @@ enum PhoneSnapshot {
         s.away = PhoneRelay.shouldPush(when: .away, idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked)
         s.hosts = PhoneHub.reachableHosts()
         s.relay = PhoneHub.Prefs.relay.isEmpty ? nil : PhoneHub.Prefs.relay
+        s.mail = PhoneHub.shared.mail.isUp ? true : nil
         s.oldTalks = PhoneHub.Prefs.oldTalks
         PullRequests.shared.annotate(&s, sessions: sessions)
         return s

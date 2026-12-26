@@ -1065,6 +1065,28 @@ types in `LinkDesk.swift`. What the types do not say:
   kind it does not know. The note is of the kind `failed` with `stuck` set, its `id` is
   `stuck|` and the session, and it is taken back when the agent gets on.
 
+### Away from home: the mailbox and the fast line
+
+`snapshot.mail` is true when this Mac also waits in the person's iCloud. An older phone skips it,
+an older Mac never says it. Both ends are in `LinkMail.swift`, iCloud itself in `CloudMail.swift`.
+
+- One zone for each pair in the private database of `iCloud.com.michalstrnadel.agentbar`. Its
+  name and the two keys come from the pairing key (HKDF, salt `agentbar.mail.v1`). Records are
+  of the type `Note` with one field `b`: a binary property list, sealed with ChaCha20-Poly1305
+  and the record's name as additional data.
+- `door`: the Mac's `ServerHello` for the next connection, made beforehand, with an `id`. It is
+  good once and replaced as soon as somebody has come in by it.
+- A phone begins a `line` with a random name. Its first note carries the `ClientHello` and the
+  first sealed frame, names the `door`, and is always written to the same record (`knock`). The
+  handshake and the frames are those of every other way; a note holds up to 480 KB of the framed
+  stream, with `n` counting from 0 on each side. A piece that is missing for 20 seconds, 50
+  seconds of silence, or a newer line ends it. `end` says goodbye.
+- `clock` is the Mac's monotonic clock in its notes, and in the phone's the newest it has read.
+  The Mac ends a line whose note names one more than 60 seconds ago, or none after the first.
+- What is large or live is not asked for there (`PhoneMessage.needsLive`). The phone says
+  `wantLive` and gets `live`: an `address` (`https://….trycloudflare.com`) for a WebSocket that
+  carries the same link, one frame in one message, or the `problem` in words.
+
 ## shows/in — a picture for the person
 
 How `agentbar show` hands a picture to the macOS app ([show.md](show.md)). Folder 0700,
@@ -1399,7 +1421,7 @@ in a linked worktree; `mount` is the disk's mount point when that is not the hom
 A hook or the CLI holds no key, so it cannot seal a ledger row. It writes what
 happened to `events.d/<ms>-<pid>.json` (atomically), and the macOS app turns each
 file into a sealed `decisions.jsonl` row and deletes it. Fields: `ts` (ms), `kind`
-(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`, `clean`, `control`, `fix`, `merge`), `via`, and the kind's own
+(`rewind`, `stop`, `resume`, `trip`, `tamper`, `prompt`, `awake`, `memory`, `share`, `desk`, `computer`, `clean`, `control`, `fix`, `merge`, `line`), `via`, and the kind's own
 fields — for `rewind`: `repo`, `top`, `to`, `before`, `files`, `sessions`,
 `external` (a count); for `stop`: `soft` (sessions refused), `hard` (processes
 frozen), `unstoppable`, or for a stop of one session (`stops.d`) `session` and `agent`
@@ -1424,7 +1446,8 @@ checks): `session`, `agent`, `change` (`on` and `off` for the switch, `asked` fo
 was told), and with `asked` also `pull` (its address), `number`, `commit` and `itself` (`true` when
 the switch did it, with `via: "auto"`); for `merge` (from the paired iPhone): `pull`, `number`,
 `commit`, `base`, `method`, `session` and `outcome` (`merged`, or `unknown` when GitHub took it and
-had not merged it yet, or did not answer). A frontend that cannot seal (the CLI on Linux) leaves the
+had not merged it yet, or did not answer); for `line` (the fast line for a phone that is away):
+`change` (`opened`, `closed`), never the address. A frontend that cannot seal (the CLI on Linux) leaves the
 files for an app to find; nothing is lost and nothing is sealed by the wrong hand.
 
 In `decisions.jsonl` such a row is an **event row**: `event` names the kind,
@@ -1440,7 +1463,7 @@ holds an event row to its kind: one this version does not know, one whose `detai
 says another kind, or a `rewind` without `to`, a `trip` without `wire` or `action`,
 a `tamper` without `file` or `change`, a `prompt` without `session` or `text`, an
 `awake` without `change`, a `memory` without `file` or `change`, a `control` or a `fix` without `session` or `change`, a `merge` without `pull` or `commit`,
-a `share` without `port` or `change`, a `clean` without `points` or `bytes`, is a gap in what the record proves (partial),
+a `share` without `port` or `change`, a `line` without `change`, a `clean` without `points` or `bytes`, is a gap in what the record proves (partial),
 never a break. `agentbar ledger verify --json` carries the counts as `kinds`.
 
 ## hooks.baseline.json — AgentBar's hooks, as last written

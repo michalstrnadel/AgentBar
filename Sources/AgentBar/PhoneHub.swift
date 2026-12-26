@@ -34,6 +34,12 @@ final class PhoneHub {
             get { testing || (enabled && UserDefaults.standard.bool(forKey: "phoneAppPrompts")) }
             set { UserDefaults.standard.set(newValue, forKey: "phoneAppPrompts") }
         }
+        /// Nil until somebody has decided. Pairing decides it, with the switch in sight; for
+        /// a phone paired before there was one it stays off until it is switched on.
+        static var anywhere: Bool? {
+            get { testing ? false : UserDefaults.standard.object(forKey: "phoneAppAnywhere") as? Bool }
+            set { UserDefaults.standard.set(newValue, forKey: "phoneAppAnywhere") }
+        }
         static var relay: String {
             get { testing ? testRelay : UserDefaults.standard.string(forKey: "phoneAppRelay") ?? "" }
             set { UserDefaults.standard.set(newValue, forKey: "phoneAppRelay") }
@@ -47,6 +53,9 @@ final class PhoneHub {
     let pairings: PhonePairings
     /// Notifications to the phones that are not looking.
     let push: PhonePush
+    /// Away from home: the mailbox, and the fast line a phone can ask for through it.
+    let mail: PhoneMail
+    let live: PhoneLive
 
     private(set) var offer: LinkOffer?
     private var offerTimer: Timer?
@@ -67,6 +76,8 @@ final class PhoneHub {
     init(pairings: PhonePairings = .shared, port: UInt16 = LinkProtocol.port) {
         self.pairings = pairings
         push = PhonePush(pairings: pairings)
+        mail = PhoneMail(keeps: pairings === PhonePairings.shared)
+        live = PhoneLive()
         self.port = AgentBarHome.isSandbox ? port + 1 : port
     }
 
@@ -79,8 +90,17 @@ final class PhoneHub {
         push.requests = { [weak self] in self?.requests() ?? [] }
         push.isLive = { [weak self] in self?.connected.contains($0) ?? false }
         push.onChange = { [weak self] in self?.changed(); self?.onChange?() }
+        push.onTold = { [weak self] in self?.mail.expects($0) }
         push.start()
         ShowStore.shared.onShown = { [weak self] in self?.push.shown($0) }
+        mail.adopt = { [weak self] in self?.adopt($0, for: $1, begun: $2) }
+        mail.isNear = { [weak self] id in self?.peers.contains { $0.phone?.id == id && !$0.isByMail } ?? false }
+        mail.onChange = { [weak self] in self?.changed(); self?.onChange?() }
+        live.adopt = { [weak self] in self?.adopt($0, for: $1) }
+        live.isThere = { [weak self] id in self?.peers.contains { $0.phone?.id == id && $0.pipe is SocketPipe } ?? false }
+        live.record = { what in Self.record(["kind": "line", "change": what], id: UUID().uuidString, via: "app") }
+        live.start()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.mail.lookNow() }
         apply()
         if AgentBarHome.isSandbox, ProcessInfo.processInfo.environment["AGENTBAR_PHONE_TEST"] == "1" { startTestOffer() }
     }
@@ -95,15 +115,31 @@ final class PhoneHub {
             syncRelays()
             MacCourse.shared.start()
         } else {
+            live.stopAll()
             cancelOffer()
             listener?.cancel(); listener = nil
             MacCourse.shared.stop()
             relays.values.forEach { $0.close() }; relays = [:]
             peers.forEach { $0.pipe.close() }
         }
+        syncMail()
         push.settingsChanged()
         changed()
         onChange?()
+    }
+
+    /// Whether this Mac is to be reached from anywhere, and was built to be.
+    var isAnywhere: Bool { Prefs.enabled && Prefs.anywhere == true && mail.present() }
+
+    /// What pairing will switch on: said on the page and in the question before it is.
+    var offersAnywhere: Bool { mail.present() && (Prefs.anywhere ?? !UserDefaults.standard.bool(forKey: PhonePairings.someKey)) }
+
+    /// Off takes the mailboxes away, not only this Mac from them.
+    fileprivate func syncMail() {
+        mail.sync(isAnywhere ? pairings.all : [])
+        guard isAnywhere else { live.stopAll(); return }
+        // So that iCloud can say that something came. It shows nothing and asks nobody.
+        if !AgentBarHome.isSandbox { NSApplication.shared.registerForRemoteNotifications() }
     }
 
     // MARK: - Listening
@@ -164,10 +200,13 @@ final class PhoneHub {
         apply()
     }
 
-    /// Internal for the tests, which bring a pipe of their own.
-    func adopt(_ pipe: LinkPipe, fromRelay: String? = nil, from: String = "") {
+    /// Internal for the tests, which bring a pipe of their own. `only`: opened for this
+    /// phone and good for no other, nor for pairing; `begun`: with this half of the handshake.
+    func adopt(_ pipe: LinkPipe, fromRelay: String? = nil, from: String = "", for only: String? = nil, begun: PhoneMail.Prepared? = nil) {
         let peer = Peer(pipe: pipe, hub: self)
         peer.from = from
+        peer.only = only
+        peer.begun = begun
         let joined = Date()
         peers.append(peer)
         pipe.onFrame = { [weak peer] f in peer?.frame(f) }
@@ -184,6 +223,7 @@ final class PhoneHub {
             peer?.follow(nil)
             self.beat()
             self.push.changed()
+            if let only, pipe is SocketPipe { self.live.left(only, proved: peer?.phone != nil) }
             if let id = fromRelay, self.relays[id] === pipe {
                 self.relays[id] = nil
                 // Soon after a visit, slower and slower while the relay does not answer.
@@ -192,7 +232,8 @@ final class PhoneHub {
             }
             self.onChange?()
         }
-        if fromRelay == nil { peer.expectHello(within: 6) }
+        // Through the mailbox nobody comes who has not opened its lock.
+        if fromRelay == nil, !peer.isByMail { peer.expectHello(within: only == nil ? 6 : 15) }
         pipe.start()
     }
 
@@ -230,6 +271,7 @@ final class PhoneHub {
         a.messageText = "Pair with “\(name)”?"
         a.informativeText = "The iPhone should show the same number: \(code.prefix(3)) \(code.suffix(3)). "
             + "It will see your sessions, and can stop, answer and rewind them."
+            + (PhoneHub.shared.offersAnywhere ? " It reaches this Mac from anywhere, through your own iCloud." : "")
         a.addButton(withTitle: "Pair")
         a.addButton(withTitle: "Cancel")
         done(a.runModal() == .alertFirstButtonReturn)
@@ -243,6 +285,8 @@ final class PhoneHub {
         let ok = pairings.remove(id)
         push.forget(id)
         disconnect(id)
+        // Its mailbox goes with everything in it.
+        syncMail()
         // Whoever has that phone may have the links it made.
         PageShare.shared.endAll("an iPhone was removed")
         onChange?()
@@ -253,6 +297,7 @@ final class PhoneHub {
     fileprivate func disconnect(_ id: String) {
         let old = relays.removeValue(forKey: id)
         old?.close()
+        live.stop(id)
         peers.filter { $0.belongs(to: id) }.forEach { $0.pipe.close() }
     }
 
@@ -315,7 +360,16 @@ final class PhoneHub {
     // MARK: - Commands in
 
     fileprivate func handle(_ m: PhoneMessage, from peer: Peer, phone: PhonePairing) {
+        // The mailbox is for what is small. A phone that knows it does not ask.
+        if peer.isByMail, m.needsLive {
+            if case .command(let c) = m { peer.send(.result(id: c.id, ok: false, text: "This needs the fast line")) }
+            return
+        }
         switch m {
+        case .wantLive:
+            // Asked for through the mailbox only, which somebody on this network has no need of.
+            guard peer.isByMail, isAnywhere || Prefs.testing else { return }
+            live.want(phone.id) { [weak peer] in peer?.send(.live($0)) }
         case .pair: break
         case .ping: peer.send(.pong)
         case .takesChanges: if peer.post.canTakeChanges() { push(force: false) }
@@ -552,6 +606,10 @@ extension PhoneHub {
         private var claimed: PhonePairing?
         private var asked = false
         var from = ""
+        /// The one phone this line was opened for, and what the Mac said on it beforehand.
+        var only: String?
+        var begun: PhoneMail.Prepared?
+        var isByMail: Bool { pipe is MailPipe }
         /// Commands already done on this connection.
         var used: Set<String> = []
         /// Has proved nothing yet. A relay's room, and a person looking at the pairing
@@ -618,6 +676,7 @@ extension PhoneHub {
             }
             let secret: Data
             switch h.mode {
+            case .pairing where only != nil: pipe.close(); return
             case .pairing:
                 // Looked at, not used up: that happens once the phone proves it.
                 guard let o = hub.offer, o.id == h.who else { pipe.close(); return }
@@ -625,17 +684,18 @@ extension PhoneHub {
                 pairing = true
                 offerID = o.id
             case .paired:
-                guard let p = hub.pairings.all.first(where: { $0.id == h.who }) else { pipe.close(); return }
+                guard only == nil || only == h.who, let p = hub.pairings.all.first(where: { $0.id == h.who }) else { pipe.close(); return }
                 secret = p.key
                 claimed = p
             }
-            let mine = Curve25519.KeyAgreement.PrivateKey()
-            let reply = LinkProtocol.encode(LinkHandshake.ServerHello(v: LinkProtocol.version, key: mine.publicKey.rawRepresentation))
+            let mine = begun?.key ?? Curve25519.KeyAgreement.PrivateKey()
+            let reply = begun?.hello ?? LinkProtocol.encode(LinkHandshake.ServerHello(v: LinkProtocol.version, key: mine.publicKey.rawRepresentation))
             guard let k = try? LinkHandshake.keys(mine: mine, theirs: h.key, secret: secret, clientHello: raw, serverHello: reply)
             else { pipe.close(); return }
             keys = k
             channel = LinkChannel(keys: k, isMac: true)
-            pipe.send(reply)
+            // One that was begun has it already.
+            if begun == nil { pipe.send(reply) }
         }
 
         private func pair(_ name: String, _ device: String, _ key: Data, _ hub: PhoneHub) {
@@ -652,6 +712,8 @@ extension PhoneHub {
                 }
                 // An earlier pairing of the same phone is over, with its key.
                 hub.disconnect(device)
+                if Prefs.anywhere == nil, hub.mail.present() { Prefs.anywhere = hub.pairings.all.count == 1 }
+                hub.syncMail()
                 self.send(.paired(mac: LinkRoom.id(pairing: k.pairing), name: PhoneHub.serviceName))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.pipe.close() }
                 hub.syncRelays()

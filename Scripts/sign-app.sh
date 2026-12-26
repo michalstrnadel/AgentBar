@@ -33,6 +33,22 @@ if [ -d "$APP/Contents/PlugIns" ]; then
   done
 fi
 if [ "$RELEASE" = 1 ]; then
+  # iCloud only with the profile that grants it: claimed without one, the app is killed
+  # at launch.
+  BOX="$ROOT/Scripts/dev/mailbox-profile.sh"
+  PROFILE_FILE="$("$BOX" find)"
+  if [ -n "$PROFILE_FILE" ]; then
+    TEAM_ID="${AGENTBAR_TEAM:-$(sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p' <<<"$ID")}"
+    "$BOX" check "$PROFILE_FILE" "$TEAM_ID"
+    cp "$PROFILE_FILE" "$APP/Contents/embedded.provisionprofile"
+    MERGED="$(mktemp)"
+    trap 'rm -f "$MERGED"' EXIT
+    "$BOX" entitlements "$APP_ENTITLEMENTS" "$TEAM_ID" "$MERGED"
+    APP_ENTITLEMENTS="$MERGED"
+    echo "sign-app: with iCloud"
+  else
+    echo "sign-app: without iCloud, there is no profile for it (Reach this Mac from anywhere will be off)"
+  fi
   codesign "${opts[@]}" --entitlements "$APP_ENTITLEMENTS" "$APP"
 else
   codesign "${opts[@]}" "$APP"

@@ -393,7 +393,7 @@ listens on TCP 47831 and answers only a phone it was paired with.
   pairing key through HKDF, and ChaCha20-Poly1305 with a counter per direction. A frame
   replayed, reordered, reflected or changed closes the connection. Recorded traffic
   stays closed even if the pairing key leaks later. It is the same on Wi-Fi, over
-  Tailscale and through a relay.
+  Tailscale, through a relay, through iCloud and over the fast line.
 - **Allow, answer, resume, rewind, prompt, a new task, a changed memory and a merge are signed** by a P-256 key that lives in
   the phone's Secure Enclave behind Face ID or the passcode. A signature names the
   connection, the command and its content, and is taken once. One Face ID may cover
@@ -601,6 +601,58 @@ listens on TCP 47831 and answers only a phone it was paired with.
 - **Lost phone:** Settings ▸ iPhone App ▸ Remove. It is cut off at once.
 - Someone on your network can tell that a Mac runs AgentBar with the phone switch on,
   from the Bonjour name.
+
+### Reach this Mac from anywhere
+
+Two more ways to the Mac (`PhoneMail`, `PhoneLive`), both behind this one switch in **Settings ▸
+iPhone App**. It is on for the first iPhone you pair, and the question you answer then says
+so; for one paired earlier it is off until you turn it on. A copy built from source has
+neither, and the switch says why.
+
+**The mailbox** is a zone in your own private iCloud database. We have no access to it and run
+no server. Both sides leave notes there that carry the same sealed channel as every other way,
+so an answer still needs its signature, its digest and its one connection. On top of that:
+
+- Every note is sealed once more (ChaCha20-Poly1305) with a key made from the pairing key,
+  and only under its own record name. Names are keyed hashes. **Apple sees** that you use this,
+  how many notes there are, how large and when. No name of a project, phone or Mac.
+- **Somebody with your Apple Account** can read and change that database, and finds only
+  sealed notes. They can delete or hold them back, so that nothing comes through, and put old
+  ones back, which does nothing: a connection begins with a half of a key the Mac made for one
+  use, notes are numbered, and a command is taken once.
+- **Nothing late is done.** Each note from the phone names the newest time of the Mac's own
+  clock it has read. The Mac takes no command that answers something older than a minute, and
+  its clock goes on while it sleeps. The phone says "no answer" only after 80 seconds, so
+  what it gave up on does not happen afterwards. No clock of iCloud's or the phone's is
+  believed.
+- **The mailbox stays small:** a note is removed once it is read, asking a sleeping Mac again
+  writes over the last question, and what a connection leaves is swept out after it.
+- Only the Mac can make the mailbox. A phone that finds none cannot make one.
+
+**The fast line** is a `cloudflared` quick tunnel to a port on `localhost`, opened when the
+paired phone asks for it through the mailbox and at no other time.
+
+- **The address is no secret worth having.** Who finds it meets the handshake. Only the phone
+  it was opened for gets further, it cannot be used for pairing, and nothing answers before
+  that. Four may try at once, for 15 seconds each. After 20 who could not prove themselves the
+  line is closed and that phone gets no new one for ten minutes: somebody can take the fast
+  line from you this way, and not more.
+- **Cloudflare sees** both IP addresses, times and sizes, and ends the TLS. What is inside is
+  sealed for the phone. The phone goes only to an `https` address under `trycloudflare.com`.
+- It ends two minutes after the phone has gone, when the Mac sleeps, when AgentBar quits or
+  crashes, with the switch, and when the phone is removed. At most two are open, and at most
+  eight are opened in ten minutes. Each opening and end is a row in the decision record
+  (`line`), without the address.
+- AgentBar does not install `cloudflared`. It runs the one that is there.
+
+**A lost phone:** **Remove…** ends every connection at once, closes the fast line, forgets the
+key and deletes the mailbox. Without the key in the Mac's Keychain none of its notes can be
+opened, also if iCloud can not be reached at that moment; the deletion is then repeated until
+it is done. What the phone has on it, and what is behind its Face ID, is the matter of its
+passcode, as on every way.
+
+What this does not protect from: somebody who holds the pairing key and can also write into
+your iCloud is that phone, except for what needs its Face ID.
 
 ### What an agent may show
 

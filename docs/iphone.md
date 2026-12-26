@@ -14,6 +14,9 @@ requests from any phone with **Settings ▸ Phone**.
 3. Click **Pair an iPhone…** and scan the code with the app. It works for two minutes, once.
 4. Both show a six-digit number. If they match, click **Pair** on the Mac.
 
+**Reach this Mac from anywhere** stands on the same page and is on for the first iPhone you
+pair, unless you turn it off before that. See [Away from home](#away-from-home).
+
 What else the phone may do then appears on the same page, each with its own switch, all off
 at first:
 
@@ -292,14 +295,34 @@ iOS ends a Live Activity after eight hours. It is back the next time you open th
 
 ## Away from home
 
-The phone finds the Mac on the same Wi-Fi by itself. Elsewhere there are two ways:
+The phone finds the Mac on the same Wi-Fi by itself. Elsewhere it works too, with nothing to
+set up: with **Reach this Mac from anywhere** on, the two leave each other sealed notes in your
+own private iCloud. Both have to be signed in to the same Apple Account.
 
-- **Tailscale** on both. Nothing to set in AgentBar.
-- **A relay**, when you have the address of one. Type it into **Settings ▸ iPhone App ▸
-  Advanced ▸ Relay** before you pair. It sees only encrypted data.
+| Through iCloud, in some seconds | Over the fast line |
+| --- | --- |
+| What runs and what waits, limits, your day, the log | A conversation as it goes on, old conversations |
+| Allow, Deny, answers, prompts, a new task | A terminal, a one-use computer |
+| Stop, resume, rewind, keep awake | Pages, pictures, changed files, memory |
 
-Notifications come through Apple and need neither, but answering one does: the phone has to
-reach the Mac.
+**The fast line** is opened by the Mac when you open something that needs it, and closed two
+minutes after you have gone. It takes up to a minute the first time, and the phone says so.
+It needs `cloudflared` on the Mac (`brew install cloudflared`), which AgentBar never installs
+by itself. Without it, everything on the left works all the same.
+
+The phone always takes the best way there is and changes over by itself: the same Wi-Fi first,
+then Tailscale, a relay, the fast line, and iCloud last. Nothing you sent is done twice when it
+changes. What did not get to the Mac within a minute is not done at all, and the phone says
+"No answer from the Mac".
+
+A phone you had paired before this was there stays as it was: turn the switch on, and open the
+app once at home.
+
+**Tailscale** on both, or **a relay** of your own (**Settings ▸ iPhone App ▸ Advanced ▸
+Relay**), still work and are quicker than iCloud. A copy of AgentBar built from source has no
+iCloud, so there these two are the ways.
+
+Notifications come through Apple. Answering one needs one of the ways above.
 
 ## What each action needs
 
@@ -362,8 +385,9 @@ On the Mac it is **Stop This Session**, on a right-click on the session's row.
 
 ## A lost phone
 
-**Settings ▸ iPhone App ▸ Remove…** cuts it off at once and forgets what it wanted to be
-told about.
+**Settings ▸ iPhone App ▸ Remove…** cuts it off at once on every way there is, deletes
+its mailbox in your iCloud and forgets what it wanted to be told about. If iCloud cannot be
+reached just then, the mailbox is deleted as soon as it can; nobody is behind it meanwhile.
 
 ## When something is wrong
 

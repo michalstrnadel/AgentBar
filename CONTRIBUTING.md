@@ -223,7 +223,10 @@ runs steps 2–8 below and checks each one the way they say: CI on, push, this
 commit's push run green (cancelled macOS jobs rerun, a failed test stops it), sign,
 `verify-release.sh`, the disk image, the release, the cask, the attestations, CI
 off. `AGENTBAR_SIGNER=developer-id` signs with the Developer ID and notarizes the
-app and the image (see *Moving to a Developer ID*). The steps stay written out
+app and the image (see *Moving to a Developer ID*). With AgentBar's Developer ID
+provisioning profile in `~/.appstoreconnect/AgentBar.provisionprofile` (or named in
+`AGENTBAR_PROFILE`) the release can also use iCloud for **Reach this Mac from anywhere**;
+without it `sign-app.sh` says so and signs as before. The steps stay written out
 below because they are what the script does, and what to do by hand when it stops.
 
 1. Bump the version in all three places that carry it, date the `CHANGELOG.md`

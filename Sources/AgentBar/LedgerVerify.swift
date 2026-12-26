@@ -312,14 +312,14 @@ enum LedgerVerify {
 
     /// The event kinds this version knows how to read back (`docs/protocol.md`,
     /// "events.d"), in the order a summary names them.
-    static let eventKinds = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge"]
+    static let eventKinds = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge", "line"]
 
     /// The fields without which an event row does not say what happened.
     static let requiredFields: [String: [String]] = [
         "rewind": ["to"], "trip": ["wire", "action"], "tamper": ["file", "change"],
         "prompt": ["session", "text"], "awake": ["change"], "memory": ["file", "change"], "share": ["port", "change"],
         "desk": ["change", "desk"], "computer": ["change"], "clean": ["points", "bytes"], "control": ["session", "change"],
-        "fix": ["session", "change"], "merge": ["pull", "commit"],
+        "fix": ["session", "change"], "merge": ["pull", "commit"], "line": ["change"],
     ]
 
     /// `decision` for a verdict on a request; otherwise the row's `event`.
@@ -369,6 +369,7 @@ enum LedgerVerify {
         case "fix": return n == 1 ? "check-fixing event" : "check-fixing events"
         case "control": return n == 1 ? "agent change" : "agent changes"
         case "computer": return n == 1 ? "one-use computer change" : "one-use computer changes"
+        case "line": return n == 1 ? "fast line change" : "fast line changes"
         case "clean": return n == 1 ? "backup cleaning" : "backup cleanings"
         default: return n == 1 ? kind : kind + "s"
         }

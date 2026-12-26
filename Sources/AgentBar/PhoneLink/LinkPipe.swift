@@ -110,7 +110,11 @@ final class RelayPipe: NSObject, LinkPipe, URLSessionWebSocketDelegate {
     private var session: URLSession?
     private var task: URLSessionWebSocketTask?
     private var closed = false
+    /// The other end itself is at this address and not a relay between the two (`LinkLive`).
+    private var straight = false
     private(set) var backlog = 0
+
+    init(live: URL) { url = live; straight = true }
 
     /// `https://relay.example` + room + which end. Plain http only to this machine, for
     /// running the relay locally.
@@ -138,7 +142,10 @@ final class RelayPipe: NSObject, LinkPipe, URLSessionWebSocketDelegate {
         ping()
     }
 
-    func urlSession(_ s: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol p: String?) { reached = true }
+    func urlSession(_ s: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol p: String?) {
+        reached = true
+        if straight, !closed { onOpen?() }
+    }
 
     /// A line that died without a word (sleep, a change of Wi-Fi) is only noticed by
     /// asking: every 25 seconds, and no answer in ten closes it.
@@ -161,7 +168,7 @@ final class RelayPipe: NSObject, LinkPipe, URLSessionWebSocketDelegate {
                 switch result {
                 case .success(.data(let d)): self.onFrame?(d); self.receive()
                 // The relay's own word, never a peer's: the other end arrived or left.
-                case .success(.string("peer")): self.onOpen?(); self.receive()
+                case .success(.string("peer")): if !self.straight { self.onOpen?() }; self.receive()
                 case .success(.string("gone")): self.close()
                 case .success: self.receive()
                 case .failure(let e):
@@ -190,6 +197,69 @@ final class RelayPipe: NSObject, LinkPipe, URLSessionWebSocketDelegate {
         guard !closed else { return }
         closed = true
         session?.invalidateAndCancel()
+        onClose?(why)
+    }
+}
+
+/// The Mac's end of the fast line: a WebSocket that `cloudflared` hands over on loopback.
+final class SocketPipe: LinkPipe {
+    var onOpen: (() -> Void)?
+    var onFrame: ((Data) -> Void)?
+    var onClose: ((String) -> Void)?
+    var onDrain: (() -> Void)?
+    private(set) var backlog = 0
+    private let connection: NWConnection
+    private var closed = false
+
+    init(_ connection: NWConnection) { self.connection = connection }
+
+    static func parameters() -> NWParameters {
+        let p = NWParameters.tcp, ws = NWProtocolWebSocket.Options()
+        ws.autoReplyPing = true
+        ws.maximumMessageSize = 1024 * 1024
+        p.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+        // Only from this Mac: `cloudflared` runs here.
+        p.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        return p
+    }
+
+    func start() {
+        connection.stateUpdateHandler = { [weak self] s in
+            switch s {
+            case .ready: self?.onOpen?(); self?.receive()
+            case .failed, .cancelled: self?.finish("closed")
+            default: break
+            }
+        }
+        connection.start(queue: .main)
+    }
+
+    private func receive() {
+        connection.receiveMessage { [weak self] data, context, _, error in
+            guard let self, !self.closed else { return }
+            let m = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            guard error == nil, let m, m.opcode != .close, m.opcode != .text else { self.close(); return }
+            if m.opcode == .binary, let data, !data.isEmpty { self.onFrame?(data) }
+            self.receive()
+        }
+    }
+
+    func send(_ frame: Data) {
+        guard !closed else { return }
+        backlog += frame.count
+        let c = NWConnection.ContentContext(identifier: "frame", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+        connection.send(content: frame, contentContext: c, completion: .contentProcessed { [weak self] e in
+            guard let self else { return }
+            self.backlog -= frame.count
+            if e != nil { self.close() } else { self.onDrain?() }
+        })
+    }
+
+    func close() { connection.cancel(); finish("closed") }
+
+    private func finish(_ why: String) {
+        guard !closed else { return }
+        closed = true
         onClose?(why)
     }
 }

@@ -291,6 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         URLCommands.handle(urls)
     }
 
+    /// Only ever from iCloud, for the mailbox (`PhoneMail`): it says that something came, and
+    /// nothing in it is read.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        PhoneHub.shared.mail.pushed()
+    }
+
     private func applyPresentation() {
         controller.applyPresentation()
         let wanted = Presentation.current.showsIsland ? IslandPlacement.chosen : []

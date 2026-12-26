@@ -792,8 +792,8 @@ function verifyLedger(buf, verdict) {
 }
 
 // LedgerVerify.eventKinds / requiredFields / kind(of:) / eventGap / breakdown.
-const LEDGER_EVENT_KINDS = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge"];
-const LEDGER_REQUIRED = { rewind: ["to"], trip: ["wire", "action"], tamper: ["file", "change"], prompt: ["session", "text"], awake: ["change"], memory: ["file", "change"], share: ["port", "change"], desk: ["change", "desk"], computer: ["change"], clean: ["points", "bytes"], control: ["session", "change"], fix: ["session", "change"], merge: ["pull", "commit"] };
+const LEDGER_EVENT_KINDS = ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge", "line"];
+const LEDGER_REQUIRED = { rewind: ["to"], trip: ["wire", "action"], tamper: ["file", "change"], prompt: ["session", "text"], awake: ["change"], memory: ["file", "change"], share: ["port", "change"], desk: ["change", "desk"], computer: ["change"], clean: ["points", "bytes"], control: ["session", "change"], fix: ["session", "change"], merge: ["pull", "commit"], line: ["change"] };
 const ledgerRowKind = (o) => (o && typeof o.event === "string" && o.event ? o.event : "decision");
 function ledgerEventGap(kind, o, line) {
   if (kind === "decision") return null;
@@ -806,7 +806,7 @@ function ledgerEventGap(kind, o, line) {
   const missing = (LEDGER_REQUIRED[kind] || []).filter((f) => detail[f] === undefined || detail[f] === null);
   return missing.length ? `line ${line} records a ${kind} without its ${missing.join(" or ")}` : null;
 }
-const ledgerNoun = (kind, n) => (kind === "tamper" ? (n === 1 ? "hook change" : "hook changes") : kind === "awake" ? (n === 1 ? "keep-awake change" : "keep-awake changes") : kind === "memory" ? (n === 1 ? "memory change" : "memory changes") : kind === "share" ? (n === 1 ? "page share" : "page shares") : kind === "desk" ? (n === 1 ? "background session" : "background sessions") : kind === "fix" ? (n === 1 ? "check-fixing event" : "check-fixing events") : kind === "control" ? (n === 1 ? "agent change" : "agent changes") : kind === "computer" ? (n === 1 ? "one-use computer change" : "one-use computer changes") : kind === "clean" ? (n === 1 ? "backup cleaning" : "backup cleanings") : n === 1 ? kind : kind + "s");
+const ledgerNoun = (kind, n) => (kind === "tamper" ? (n === 1 ? "hook change" : "hook changes") : kind === "awake" ? (n === 1 ? "keep-awake change" : "keep-awake changes") : kind === "memory" ? (n === 1 ? "memory change" : "memory changes") : kind === "share" ? (n === 1 ? "page share" : "page shares") : kind === "desk" ? (n === 1 ? "background session" : "background sessions") : kind === "fix" ? (n === 1 ? "check-fixing event" : "check-fixing events") : kind === "control" ? (n === 1 ? "agent change" : "agent changes") : kind === "computer" ? (n === 1 ? "one-use computer change" : "one-use computer changes") : kind === "line" ? (n === 1 ? "fast line change" : "fast line changes") : kind === "clean" ? (n === 1 ? "backup cleaning" : "backup cleanings") : n === 1 ? kind : kind + "s");
 function ledgerBreakdown(kinds) {
   const order = ["decision", ...LEDGER_EVENT_KINDS];
   const rest = Object.keys(kinds).filter((k) => !order.includes(k)).sort();

@@ -83,7 +83,7 @@ final class EventsIngest {
     /// how to say (it is still removed: the file was read, and a newer AgentBar will
     /// have written its own row).
     static func row(_ fact: [String: Any], id: String) -> DecisionLedger.Record? {
-        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge"].contains(kind)
+        guard let kind = fact["kind"] as? String, ["rewind", "stop", "resume", "trip", "tamper", "prompt", "awake", "memory", "share", "desk", "computer", "clean", "control", "fix", "merge", "line"].contains(kind)
         else { return nil }
         var r = DecisionLedger.Record()
         let ms = (fact["ts"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
@@ -142,6 +142,8 @@ final class EventsIngest {
             return "Keep Mac Awake from the iPhone: " + (f["change"] as? String ?? "")
         case "memory":
             return "Memory changed from the iPhone: " + (f["file"] as? String ?? "")
+        case "line":
+            return "Fast line for the iPhone " + (f["change"] as? String ?? "")
         case "share":
             let page = "localhost:" + ((f["port"] as? NSNumber)?.stringValue ?? "?")
             guard f["change"] as? String == "started" else {

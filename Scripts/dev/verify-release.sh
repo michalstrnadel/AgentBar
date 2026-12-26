@@ -60,6 +60,20 @@ if [ "$HAS_WIDGETS" = 1 ]; then
   [ "$WARCHS" = "x86_64 arm64" ] || fail "widget binary is \"$WARCHS\", not \"x86_64 arm64\""
 fi
 
+# The one file a release may have and the CI build has not: Apple's leave to use iCloud.
+# It has to be AgentBar's own, and goes away before the rest is compared.
+PROFILE="Contents/embedded.provisionprofile"
+[ ! -e "$CI_APP/$PROFILE" ] || fail "the CI build has a provisioning profile"
+if [ -e "$REL_APP/$PROFILE" ]; then
+  [ -f "$REL_APP/$PROFILE" ] && [ ! -L "$REL_APP/$PROFILE" ] || fail "the provisioning profile is not a plain file"
+  "$(dirname "$0")/mailbox-profile.sh" check "$REL_APP/$PROFILE" "$(sed -n 's/^TeamIdentifier=//p' <<<"$SIGNATURE")"
+  rm -f "$REL_APP/$PROFILE"
+  echo "✓ the profile is AgentBar's own"
+else
+  CLAIMS="$(codesign -d --entitlements - "$REL_APP" 2>/dev/null)"
+  ! grep -q icloud <<<"$CLAIMS" || fail "the release claims iCloud without a profile, and would not start"
+fi
+
 # Everything but the binaries and the signatures must be the same bytes. A notarized
 # release also carries Contents/CodeResources, the ticket `stapler` attaches.
 if ! DIFF="$(diff -r -x _CodeSignature -x AgentBar -x AgentBarWidgets -x CodeResources "$CI_APP" "$REL_APP")"; then

@@ -43,17 +43,24 @@ import Testing
         #expect(off.contains("Let my iPhone connect") && off.contains("closed test") && off.contains("Open Phone"))
         // A lost one can be removed without letting it in first.
         #expect(off.contains("Test iPhone") && off.contains("Remove…"))
-        for later in ["Pair an iPhone", "Memory", "Relay", "push key"] { #expect(!off.contains(later)) }
+        for later in ["Pair an iPhone", "Memory", "Relay", "push key", "from anywhere"] { #expect(!off.contains(later)) }
         #expect(pair.contains("Pair an iPhone…") && !pair.contains("Memory on the iPhone") && !pair.contains("Open Phone"))
         #expect(code.contains("Scan this") && code.contains("Copy as Text") && !code.contains("Advanced"))
         #expect(paired.contains("Test iPhone") && paired.contains("Remove…") && paired.contains("Prompts and tasks from the iPhone"))
         #expect(!paired.contains("Apple push key") && !paired.contains("Change…") && !paired.contains("Tailscale") && !paired.contains("Merging from"))
+        // `swift test` has no iCloud, and the switch stands there and says so.
+        #expect(pair.contains("Reach this Mac from anywhere") && paired.contains("built without iCloud") && !code.contains("from anywhere"))
         let more = words(page(.paired, more: true))
         #expect(more.contains("Apple push key") && more.contains("Relay") && more.contains("Merging from the iPhone") && more.contains("Hide"))
     }
 
     @Test func theyFitTheWindow() {
-        for step in [PhoneAppPage.Step.off, .pair, .code, .paired] { #expect(page(step).fittingSize.height <= Self.room, "\(step)") }
+        // The longest it may say under the switch.
+        let long = page(.paired)
+        (objc_getAssociatedObject(long, "page") as? PhoneAppPage)?.draw(anywhere: PhoneAppPage.anywhere(there: true, on: true, paired: true, trouble: nil, missing: "brew install cloudflared"))
+        long.layoutSubtreeIfNeeded()
+        #expect(long.fittingSize.height <= Self.room, "\(long.fittingSize.height)")
+        for step in [PhoneAppPage.Step.off, .pair, .code, .paired] { #expect(page(step).fittingSize.height <= Self.room, "\(step) \(page(step).fittingSize.height) of \(Self.room)") }
         #expect(sharing(tool: nil, .init(on: true)).fittingSize.height <= Self.room)
         for p in [page(.paired, more: true), sharing(tool: nil, .init(on: true, engines: ["OrbStack", "Docker"]))] {
             #expect(p.fittingSize.width <= SettingsChrome.cardWidth)
