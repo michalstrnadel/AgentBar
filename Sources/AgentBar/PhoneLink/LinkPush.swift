@@ -28,6 +28,9 @@ struct LinkPushState: Codable, Equatable {
     var ready = false
     /// In a person's words, when it cannot. Empty when it can.
     var problem = ""
+    /// Whether it can leave them in the person's own iCloud (`LinkCloud`), for a phone that has
+    /// neither a push key nor a relay behind it. Nil from a copy without iCloud and an older one.
+    var cloud: Bool?
     /// The id under which the Mac answers `PhoneMessage.testPush`.
     static let testID = "push-test"
 }
@@ -68,6 +71,10 @@ struct LinkPushWish: Codable, Equatable {
     /// When the person wants to hear that their day is ready, in minutes since midnight on
     /// the phone's clock. Nil when they do not, and from an older phone.
     var dayAt: Int?
+    /// Notes through the person's iCloud (`LinkCloud`): false for "make the place for them",
+    /// true once Apple will tell this phone of what is left there. Nil when it cannot, does not
+    /// want any, or is older.
+    var cloud: Bool?
 
     /// How long after that the Mac may still say it. Later, the phone says it by itself.
     static let dayWindow = 10
@@ -132,6 +139,9 @@ struct LinkPushNote: Codable, Equatable {
     var gone: [String] = []
     /// Which paired Mac said it. Written on the phone, by whose key opened it, and never sent.
     var mac: String?
+    /// Which buttons it has. Only in a note through iCloud: on the other roads it stands beside
+    /// the sealed text, where here Apple sees nothing at all.
+    var category: String?
 
     /// The `session` of a test, which is about none.
     static let test = "test"
@@ -238,5 +248,80 @@ enum LinkPushSeal {
         guard let d = Data(base64Encoded: text), let box = try? ChaChaPoly.SealedBox(combined: d),
               let plain = try? ChaChaPoly.open(box, using: SymmetricKey(data: key)) else { return nil }
         return LinkProtocol.decode(LinkPushNote.self, plain)
+    }
+}
+
+/// Notes through the person's own private iCloud, for whom there is no push key and no relay.
+/// The Mac writes a sealed note into a zone the iPhone has asked Apple to be told of, and the
+/// push comes from Apple by itself. It can carry one fixed line only; the extension fetches the
+/// note and puts it in its place.
+///
+/// Apple tells of every change in a zone, a deletion too. So nothing is ever deleted there by
+/// itself: there are a few places, written over in turn, and what is over goes with the next.
+enum LinkCloud {
+    static let container = "iCloud.com.michalstrnadel.agentbar"
+    static let record = "Note", field = "b"
+    /// How many notes can lie there.
+    static let places = 8
+    /// The one place in the silent zone.
+    static let quietPlace = "0"
+
+    /// Named after the key that opens them, so both ends know the names and they tell nothing.
+    static func notes(_ key: Data) -> String { "n" + LinkPushSeal.hashed("notes zone", key: key) }
+    /// Beside it, for what takes a notification back: Apple wakes the app and shows nothing.
+    static func quiet(_ key: Data) -> String { "q" + LinkPushSeal.hashed("quiet zone", key: key) }
+    static func isNotes(_ zone: String) -> Bool { zone.count == 33 && (zone.hasPrefix("n") || zone.hasPrefix("q")) }
+
+    /// How long a note still says something. A request is taken back by name, so it may wait.
+    static func life(_ n: LinkPushNote) -> TimeInterval {
+        if n.day != nil { return 180 }
+        switch n.kind {
+        case .waits: return 12 * 3_600
+        case .failed, .alarm, .shown: return 4 * 3_600
+        case .quiet, .limit: return 3_600
+        }
+    }
+
+    // MARK: - What a push is about
+
+    /// A push names the zone and not the note, and several may come as one.
+    struct Item: Equatable {
+        var sealed: String
+        var note: LinkPushNote
+        var id: String { SHA256.hash(data: Data(sealed.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() }
+    }
+    enum Pick: Equatable {
+        /// This one, and those no push has shown.
+        case show(Item, others: [Item])
+        /// Nothing new: an earlier push showed it a moment ago. Again in its place, in silence.
+        case again(Item)
+        /// What it was about is over.
+        case over
+    }
+    static let sameWithin: TimeInterval = 120
+
+    /// `quiet` is the last note in the silent zone.
+    static func pick(_ all: [Item], seen: Set<String>, quiet: LinkPushNote?, now: Date) -> Pick {
+        func isOver(_ n: LinkPushNote) -> Bool {
+            now.timeIntervalSince1970 - n.ts > life(n) || quiet.map { $0.ts >= n.ts && $0.gone.contains(n.id) } ?? false
+        }
+        let sorted = all.sorted { ($0.note.ts, $0.id) < ($1.note.ts, $1.id) }
+        let new = sorted.filter { !seen.contains($0.id) && !isOver($0.note) }
+        if let last = new.last { return .show(last, others: new.dropLast()) }
+        if let last = sorted.last, !isOver(last.note), now.timeIntervalSince1970 - last.note.ts < sameWithin { return .again(last) }
+        return .over
+    }
+
+    // MARK: - What it says when the note cannot be shown
+
+    enum Cover { case locked, unread, elsewhere, over }
+    static func words(_ c: Cover) -> String {
+        switch c {
+        case .locked: "\(LinkPushSeal.cover). Unlock this iPhone to see what."
+        case .unread: "\(LinkPushSeal.cover). Open AgentBar to see what."
+        // iCloud tells every device of the account.
+        case .elsewhere: "News for another iPhone with your Apple Account."
+        case .over: "What your Mac had to say is settled by now."
+        }
     }
 }

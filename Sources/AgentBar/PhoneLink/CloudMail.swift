@@ -11,8 +11,8 @@ import Security
 /// `CKContainer` stops the app when it was signed without iCloud, so nothing here is made
 /// before `isPresent` has said yes. A copy built from source has none, and says so.
 final class CloudMail: MailBox {
-    static let container = "iCloud.com.michalstrnadel.agentbar"
-    private static let kind = "Note", field = "b"
+    static let container = LinkCloud.container
+    private static let kind = LinkCloud.record, field = LinkCloud.field
 
     static let isPresent: Bool = {
         #if os(macOS)
@@ -28,12 +28,20 @@ final class CloudMail: MailBox {
         #endif
     }()
 
+    /// Which zone a push from iCloud is about.
+    static func zone(in info: [AnyHashable: Any]) -> String? {
+        (CKNotification(fromRemoteNotificationDictionary: info) as? CKRecordZoneNotification)?.recordZoneID?.zoneName
+    }
+
+    private let wakes: Bool
     private let cloud: CKContainer, zone: CKRecordZone.ID
     private var place: CKServerChangeToken?
     private var db: CKDatabase { cloud.privateCloudDatabase }
 
-    init?(zone: String) {
+    /// `wakes`: this device is told when something comes. Not for a zone it only writes to.
+    init?(zone: String, wakes: Bool = true) {
         guard Self.isPresent else { return nil }
+        self.wakes = wakes
         cloud = CKContainer(identifier: Self.container)
         self.zone = CKRecordZone.ID(zoneName: zone, ownerName: CKCurrentUserDefaultName)
     }
@@ -62,7 +70,7 @@ final class CloudMail: MailBox {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     if case .failure(let e) = r { done(Self.trouble(e)); return }
-                    self.subscribe()
+                    if self.wakes { self.subscribe() }
                     done(nil)
                 }
             }

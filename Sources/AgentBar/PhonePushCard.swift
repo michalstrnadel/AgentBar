@@ -24,13 +24,13 @@ final class PhonePushCard: NSObject {
         key.spacing = SettingsChrome.Space.tight
         return SettingsChrome.card([
             SettingsChrome.customRow(line),
-            SettingsChrome.row("Apple push key", "From your Apple developer account, kept in this Mac's Keychain.", control: key),
+            SettingsChrome.row("Apple push key", "Only for who builds the iPhone app with their own developer account. Kept in this Mac's Keychain.", control: key),
         ])
     }()
 
     private var push: PhonePush { PhoneHub.shared.push }
     private var wishes: [LinkPushWish] { asking.compactMap(\.wish) }
-    private var asking: [PhonePairing] { PhoneHub.shared.pairings.all.filter { $0.wish?.token.isEmpty == false } }
+    private var asking: [PhonePairing] { PhoneHub.shared.pairings.all.filter { $0.wish.map { !$0.token.isEmpty || $0.cloud == true } == true } }
 
     func reload() {
         let on = PhoneHub.Prefs.enabled, key = push.route.key
@@ -38,7 +38,7 @@ final class PhonePushCard: NSObject {
         if tested?.about != line { tested = nil }
         status.stringValue = tested?.said ?? line
         status.fittedHeight?.constant = SettingsChrome.measure(status, width: status.preferredMaxLayoutWidth)
-        testButton.isEnabled = on && push.route.ready && !asking.isEmpty
+        testButton.isEnabled = on && (push.route.ready || push.notes.isUp) && !asking.isEmpty
         keyLabel.stringValue = key?.keyID ?? ""
         keyButton.title = key == nil ? "Add…" : "Remove…"
         keyButton.isEnabled = on
@@ -47,9 +47,11 @@ final class PhonePushCard: NSObject {
     /// What happens to them right now, by what each phone has asked for and in its own words.
     static func line(on: Bool, state: LinkPushState, paired: Int, wishes: [LinkPushWish], now: Date = Date()) -> String {
         if !on { return "Notifications on the iPhone. Off with the switch above." }
-        if !state.ready { return state.problem.hasPrefix("Notifications need") ? "To send notifications, add an Apple push key." : state.problem + "." }
+        // Through iCloud a place is made when a phone asks, so before that there is nothing wrong.
+        if !state.ready, state.cloud == nil || !state.problem.isEmpty { return state.problem.hasPrefix("Notifications need") ? "To send notifications, add an Apple push key." : state.problem + "." }
         if paired == 0 { return "Ready to send notifications once an iPhone is paired." }
         if wishes.isEmpty { return "Ready. Turn notifications on in the AgentBar app on your iPhone." }
+        if !state.ready, !wishes.contains(where: { $0.cloud == true }) { return "Open AgentBar on your iPhone once, so that notifications can come through your iCloud." }
         let t = now.timeIntervalSince1970
         if let until = wishes.compactMap(\.mutedUntil).min(), wishes.allSatisfy({ ($0.mutedUntil ?? 0) > t }) {
             return "Muted on your iPhone until \(Date(timeIntervalSince1970: until).formatted(date: .omitted, time: .shortened))."

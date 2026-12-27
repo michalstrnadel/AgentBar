@@ -24,11 +24,11 @@ import Testing
         return ([own] + v.subviews.map(words)).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private func page(_ step: PhoneAppPage.Step, more: Bool = false) -> NSStackView {
+    private func page(_ step: PhoneAppPage.Step, more: Bool = false, store: String = "") -> NSStackView {
         // Only the test runner's own settings: an earlier run left it on there, and the page
         // then asks the real Keychain, which puts a question on the person's screen.
         UserDefaults.standard.set(false, forKey: PhonePairings.someKey)
-        let page = PhoneAppPage()
+        let page = PhoneAppPage(store: store)
         page.reload()
         page.list(Self.phone, on: step != .off)
         page.show(step, more: more)
@@ -52,6 +52,19 @@ import Testing
         #expect(pair.contains("Reach this Mac from anywhere") && paired.contains("built without iCloud") && !code.contains("from anywhere"))
         let more = words(page(.paired, more: true))
         #expect(more.contains("Apple push key") && more.contains("Relay") && more.contains("Merging from the iPhone") && more.contains("Hide"))
+    }
+
+    private static let shop = "https://apps.apple.com/app/id0000000000"
+
+    /// Only where one pairs, and only once there is somewhere to get it.
+    @Test func theCodeToGetTheAppWaitsForItsAddress() {
+        for s in [PhoneAppPage.Step.off, .pair, .code, .paired] {
+            #expect(!words(page(s)).contains("Get the iPhone app"))
+            #expect(words(page(s, store: Self.shop)).contains("Get the iPhone app") == (s == .pair), "\(s)")
+            #expect(!words(page(s, store: Self.shop)).contains("test"), "\(s)")
+        }
+        let p = page(.pair, more: false, store: Self.shop)
+        #expect(p.fittingSize.height <= Self.room && p.fittingSize.width <= SettingsChrome.cardWidth, "\(p.fittingSize)")
     }
 
     @Test func theyFitTheWindow() {
@@ -112,6 +125,12 @@ import Testing
         #expect(!line([muted]).hasPrefix("Muted"))
         var none = wish; none.kinds = []
         #expect(line([none]).contains("Nothing is chosen"))
+        // Through iCloud, with no key: ready once the phone has asked Apple.
+        let cloud = LinkPushState(cloud: true)
+        var asked = LinkPushWish(); asked.cloud = true
+        var asks = LinkPushWish(); asks.cloud = false
+        #expect(line([asked], state: cloud).contains("while you are away") && line([asks], state: cloud).contains("Open AgentBar on your iPhone"))
+        #expect(line([asked], state: LinkPushState(problem: PhoneNotes.words(.signedOut), cloud: false)).contains("Sign in"))
     }
 
     /// To be looked at: PHONE_PAGES_OUT names a folder. Nothing opens.
@@ -126,7 +145,7 @@ import Testing
                     .write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
             }
             let pages: [(String, () -> NSStackView)] = [
-                ("app-off", { self.page(.off) }), ("app-pair", { self.page(.pair) }), ("app-code", { self.page(.code) }),
+                ("app-off", { self.page(.off) }), ("app-pair", { self.page(.pair) }), ("app-pair-store", { self.page(.pair, store: Self.shop) }), ("app-code", { self.page(.code) }),
                 ("app-paired", { self.page(.paired) }), ("app-more", { self.page(.paired, more: true) }),
                 ("sharing-bare", { self.sharing(tool: nil, .init()) }),
                 ("sharing-on", { self.sharing(tool: "/x", .init(on: true, engines: ["OrbStack"], engine: "OrbStack")) }),

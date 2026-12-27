@@ -559,8 +559,17 @@ listens on TCP 47831 and answers only a phone it was paired with.
   never lifts it by itself, and no link, rule or agent output stops or resumes anything. One
   limit: an agent that wakes itself on a timer with ordinary words, as Claude Code's `/loop`
   does, looks like a person writing, and carries on when that time comes.
-- **Notifications** need an Apple push key you add yourself (Settings ▸ iPhone App ▸ Advanced), or a
-  relay that holds one. What a notification says is sealed on the Mac with a key derived
+- **Notifications through iCloud** are what a phone gets without a push key: turned on in the app,
+  the Mac leaves a sealed note in a zone of your own private iCloud database, and Apple tells
+  your iPhone. Apple sees that something was left, when and how large it is, and carries the one
+  line "Something happened on your Mac". The note is sealed with the same key as below, the zones'
+  names are hashes keyed by the pairing, and everything the other way shows (urgent, the badge,
+  whether Deny can be offered) is inside the seal. At most eight notes lie there until they are written
+  over, and a word of what was taken back. All of it is deleted when you forget the phone or switch notifications off. The
+  phone only reads there, and nothing in these zones can answer or start anything. Other devices of
+  your account are told that something came, not what.
+- **Notifications with a push key** you add yourself (Settings ▸ iPhone App ▸ Advanced), or with a
+  relay that holds one, go that way instead. What a notification says is sealed on the Mac with a key derived
   from the pairing and opened on the phone. Apple, and the relay, see: the phone's push
   token, when, how large, how many wait (the badge), whether it is urgent and whether
   Deny can be offered, two hashes keyed by the pairing for grouping and replacing, and

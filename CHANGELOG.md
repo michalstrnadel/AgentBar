@@ -3,6 +3,35 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.82.0 - 2026-12-27
+
+### Added
+- **iPhone: the first start shows what the app is for**: three short pages with moving pictures of
+  the app itself, answering an agent, changing its model, effort or task, and seeing what it
+  made. **Skip** is there from the first moment, and so is **See an example**.
+- **iPhone: getting AgentBar onto your Mac is a step of its own.** Send the link there by AirDrop
+  or any other way, tap the address to copy it, or type it. The app goes on from there when you
+  come back.
+- **iPhone: what is left of your limits on the first screen**, over its buttons: the current
+  one, and the week smaller under it. It stays there while the list scrolls. A tap opens Usage.
+- **iPhone: who makes AgentBar**, a short note in Settings.
+- **iPhone: Send feedback**, in Settings and at the end of Connection. Say what went wrong or
+  what you would like, and it goes by mail from your own account. Diagnostics are off, and
+  shown in full before you send them. What you began to write stays until it has gone.
+- **iPhone: iOS may ask you for stars**, rarely: once for a version at most, some days in, after
+  something worked, and never while an agent waits for you.
+- **iPhone: what is new after an update** is one quiet row in Settings, gone once you open it.
+- **iPhone: notifications right after pairing**, with no push key to ask for. The Mac leaves
+  a sealed note in your own private iCloud and Apple tells your iPhone, which opens it there;
+  Apple sees that something came, never what. Both need the same Apple Account. A push key or a
+  relay you set up still goes first, and only with one of them do the lock screen, the
+  Dynamic Island and widgets follow while the app is closed. Connection says how notifications come and
+  when the last one did.
+
+### Changed
+- **iPhone: right after pairing, a Mac with no agent on it says the one thing to do next.** The
+  question about notifications waits until there is an agent to hear about.
+
 ## 1.81.0 - 2026-12-26
 
 ### Added

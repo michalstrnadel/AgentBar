@@ -1,4 +1,5 @@
 import Cocoa
+import UserNotifications
 
 // AgentBar — menu bar status for AI coding agents.
 // Copyright (c) 2026 Michal Strnadel. MIT licensed.
@@ -292,8 +293,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Only ever from iCloud, for the mailbox (`PhoneMail`): it says that something came, and
-    /// nothing in it is read.
+    /// nothing in it is read but which zone. What another Mac left for the iPhone is told to every
+    /// device of the account, this one too, where nobody asked for it: taken off again.
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        if let zone = CloudMail.zone(in: userInfo), LinkCloud.isNotes(zone) {
+            let c = UNUserNotificationCenter.current()
+            c.getDeliveredNotifications { all in
+                c.removeDeliveredNotifications(withIdentifiers: all.filter { CloudMail.zone(in: $0.request.content.userInfo) == zone }.map(\.request.identifier))
+            }
+            return
+        }
         PhoneHub.shared.mail.pushed()
     }
 

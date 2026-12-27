@@ -48,7 +48,7 @@ final class PushRoute {
     /// Why nothing can be sent, or "".
     var missing: String {
         if ready { return "" }
-        return relay().isEmpty ? "Notifications need an Apple push key on the Mac: Settings, iPhone App"
+        return relay().isEmpty ? "Notifications need an Apple push key on the Mac, because this copy of AgentBar was built without iCloud: Settings, iPhone App, Advanced"
             : "The relay cannot send notifications, and the Mac has no Apple push key: Settings, iPhone App"
     }
 

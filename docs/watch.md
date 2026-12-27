@@ -7,7 +7,7 @@ nothing to set.
 ## What is there
 
 **One screen.** The character in the mood it has on the iPhone, and one sentence: "3 agents
-working", "Rodokmen waits for you". Turn the crown for the agents: which project, what it
+working", "checkout waits for you". Turn the crown for the agents: which project, what it
 does, for how long.
 
 **A request.** Tap it to read it, and **Deny** it. There is no Allow on the watch and there

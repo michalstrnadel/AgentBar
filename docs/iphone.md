@@ -9,10 +9,18 @@ requests from any phone with **Settings ▸ Phone**.
 
 ## Set it up
 
-1. Install AgentBar on the iPhone from your TestFlight invitation.
-2. On the Mac open **Settings ▸ iPhone App** and turn on **Let my iPhone connect**.
-3. Click **Pair an iPhone…** and scan the code with the app. It works for two minutes, once.
-4. Both show a six-digit number. If they match, click **Pair** on the Mac.
+1. Install AgentBar on the iPhone from your TestFlight invitation. The first time it shows in
+   three pages what it is for; **Skip** goes past them, and **See an example** opens the app
+   with made-up agents, without a Mac.
+2. Get AgentBar on the Mac, if it is not there yet: [michalstrnadel.com/agentbar](https://michalstrnadel.com/agentbar).
+   The app can send the link to the Mac, by AirDrop for one. A tap on the address copies it, and
+   with the same Apple Account on both you paste it on the Mac. When you come back to the app it
+   goes on from there, also if it was closed meanwhile.
+3. On the Mac open **Settings ▸ iPhone App** and turn on **Let my iPhone connect**.
+4. Click **Pair an iPhone…** and scan the code with the app. It works for two minutes, once.
+5. Both show a six-digit number. If they match, click **Pair** on the Mac.
+
+Then you are with your agents. If none runs yet, start one on the Mac the way you always do.
 
 **Reach this Mac from anywhere** stands on the same page and is on for the first iPhone you
 pair, unless you turn it off before that. See [Away from home](#away-from-home).
@@ -188,8 +196,21 @@ Settings ▸ General. It is asked through GitHub's own `gh`, signed in on the Ma
 
 ## Notifications
 
-Apple lets an app be notified only with a push key from the developer team that signed it.
-In the test there are two ways, both in **Settings ▸ iPhone App ▸ Advanced**:
+Turn them on in the iPhone app and choose what you want to be told about. There is nothing else
+to set up when both are signed in to the same Apple Account: the Mac leaves a sealed note in
+your own private iCloud, and Apple tells the iPhone. **Send a test** in the app, or **Send a Test** on the
+Mac, shows that it works. In the first minute after you turn them on, one can get lost.
+
+**What iCloud cannot do.** It brings notifications, and nothing else. While the app is closed, what
+is on the lock screen, in the Dynamic Island and in widgets stays as it was until a notification
+comes or you open the app, and it says when the Mac was last heard. When you answer on the Mac, the
+notification goes by itself, unless you swiped the app away; then it goes when you open it. A
+second iPhone with the same Apple Account, paired with the same Mac, gets a silent line for each
+that was meant for the first.
+
+**With a push key of your own**, or a relay that holds one, those follow too. Only the
+team that signed the app can make that key, so this is for a copy you build yourself. Both are in
+**Settings ▸ iPhone App ▸ Advanced** on the Mac, and go before iCloud when they are there:
 
 - **Relay ▸ Change…** when you were given the address of a relay that holds the key.
 - **Apple push key ▸ Add…** when the key is yours. Make it in your Apple developer account
@@ -197,9 +218,8 @@ In the test there are two ways, both in **Settings ▸ iPhone App ▸ Advanced**
   Notifications service** switched on for **Sandbox & Production**, and choose the
   `AuthKey_….p8` file. It goes into this Mac's Keychain.
 
-Then turn notifications on in the iPhone app, choose what you want to be told about, and
-click **Send a Test** on the Mac. Without either, **Settings ▸ Phone** still sends requests
-through ntfy.
+A copy of AgentBar built from source has no iCloud, so there it needs one of these two.
+**Settings ▸ Phone** can also send requests through ntfy.
 
 What you can be told about: something waits for you, a turn failed, an agent goes in circles
 (off until you switch it on, [what counts](stuck-agents.md)), a tripwire fired, an agent shows you something, everything has finished, a usage limit is close or back. In the evening, at a time you set, **Your day is ready** says how long your agents worked and opens the
@@ -236,10 +256,18 @@ says why. The usual reasons:
 
 | It says | Do |
 | --- | --- |
+| Not signed in to iCloud | Sign in on the one it names, in its System Settings or Settings |
+| Different Apple Accounts | Notifications need the same one on the Mac and the iPhone |
+| Your iCloud storage is full | Make room, or manage storage in iCloud's settings |
+| Update AgentBar on your Mac | An older one can only use a push key |
 | Apple did not accept the push key | Check the Key ID and Team ID |
 | This push key is for Apple's other environment | Make a key for Sandbox & Production |
 | Apple refused the push key for this app | The key has to be from the team that signed the app |
 | Apple does not know this iPhone any more | Open the app on the phone once |
+
+**Connection** in the app says how notifications come, when the last one came through iCloud and what
+became of it. "Something happened on your Mac" without more means that the iPhone could not fetch
+the note: it was not unlocked since a restart, or iCloud did not answer in time. Open the app to see it.
 
 ## Notification centre
 
@@ -271,7 +299,8 @@ every other.
 
 While agents work or wait they are in the island and on the lock screen, on by default:
 **Settings ▸ Agents on the lock screen**. It comes when you leave the app, or by itself when
-your Mac can send notifications and you are away from it.
+your Mac has a push key or a relay and you are away from it. Through iCloud it cannot come by
+itself, and it changes only while iOS lets the app run.
 
 | What is going on | Small | Opened, with a long press |
 | --- | --- | --- |
@@ -287,7 +316,8 @@ whether it got through. There is no Allow, because that needs Face ID and the wh
 and no Stop, because Control Center has one. On the lock screen a tap opens the request.
 
 A request comes as a notification. To have the island open by itself instead, turn on
-**Requests open the Dynamic Island** in **Settings ▸ What and when**. A Focus keeps that silent,
+**Requests open the Dynamic Island** in **Settings ▸ What and when**. It is there only with a push
+key or a relay. A Focus keeps that silent,
 so notifications are how it starts out. If the island cannot be reached, the notification
 comes after all.
 
@@ -392,6 +422,20 @@ On the Mac it is **Stop This Session**, on a right-click on the session's row.
 **Settings ▸ iPhone App ▸ Remove…** cuts it off at once on every way there is, deletes
 its mailbox in your iCloud and forgets what it wanted to be told about. If iCloud cannot be
 reached just then, the mailbox is deleted as soon as it can; nobody is behind it meanwhile.
+
+## Feedback
+
+**Settings ▸ Send feedback**, also at the end of **Connection**. Say whether something went wrong
+or you have an idea, write it, and add your e-mail if you want an answer. The app fills in a mail
+and you send it from your own account. Without a mail account it copies the text and tells you
+where to send it. What you began stays in the form until it has gone.
+
+What goes along is on the page before you send it: the version of the app and of iOS and the
+kind of iPhone, always; the diagnostics only when you switch them on, and then all of them
+are shown. No project, session, path, key or name of your Mac is in either.
+
+After some days of use iOS may ask you once for stars. It is iOS's own question; nothing in
+the app depends on it, and iOS Settings ▸ Apps ▸ App Store switches it off for every app.
 
 ## When something is wrong
 

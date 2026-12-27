@@ -8,6 +8,11 @@ final class PhoneAppPage: NSObject {
     /// To the ntfy page, for somebody without the app.
     var onOpenPhone: (() -> Void)?
 
+    /// Where the iPhone app is in the App Store. Empty until it is there, and until then the
+    /// page speaks of the closed test and offers no code to get it.
+    static let appStore = ""
+    private let store: String
+
     /// What the page is about at this moment.
     enum Step: Equatable { case off, pair, code, paired }
 
@@ -22,12 +27,14 @@ final class PhoneAppPage: NSObject {
     private let door = SettingsChrome.column()
     private var anywhere = "", doored: String?
     private var listed: [String]?, anyone = false, relayed: String?
-    private var withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
+    private var getCard: NSView!, withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
     private var moreCard: NSView!, footnote: NSView!, intro: NSView!
     private var more = false
     private(set) lazy var views: [NSView] = build()
 
-    override init() {
+    /// Another address only for the tests.
+    init(store: String = PhoneAppPage.appStore) {
+        self.store = store
         super.init()
         PhoneHub.shared.onChange = { [weak self] in
             guard let self, self.onBox != nil else { return }
@@ -46,8 +53,9 @@ final class PhoneAppPage: NSObject {
         mergeBox = toggle(#selector(toggleMerges))
         moreButton = button("Show", #selector(toggleMore))
 
+        getCard = SettingsChrome.card([SettingsChrome.customRow(getting())])
         withoutCard = SettingsChrome.card([
-            SettingsChrome.row("Not in the test?", "Answer requests from any phone, through the free ntfy app.",
+            SettingsChrome.row(store.isEmpty ? "Not in the test?" : "Without the app?", "Answer requests from any phone, through the free ntfy app.",
                                control: button("Open Phone", #selector(openPhone))),
         ])
         pairCard = SettingsChrome.card([
@@ -74,8 +82,30 @@ final class PhoneAppPage: NSObject {
                                       + "encrypted, with no account of ours.")
         return [
             intro, door,
-            problem, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
+            problem, getCard, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
         ]
+    }
+
+    /// Where to get the app, for the iPhone's own camera.
+    private func getting() -> NSView {
+        let code = NSImageView(image: PhonePage.qrImage(store) ?? NSImage())
+        code.imageScaling = .scaleProportionallyUpOrDown
+        code.translatesAutoresizingMaskIntoConstraints = false
+        code.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        code.heightAnchor.constraint(equalToConstant: 88).isActive = true
+        code.setAccessibilityLabel("Code that opens the App Store on your iPhone")
+        let title = NSTextField(labelWithString: "Get the iPhone app")
+        title.font = .systemFont(ofSize: 13.5)
+        let how = SettingsChrome.caption("Point your iPhone's camera at the code. It opens the App Store.")
+        SettingsChrome.fit(how, to: 300)
+        let side = NSStackView(views: [title, how])
+        side.orientation = .vertical
+        side.alignment = .leading
+        side.spacing = SettingsChrome.Space.tight
+        let all = NSStackView(views: [code, side])
+        all.alignment = .centerY
+        all.spacing = SettingsChrome.Space.gap
+        return all
     }
 
     private func code(_ button: (String, Selector) -> NSButton) -> NSView {
@@ -128,6 +158,7 @@ final class PhoneAppPage: NSObject {
         let extra = step == .paired || step == .pair
         problem.isHidden = problem.stringValue.isEmpty
         withoutCard.isHidden = step != .off
+        getCard.isHidden = step != .pair || store.isEmpty
         pairCard.isHidden = step != .pair
         codeCard.isHidden = step != .code
         // Who has paired one knows what it is for.
@@ -164,7 +195,7 @@ final class PhoneAppPage: NSObject {
         guard text ?? "" != doored else { return }
         doored = text ?? ""
         SettingsChrome.fill(door, [SettingsChrome.card(
-            [SettingsChrome.row("Let my iPhone connect", "AgentBar for iPhone is in a closed test for now.", control: onBox)]
+            [SettingsChrome.row("Let my iPhone connect", store.isEmpty ? "AgentBar for iPhone is in a closed test for now." : "With AgentBar for iPhone, from the App Store.", control: onBox)]
             + (text.map { [SettingsChrome.row("Reach this Mac from anywhere", $0, control: awayBox)] } ?? []))])
     }
 

@@ -1018,6 +1018,13 @@ types in `LinkDesk.swift`. What the types do not say:
 - `push` may carry `dayAt`, minutes since midnight on the phone's clock: when the person wants to
   hear that their day is ready. The Mac says it within ten minutes of that or not at all, once
   a day, never of an empty one, as a `quiet` note with `day` set to the date.
+- `push.cloud` and `snapshot.push.cloud` agree on notifications through the person's iCloud
+  (`LinkCloud`), for when `snapshot.push.ready` is false. The phone says `false` for "make a
+  place", the Mac `true` once it is there, and the phone `true` once Apple will tell it. Only then
+  is something left. Absent on either side means that it cannot, or is older. There are two zones for a
+  pair, `n` and `q` with a hash keyed by the push key. A record holds the sealed text of a
+  `LinkPushNote`, the same as `sealed` in a push, with `category` in it. `n` has the places "0" to
+  "7", written in turn; `q` has the place "0" with the last `gone`. The phone only reads.
 - `wantMachine(since)` is answered with `machine` as `wantMac` is with `mac`: at once (after the
   second a first measure takes), then every 5 seconds until 15 have passed. Ask only a Mac whose
   `mac` has `details: true`; an older one is silent. All processor figures are shares of the whole
