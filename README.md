@@ -1,221 +1,116 @@
-# <img src="docs/assets/app-icon.png?v=2026-12-22" width="42" alt="" align="top"> AgentBar
+<div align="center">
+  <img src="docs/assets/app-icon.png?v=2026-12-22" width="96" alt="">
 
-![Notarized by Apple](https://img.shields.io/badge/notarized-by%20Apple-black?logo=apple)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![macOS 12+](https://img.shields.io/badge/macOS-12%2B-black)
-![Linux CLI](https://img.shields.io/badge/Linux-CLI-yellow)
-![Swift](https://img.shields.io/badge/Swift-AppKit-orange)
+# AgentBar
 
-**Stop and rewind your coding agents, wherever they run.** One button stops every
-agent on the Mac; a held button puts the files back from before the turn, or from
-before the `rm -rf`. Local, across vendors, no telemetry. When an agent does ask,
-you answer it from one place.
+**The remote control for your coding agents**
 
-<p align="center">
-  <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
-</p>
+Claude Code, Codex and others work on your Mac. From your iPhone you see what they do,<br>
+approve the next step, and undo what went wrong.
 
-### New: rewind and stop
+<img src="docs/assets/iphone-tour.gif" width="800" alt="Claude waits for approval on an iPhone and at the notch of the Mac; it is allowed from the iPhone and goes on. Then every agent in one list, a slider for how hard an agent thinks, a choice of models, and a turn taken back by holding a button">
+
+[Website](https://michalstrnadel.com/agentbar/) · [Download for Mac](https://github.com/michalstrnadel/AgentBar/releases/latest/download/AgentBar.dmg) · [Quick start](#quick-start) · [Agents](#agent-support) · [Changelog](CHANGELOG.md)
+
+  ![Notarized by Apple](https://img.shields.io/badge/notarized-by%20Apple-black?logo=apple)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+  ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-black)
+  ![Linux CLI](https://img.shields.io/badge/Linux-CLI-yellow)
+  ![Swift](https://img.shields.io/badge/Swift-AppKit-orange)
+
+</div>
+
+## Install
+
+Your agents run on the Mac, so start there. The Mac app is free, open source and complete on
+its own: it shows your agents in the menu bar or under the notch.
+
+```bash
+brew install --cask michalstrnadel/tap/agentbar
+```
+
+**The iPhone app is coming to the App Store.** It will be free for a week, then $4.99 once, with
+no subscription. Other ways to install the Mac app are [below](#more-ways-to-install), and
+Linux has a [CLI](#linux-cli).
+
+## What you can do
 
 <table>
 <tr>
-<td width="50%" valign="top">
+<td width="42%" valign="middle">
 
-**Rewind.** Before every turn and before every risky shell command (`rm`, `sed -i`,
-`git reset`…), AgentBar snapshots the project (a git checkout) into its own shadow
-repository — never your `.git`. Something went wrong? Pick a point and hold the
-button: the files come back, and what can't come back (a push, a request) is named.
-`agentbar rewind` does the same from a terminal.
+### Answer without looking for the terminal
+
+Every request waits in one place with its exact command. Allow it, deny it, or deny it and say why: the agent reads the note. You can write rules for what you always allow. A new rule only watches at first.
+
+</td>
+<td width="58%">
+
+<img src="docs/assets/deny-with-note.gif" width="100%" alt="Claude asks at the notch to run npm install left-pad; it is denied with the note use pnpm in this repo, not npm, and in the terminal Claude reads the note and runs pnpm instead">
+
+</td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
+
+### Undo what went wrong
+
+Before each turn and before a risky command, AgentBar keeps a copy of the project (a git checkout), never in your <code>.git</code>. Hold a button and the files are back. What cannot be undone, such as a push, is named first.
+
+</td>
+<td width="58%">
 
 <img src="docs/assets/rewind.gif" width="100%" alt="An agent runs rm -rf src and the files vanish; the session row says a rewind point was taken just before; the Rewind page lists the five files going back and names a git push it cannot undo; the button is held, the files are back, and Undo is offered">
 
 </td>
-<td width="50%" valign="top">
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
-**Stop.** One button in the island's corner, or `agentbar stop`: every agent's next
-tool call is refused in its own harness's words, and running shell commands freeze
-where they are. Hold to resume. **Tripwires** (off until you switch them on) pull
-the same brake by themselves: a command looping, spend per hour over a limit, or a
-decoy secret being read. A repo's `.agentbar/policy.yml` can refuse paths and
-commands; it can never approve one.
+### Stop every agent at once
+
+One button, and no agent takes its next step. Hold it to let them carry on. Tripwires can do it for you when a command loops, spending runs over a limit, or a decoy secret is read. They are off until you switch them on.
+
+</td>
+<td width="58%">
 
 <img src="docs/assets/stop.png" width="100%" alt="The island stopped: Stopped · 3 agents, every tool call is refused, 2 running commands frozen, Hold to resume">
 
-**Usage, with pace.** Every quota meter carries a tick where an even pace would
-put you, says when you will run out at this rate, and who spent the window.
-
-<img src="docs/assets/usage-pace.png" width="70%" alt="Usage block: Claude 5h 84% with a pace tick, 24% ahead of pace, runs out ~19:21; this 5h: parser 52%, api-gateway 21%">
-
 </td>
 </tr>
 </table>
 
-### New in 1.75: a face of its own
+And also: see whether your Claude and Codex limits will last, change an agent's model or effort, line up tasks for the night, keep the Mac awake
+while agents work, see when two of them edit the same file, and look back at your day.
+[Everything it does](#features).
+
+## On your iPhone
 
 <p align="center">
-  <img src="docs/assets/conductor.png" width="62%" alt="The open island under the notch with the character's two lime eyes in a slim band over the rows, looking at a Codex row that needs approval, above a Claude row working and a Copilot row idle">
-  <img src="docs/assets/character-faces.png" width="34%" alt="Twenty faces of the character in white and lime: idle, attentive, a short exclamation mark for a request, a nod for a finished turn, a squint for a failed one, startled at a tripwire, flat lines for Stop all, a look back for a rewind, tired lids near a usage limit, proud for Your Day, sleepy, asleep">
+  <img src="docs/assets/iphone-home-busy.webp" width="23%" alt="The iPhone app: five requests waiting, what is left of the Claude and Codex limits, and a button to stop all">
+  <img src="docs/assets/iphone-rewind.webp" width="23%" alt="Rewind on the iPhone: the files that go back, the one that goes away, and what is not undone">
+  <img src="docs/assets/iphone-works.webp" width="23%" alt="Files and artifacts the agents made, opened from the iPhone">
+  <img src="docs/assets/iphone-usage.webp" width="23%" alt="Usage on the iPhone: 29% of the Claude limit left, running out around 16:45">
 </p>
 
-- **When nothing runs, AgentBar's own character keeps watch.** It sits in the menu bar
-  item and the resting island, blinks, follows the pointer, and gets sleepy after a
-  long quiet. Pick white, lime or your system accent in Settings ▸ General.
-  Now and then something earns a short scene: stars for eyes when a long run lands
-  clean, `>_` when you start a task from the launcher, once round itself when a usage
-  limit is back, a peek from above after a tripwire. A request ends any of them at once.
-- **Open the island and it conducts.** A slim band over the rows holds its eyes. They
-  point at the request waiting on you, else at the row under the pointer, and its face
-  reacts to what just happened: a nod when a turn ends, a squint when one fails, a
-  short "!" for a new request, flat lines for Stop all. It is a picture only: clicking
-  it does nothing.
-- **The island on a screen edge** shows the same eyes in its resting dot, at the dot's
-  size.
+Approve with Face ID, talk to an agent, open the page or document it made, and reach your Mac
+from anywhere through your own private iCloud. There is no account to make and no server of
+ours in the middle. [More about the iPhone app](#the-iphone-app).
 
-### New in 1.72
+## Which agents
 
-- **Session Details…** — right-click a session for what it changed file by file,
-  its rewind points, the commands it ran (pushes and unprotected risky commands
-  marked), the stops and trips that hit it, its approvals and its cost.
-- **While You Were Away…** — since you left, overnight or the last 24 hours: what
-  finished, failed or waits on you, what your rules answered, what tripped, what it
-  cost. It begins with at most three sentences, and the iPhone app opens with the same ones.
-  `agentbar away` prints the numbers.
-- **Going in circles** — when an agent fails the same test again and again, or repeats the same
-  few steps, its row says so ("Same test failed 6 times"), on the Mac and the iPhone, with
-  **Stop** beside it. Waiting for CI, long builds and subagents do not count
-  ([what does](docs/stuck-agents.md)). Claude Code and Codex. A notification while you are away
-  is a switch in Settings ▸ Notifications.
-- **Protection** (Settings, and `agentbar doctor --protection`) — for each agent,
-  what a stop, rewind, tripwires and decoy secrets cover, and where a call still
-  gets through, with the fix. If something removes AgentBar's hooks, it says so and
-  seals it in the record.
-- **Move to Its Own Worktree…** — when two agents collide on one checkout, one click
-  gives the session you picked its own worktree and branch and opens the launcher
-  there. Nothing in your checkout changes.
-- **Jump to any session** from the launcher, and the **dev servers** your agents
-  started (`localhost:5173`) on their rows.
-- **`agentbar mcp`** — a read-only MCP server, so an agent or Raycast's AI can ask
-  what your agents are doing; plus a **Raycast extension** in `integrations/raycast`.
-- **Gemini CLI, Cursor and Antigravity quotas** beside Claude and Codex, each behind
-  its own switch, off by default.
+| Agent | Answer | Steer | Stop | Rewind |
+|---|:-:|:-:|:-:|:-:|
+| Claude Code | ✓ | ✓ | ✓ | ✓ |
+| Codex | ✓ | ✓ | ✓ | ✓ |
+| GitHub Copilot | ✓ | – | ✓ | ✓ |
+| OpenCode | – | ✓ | ✓ | ✓ |
+| Cursor, Gemini CLI, Qwen Code | – | – | ✓ | ✓ |
+| Antigravity | – | – | ✓ | – |
 
-### New for the end of 2026
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**Collision Radar.** Claude Code in one terminal, Codex in another, both editing
-`auth.ts` — whichever writes last wins. AgentBar sees every agent at once, so it
-says so on both rows. A click brings the other session forward; nothing is paused.
-
-<img src="docs/assets/collision-radar.gif" width="100%" alt="The island with Claude and Codex in the same checkout: a quiet 'same working tree' line under each row turns into 'also editing auth.ts' with an amber marker when both touch one file">
-
-</td>
-<td width="50%" valign="top">
-
-**AgentBar Wrapped 2026.** Your year with agents: hours, approvals, the longest
-hands-off run, the night shift, who you were — and an **Agent Arena** of Claude,
-Codex, Gemini and Copilot side by side on your own Mac. Saves as a 9:16 video.
-
-<img src="docs/assets/wrapped-2026.gif" width="48%" alt="AgentBar Wrapped 2026 slides on plain paper"> <img src="docs/assets/arena.png" width="48%" alt="Agent Arena: Claude, Codex, Gemini and Copilot side by side">
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**`agentbar statusline`.** One line under Claude Code's prompt: which *other*
-sessions wait on you, how many work, what's left of your quota.
-`agentbar statusline --install` and it's there.
-
-<img src="docs/assets/statusline.png" width="100%" alt="Claude Code's prompt with AgentBar's status line: Codex waits 2m, Gemini asks, 2 working, 5h 38% left">
-
-</td>
-<td width="50%" valign="top">
-
-**Replay, shareable.** Any Claude Code turn plays back as a little level — errors
-are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16.
-
-<img src="docs/assets/replay.gif" width="100%" alt="A Replay of one Claude Code turn as a level on paper">
-
-</td>
-</tr>
-</table>
-
-Every decision is on record, too: the **sealed decision record** links and seals
-each approval so `agentbar ledger verify` can tell whether anyone edited it since.
-
-**Why.** More and more of the time, nobody is watching the agent: the prompts are off,
-or you are in another tab, or asleep. Then what matters is being able to stop every
-agent at once, to see what each one did, and to take it back — for every agent you
-run, not only the one whose vendor built an undo. AgentBar sits under whatever runs
-your agents and does that. When they do stop to ask, the question no longer waits in
-whichever terminal tab they happen to be in: every agent, every session asks in the
-menu bar or under the notch, and you answer in a click. Nothing is answered behind your back: only you
-do, or a rule you wrote yourself, and every answer is written down.
-
-In short: **stop, rewind and approvals for Claude Code, Codex, Copilot, Cursor and
-Gemini CLI on macOS**, in one native menu bar app, free and open source —
-with a CLI for Linux.
-
-### Things to try
-
-| Do this | AgentBar does that |
-|---|---|
-| Give Claude Code, Codex or Copilot a task that runs a command | A **needs approval** card with the exact command (a mini-diff for an edit); **Allow** or **Deny** in one click, no terminal switch |
-| **Try an approval** in the welcome window | A made-up request waits at the notch (or in the menu bar) — answer it the way you would a real one, before any agent is wired. Nothing runs |
-| **Stop all** or **Rewind** on the welcome tour's *Try it* page | The stopped island and a project's rewind line, on made-up data, with their held buttons. Nothing stops and no file moves |
-| Let an agent ask for `rm -rf build && curl … \| sh` | The card says what it reaches — `deletes`, `pipes into a shell`, `network` — in red and amber, with the agent's own one-line reason above it; **Allow** has to be held until it fills, so a stray click answers nothing |
-| Switch on ⌥⌘J in **Settings ▸ Shortcuts** | An approval queue on the keyboard: Return allows, Delete denies, N denies with a note, ↑ ↓ pick another, Esc hands the keyboard back |
-| Open the island while Claude Code or Codex works | **Over the shoulder:** the last tools it reached for and the last thing it said, live, with the tail of a command that failed, plus its subagents, what the session has cost and its last hour as a thin strip |
-| Point at that strip | **What was it doing then:** the time, whether it worked or waited on you, and the steps it took around that minute |
-| Set a budget in Settings ▸ Usage | A session that costs more turns its cost chip amber. It only flags; nothing is stopped |
-| Come back after a coffee | The pill says what happened while you were away — "away · 1 waiting · 3 done" — once, for a minute and a half |
-| Click **Deny with a note…** and type *"use pnpm here, not npm"* | The agent reads the note as the reason and changes course instead of trying the next thing |
-| Push the pointer up to the notch | The island opens: every session, what it is doing, and the one that needs you on top |
-| Click a session row | Jumps to the exact tab or pane — iTerm2, Terminal, WezTerm, tmux — or brings forward the app it runs in |
-| Answer the same prompt the same way five times | The card offers to write it down as a rule; a new rule starts out **watching** and answers nothing until you let it |
-| Type `git push --force origin main` into a rule's test field | Says on the spot whether that rule would have taken it, and which clause stopped it |
-| Switch on ⌥⌘A / ⌥⌘D in **Settings ▸ Shortcuts** | Allows or denies the newest request from any app |
-| **New Task…** in the menu (or ⌥⌘N, once switched on) | A project, an agent and one line of what you want; the agent opens in a terminal with the prompt given |
-| Turn on **Hide the island when nothing is running** (or **…while you're away**) | The pill slips out of sight; push the pointer up to the notch to peek. Anything waiting on you keeps it up |
-| **Settings ▸ Agents ▸ Show changes…** | Every write AgentBar made into an agent's settings, as a unified diff, with the copy it kept beside the file |
-| Flip an agent's switch off in **Settings ▸ Agents** | Shows what it will take out of that agent's settings, then removes only AgentBar's own entries — and leaves them out from then on |
-| `agentbar report --agent aider --name Aider --state tool --label Editing --pid $$` | Any tool you run joins the bar under its own name and mark — wrap it in a few lines, no Swift |
-| **Your Day…** in the menu or the island's ⋯ | Your day, week or month with your agents on one card: who you were, agent time, the hours (a skyline for a week or a month), your top agent, what changed, your answers; copy it, post it, save it as a video, or print it as a receipt |
-| Click the cup in the island's footer | **Keep Mac Awake** while your agents work: the Mac stays up while a session runs and sleeps five minutes after its last turn. Right-click or hold for 15 or 30 minutes, an hour, two, three, eight, a span you type, until a time, or until you say. The time left counts down beside the cup and at the top of its menu, where Add 15 Minutes and Add 1 Hour stretch a timed choice — and a timer that runs out while an agent still works holds on until it finishes. The keyboard goes dark while you're away (and the screen can lock, if you switch that on), it can sleep the Mac when the agents finish, and Settings ▸ Awake Triggers starts it by itself when an agent works, on the charger, with a display, while an app runs, or while an app asks the Mac to stay awake (an export, a download). With the lid closed it keeps going, and when it ends the Mac goes to sleep instead of staying up in your bag |
-| Drag a screenshot or a file onto a session in the island | Its path lands in that agent's prompt — pasted into the right tab, never with Return |
-| Let a quota window run hot | The meter says when it runs out at this pace — "out ~15:40" — when that is before it resets |
-| Right-click a session in the island | **Continue in** another agent: the launcher opens in the same project with a prompt that says where the work got to — Return is still yours |
-| Right-click a session ▸ **Effort**, **Model** or **Compact Conversation** | Change how hard a running agent thinks, switch its model, or compact its conversation, in that session only; your defaults stay. For Claude Code with AgentBar's mod, Codex and OpenCode 2, with **Settings ▸ iPhone App ▸ Prompts and tasks from the iPhone** on |
-| Right-click a working session ▸ **Stop This Session** | Just that one stops, after the command it is on. The others go on, and it carries on when you write to it. Claude Code, Codex, Gemini and Copilot |
-| Click a file in **Session Details…** | Its changed lines unfold under it |
-| Fail a test, then fix it | Clawd sweats through the failures and celebrates the comeback — once, a hop and a little confetti |
-| Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
-| The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
-| Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
-| ⌘↩ in the launcher, or right-click a session ▸ **What Comes Next…** | **Line up tasks.** Agents take them one after another: next in line, at a time tonight, or when the limit refills. One at a time in a folder, each started once, and the line stops and says why when one fails or waits on you. Claude Code with AgentBar's mod and any agent in the background can go on in the same conversation; the others start each task as a new one. **Tasks** in the menu shows them all |
-| **Search Old Conversations…** in the menu or the island's ⋯, or ⌘F in the launcher | One field over everything you and your agents said on this Mac, in any project: which project, which agent, when, and the line. Click one to read it there. Accents and capitals do not matter, and likely secrets are covered |
-| A session whose branch has a pull request | A quiet **PR #123** on its row, with draft, open, merged, closed or checks failing on its page. A click opens it. Off until you switch on **Settings ▸ General ▸ Show each branch's pull request**; needs GitHub's `gh`, signed in |
-| **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, and the estimated spend if you include it |
-| Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
-| **Your Day ▸ Year** (or `open agentbar://year`) | **AgentBar Wrapped 2026** plays in the window, with the Agent Arena; Share saves it as a 9:16 video |
-| `agentbar statusline --install` | A line under Claude Code's prompt naming the *other* sessions that wait on you |
-| `open agentbar://focus` from Shortcuts or Raycast | Jumps to the session waiting on you — and no link can approve or deny anything |
-
-**What it covers.** Agents: Claude Code and Claude Cowork, Codex, Cursor CLI, Gemini
-CLI, GitHub Copilot, Google Antigravity, Qwen Code and OpenCode — plus Cursor cloud
-agents, Devin and Codex cloud tasks, and sessions on your own machines over ssh.
-Terminals: any — the exact tab in iTerm2, Terminal, WezTerm and tmux, best effort in
-kitty, Ghostty and VS Code, Cursor or Zed, and anything else (Warp included) comes
-forward as the app the agent runs in. Sessions: as many at once as you run, the one
-that needs you first. Approvals: a per-repo history of what you decided, and rules
-you wrote, every firing on record. Surfaces: the menu bar, a Dynamic Island under
-the notch, or both, pinned to the display you pick. Elsewhere: the
-[`agentbar` CLI](#linux-cli) on Linux, and
-[AgentBar for Windows](https://github.com/michalstrnadel/AgentBar-Windows), a native
-system-tray counterpart on the same `~/.agentbar` hook protocol.
+Steer means changing the model or effort and compacting. The list differs because each agent
+lets others do different things. Cursor cloud agents, Devin and Codex cloud show their status.
+[Details for each agent](#agent-support).
 
 ## Quick start
 
@@ -534,6 +429,199 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   for them, nothing that unfolds over your screen on its own. One process, tiny
   footprint.
 
+### Things to try
+
+| Do this | AgentBar does that |
+|---|---|
+| Give Claude Code, Codex or Copilot a task that runs a command | A **needs approval** card with the exact command (a mini-diff for an edit); **Allow** or **Deny** in one click, no terminal switch |
+| **Try an approval** in the welcome window | A made-up request waits at the notch (or in the menu bar) — answer it the way you would a real one, before any agent is wired. Nothing runs |
+| **Stop all** or **Rewind** on the welcome tour's *Try it* page | The stopped island and a project's rewind line, on made-up data, with their held buttons. Nothing stops and no file moves |
+| Let an agent ask for `rm -rf build && curl … \| sh` | The card says what it reaches — `deletes`, `pipes into a shell`, `network` — in red and amber, with the agent's own one-line reason above it; **Allow** has to be held until it fills, so a stray click answers nothing |
+| Switch on ⌥⌘J in **Settings ▸ Shortcuts** | An approval queue on the keyboard: Return allows, Delete denies, N denies with a note, ↑ ↓ pick another, Esc hands the keyboard back |
+| Open the island while Claude Code or Codex works | **Over the shoulder:** the last tools it reached for and the last thing it said, live, with the tail of a command that failed, plus its subagents, what the session has cost and its last hour as a thin strip |
+| Point at that strip | **What was it doing then:** the time, whether it worked or waited on you, and the steps it took around that minute |
+| Set a budget in Settings ▸ Usage | A session that costs more turns its cost chip amber. It only flags; nothing is stopped |
+| Come back after a coffee | The pill says what happened while you were away — "away · 1 waiting · 3 done" — once, for a minute and a half |
+| Click **Deny with a note…** and type *"use pnpm here, not npm"* | The agent reads the note as the reason and changes course instead of trying the next thing |
+| Push the pointer up to the notch | The island opens: every session, what it is doing, and the one that needs you on top |
+| Click a session row | Jumps to the exact tab or pane — iTerm2, Terminal, WezTerm, tmux — or brings forward the app it runs in |
+| Answer the same prompt the same way five times | The card offers to write it down as a rule; a new rule starts out **watching** and answers nothing until you let it |
+| Type `git push --force origin main` into a rule's test field | Says on the spot whether that rule would have taken it, and which clause stopped it |
+| Switch on ⌥⌘A / ⌥⌘D in **Settings ▸ Shortcuts** | Allows or denies the newest request from any app |
+| **New Task…** in the menu (or ⌥⌘N, once switched on) | A project, an agent and one line of what you want; the agent opens in a terminal with the prompt given |
+| Turn on **Hide the island when nothing is running** (or **…while you're away**) | The pill slips out of sight; push the pointer up to the notch to peek. Anything waiting on you keeps it up |
+| **Settings ▸ Agents ▸ Show changes…** | Every write AgentBar made into an agent's settings, as a unified diff, with the copy it kept beside the file |
+| Flip an agent's switch off in **Settings ▸ Agents** | Shows what it will take out of that agent's settings, then removes only AgentBar's own entries — and leaves them out from then on |
+| `agentbar report --agent aider --name Aider --state tool --label Editing --pid $$` | Any tool you run joins the bar under its own name and mark — wrap it in a few lines, no Swift |
+| **Your Day…** in the menu or the island's ⋯ | Your day, week or month with your agents on one card: who you were, agent time, the hours (a skyline for a week or a month), your top agent, what changed, your answers; copy it, post it, save it as a video, or print it as a receipt |
+| Click the cup in the island's footer | **Keep Mac Awake** while your agents work: the Mac stays up while a session runs and sleeps five minutes after its last turn. Right-click or hold for 15 or 30 minutes, an hour, two, three, eight, a span you type, until a time, or until you say. The time left counts down beside the cup and at the top of its menu, where Add 15 Minutes and Add 1 Hour stretch a timed choice — and a timer that runs out while an agent still works holds on until it finishes. The keyboard goes dark while you're away (and the screen can lock, if you switch that on), it can sleep the Mac when the agents finish, and Settings ▸ Awake Triggers starts it by itself when an agent works, on the charger, with a display, while an app runs, or while an app asks the Mac to stay awake (an export, a download). With the lid closed it keeps going, and when it ends the Mac goes to sleep instead of staying up in your bag |
+| Drag a screenshot or a file onto a session in the island | Its path lands in that agent's prompt — pasted into the right tab, never with Return |
+| Let a quota window run hot | The meter says when it runs out at this pace — "out ~15:40" — when that is before it resets |
+| Right-click a session in the island | **Continue in** another agent: the launcher opens in the same project with a prompt that says where the work got to — Return is still yours |
+| Right-click a session ▸ **Effort**, **Model** or **Compact Conversation** | Change how hard a running agent thinks, switch its model, or compact its conversation, in that session only; your defaults stay. For Claude Code with AgentBar's mod, Codex and OpenCode 2, with **Settings ▸ iPhone App ▸ Prompts and tasks from the iPhone** on |
+| Right-click a working session ▸ **Stop This Session** | Just that one stops, after the command it is on. The others go on, and it carries on when you write to it. Claude Code, Codex, Gemini and Copilot |
+| Click a file in **Session Details…** | Its changed lines unfold under it |
+| Fail a test, then fix it | Clawd sweats through the failures and celebrates the comeback — once, a hop and a little confetti |
+| Let a session wait on you while you're in another window | Clawd looks toward the terminal that needs you |
+| The island's ⋯ ▸ Extras ▸ **Office…** | Every session at its desk; the one waiting on you raises a hand. Click a desk to go there |
+| Right-click a Claude Code session ▸ **Replay Last Turn…** | The turn plays back as a little level — errors are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16 |
+| ⌘↩ in the launcher, or right-click a session ▸ **What Comes Next…** | **Line up tasks.** Agents take them one after another: next in line, at a time tonight, or when the limit refills. One at a time in a folder, each started once, and the line stops and says why when one fails or waits on you. Claude Code with AgentBar's mod and any agent in the background can go on in the same conversation; the others start each task as a new one. **Tasks** in the menu shows them all |
+| **Search Old Conversations…** in the menu or the island's ⋯, or ⌘F in the launcher | One field over everything you and your agents said on this Mac, in any project: which project, which agent, when, and the line. Click one to read it there. Accents and capitals do not matter, and likely secrets are covered |
+| A session whose branch has a pull request | A quiet **PR #123** on its row, with draft, open, merged, closed or checks failing on its page. A click opens it. Off until you switch on **Settings ▸ General ▸ Show each branch's pull request**; needs GitHub's `gh`, signed in |
+| **Your Day ▸ Share ▸ Save Receipt…** | The day, week or month as a till slip: tool calls, what you approved and denied, what auto mode stopped, the riskiest stopped command, and the estimated spend if you include it |
+| Let Claude Code and Codex edit the same file | **Collision Radar:** both rows say "also editing auth.ts" — a click brings the other session forward |
+| **Your Day ▸ Year** (or `open agentbar://year`) | **AgentBar Wrapped 2026** plays in the window, with the Agent Arena; Share saves it as a 9:16 video |
+| `agentbar statusline --install` | A line under Claude Code's prompt naming the *other* sessions that wait on you |
+| `open agentbar://focus` from Shortcuts or Raycast | Jumps to the session waiting on you — and no link can approve or deny anything |
+
+**What it covers.** Agents: Claude Code and Claude Cowork, Codex, Cursor CLI, Gemini
+CLI, GitHub Copilot, Google Antigravity, Qwen Code and OpenCode — plus Cursor cloud
+agents, Devin and Codex cloud tasks, and sessions on your own machines over ssh.
+Terminals: any — the exact tab in iTerm2, Terminal, WezTerm and tmux, best effort in
+kitty, Ghostty and VS Code, Cursor or Zed, and anything else (Warp included) comes
+forward as the app the agent runs in. Sessions: as many at once as you run, the one
+that needs you first. Approvals: a per-repo history of what you decided, and rules
+you wrote, every firing on record. Surfaces: the menu bar, a Dynamic Island under
+the notch, or both, pinned to the display you pick. Elsewhere: the
+[`agentbar` CLI](#linux-cli) on Linux, and
+[AgentBar for Windows](https://github.com/michalstrnadel/AgentBar-Windows), a native
+system-tray counterpart on the same `~/.agentbar` hook protocol.
+
+## A tour, and what's new
+
+<p align="center">
+  <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
+</p>
+
+### Rewind, stop and usage in detail
+
+**Rewind.** Before every turn and before every risky shell command (`rm`, `sed -i`,
+`git reset`…), AgentBar snapshots the project (a git checkout) into its own shadow
+repository — never your `.git`. Something went wrong? Pick a point and hold the
+button: the files come back, and what can't come back (a push, a request) is named.
+`agentbar rewind` does the same from a terminal.
+
+**Stop.** One button in the island's corner, or `agentbar stop`: every agent's next
+tool call is refused in its own harness's words, and running shell commands freeze
+where they are. Hold to resume. **Tripwires** (off until you switch them on) pull
+the same brake by themselves: a command looping, spend per hour over a limit, or a
+decoy secret being read. A repo's `.agentbar/policy.yml` can refuse paths and
+commands; it can never approve one.
+
+**Usage, with pace.** Every quota meter carries a tick where an even pace would
+put you, says when you will run out at this rate, and who spent the window.
+
+<img src="docs/assets/usage-pace.png" width="70%" alt="Usage block: Claude 5h 84% with a pace tick, 24% ahead of pace, runs out ~19:21; this 5h: parser 52%, api-gateway 21%">
+
+### New in 1.75: a face of its own
+
+<p align="center">
+  <img src="docs/assets/conductor.png" width="62%" alt="The open island under the notch with the character's two lime eyes in a slim band over the rows, looking at a Codex row that needs approval, above a Claude row working and a Copilot row idle">
+  <img src="docs/assets/character-faces.png" width="34%" alt="Twenty faces of the character in white and lime: idle, attentive, a short exclamation mark for a request, a nod for a finished turn, a squint for a failed one, startled at a tripwire, flat lines for Stop all, a look back for a rewind, tired lids near a usage limit, proud for Your Day, sleepy, asleep">
+</p>
+
+- **When nothing runs, AgentBar's own character keeps watch.** It sits in the menu bar
+  item and the resting island, blinks, follows the pointer, and gets sleepy after a
+  long quiet. Pick white, lime or your system accent in Settings ▸ General.
+  Now and then something earns a short scene: stars for eyes when a long run lands
+  clean, `>_` when you start a task from the launcher, once round itself when a usage
+  limit is back, a peek from above after a tripwire. A request ends any of them at once.
+- **Open the island and it conducts.** A slim band over the rows holds its eyes. They
+  point at the request waiting on you, else at the row under the pointer, and its face
+  reacts to what just happened: a nod when a turn ends, a squint when one fails, a
+  short "!" for a new request, flat lines for Stop all. It is a picture only: clicking
+  it does nothing.
+- **The island on a screen edge** shows the same eyes in its resting dot, at the dot's
+  size.
+
+### New in 1.72
+
+- **Session Details…** — right-click a session for what it changed file by file,
+  its rewind points, the commands it ran (pushes and unprotected risky commands
+  marked), the stops and trips that hit it, its approvals and its cost.
+- **While You Were Away…** — since you left, overnight or the last 24 hours: what
+  finished, failed or waits on you, what your rules answered, what tripped, what it
+  cost. It begins with at most three sentences, and the iPhone app opens with the same ones.
+  `agentbar away` prints the numbers.
+- **Going in circles** — when an agent fails the same test again and again, or repeats the same
+  few steps, its row says so ("Same test failed 6 times"), on the Mac and the iPhone, with
+  **Stop** beside it. Waiting for CI, long builds and subagents do not count
+  ([what does](docs/stuck-agents.md)). Claude Code and Codex. A notification while you are away
+  is a switch in Settings ▸ Notifications.
+- **Protection** (Settings, and `agentbar doctor --protection`) — for each agent,
+  what a stop, rewind, tripwires and decoy secrets cover, and where a call still
+  gets through, with the fix. If something removes AgentBar's hooks, it says so and
+  seals it in the record.
+- **Move to Its Own Worktree…** — when two agents collide on one checkout, one click
+  gives the session you picked its own worktree and branch and opens the launcher
+  there. Nothing in your checkout changes.
+- **Jump to any session** from the launcher, and the **dev servers** your agents
+  started (`localhost:5173`) on their rows.
+- **`agentbar mcp`** — a read-only MCP server, so an agent or Raycast's AI can ask
+  what your agents are doing; plus a **Raycast extension** in `integrations/raycast`.
+- **Gemini CLI, Cursor and Antigravity quotas** beside Claude and Codex, each behind
+  its own switch, off by default.
+
+### New for the end of 2026
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Collision Radar.** Claude Code in one terminal, Codex in another, both editing
+`auth.ts` — whichever writes last wins. AgentBar sees every agent at once, so it
+says so on both rows. A click brings the other session forward; nothing is paused.
+
+<img src="docs/assets/collision-radar.gif" width="100%" alt="The island with Claude and Codex in the same checkout: a quiet 'same working tree' line under each row turns into 'also editing auth.ts' with an amber marker when both touch one file">
+
+</td>
+<td width="50%" valign="top">
+
+**AgentBar Wrapped 2026.** Your year with agents: hours, approvals, the longest
+hands-off run, the night shift, who you were — and an **Agent Arena** of Claude,
+Codex, Gemini and Copilot side by side on your own Mac. Saves as a 9:16 video.
+
+<img src="docs/assets/wrapped-2026.gif" width="48%" alt="AgentBar Wrapped 2026 slides on plain paper"> <img src="docs/assets/arena.png" width="48%" alt="Agent Arena: Claude, Codex, Gemini and Copilot side by side">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**`agentbar statusline`.** One line under Claude Code's prompt: which *other*
+sessions wait on you, how many work, what's left of your quota.
+`agentbar statusline --install` and it's there.
+
+<img src="docs/assets/statusline.png" width="100%" alt="Claude Code's prompt with AgentBar's status line: Codex waits 2m, Gemini asks, 2 working, 5h 38% left">
+
+</td>
+<td width="50%" valign="top">
+
+**Replay, shareable.** Any Claude Code turn plays back as a little level — errors
+are pits, waits are gates — and saves as a GIF or video, 16:9 or 9:16.
+
+<img src="docs/assets/replay.gif" width="100%" alt="A Replay of one Claude Code turn as a level on paper">
+
+</td>
+</tr>
+</table>
+
+Every decision is on record, too: the **sealed decision record** links and seals
+each approval so `agentbar ledger verify` can tell whether anyone edited it since.
+
+**Why.** More and more of the time, nobody is watching the agent: the prompts are off,
+or you are in another tab, or asleep. Then what matters is being able to stop every
+agent at once, to see what each one did, and to take it back — for every agent you
+run, not only the one whose vendor built an undo. AgentBar sits under whatever runs
+your agents and does that. When they do stop to ask, the question no longer waits in
+whichever terminal tab they happen to be in: every agent, every session asks in the
+menu bar or under the notch, and you answer in a click. Nothing is answered behind your back: only you
+do, or a rule you wrote yourself, and every answer is written down.
+
+In short: **stop, rewind and approvals for Claude Code, Codex, Copilot, Cursor and
+Gemini CLI on macOS**, in one native menu bar app, free and open source —
+with a CLI for Linux.
+
 ## Your Day
 
 <p align="center">
@@ -740,7 +828,7 @@ with Reduce Motion on. [How they were made, and how to add one →](docs/clawd-s
 - Node.js (for the hook scripts; found via Homebrew paths or your login shell)
 - Xcode Command Line Tools to build the macOS app from source
 
-## Install
+## More ways to install
 
 **Homebrew** — the recommended way:
 
@@ -1242,7 +1330,7 @@ the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 
 ### The iPhone app
 
-AgentBar for iPhone is in a closed test for now. It shows your agents, lets you allow with
+AgentBar for iPhone is coming to the App Store; until then it is in a closed test. It shows your agents, lets you allow with
 Face ID, deny, stop one or all and rewind, and can prompt a session or start one in the
 background. You can change an agent's model and effort, read what it changed line by line,
 open the documents it wrote and the artifacts it published, send it a photo and search old
