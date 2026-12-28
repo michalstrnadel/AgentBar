@@ -104,11 +104,21 @@ enum PluginInventory {
         return out
     }
 
-    /// `Bash` → "Bash commands", `Edit` → "Edit calls", none → "any tool call".
+    /// `Bash` → "Bash commands", `Edit|Write` → "Edit and Write calls", a pattern → "calls
+    /// matching …", a name the source does not spell out → "some tool calls", none → "any
+    /// tool call".
     private static func subject(_ tool: String?) -> String {
         guard let tool, !isAll(tool) else { return "any tool call" }
-        return tool == "Bash" ? "Bash commands" : "\(tool) calls"
+        if tool == unread { return "some tool calls" }
+        if tool == "Bash" { return "Bash commands" }
+        if tool.hasPrefix("/") { return "calls matching \(tool)" }
+        let names = tool.split(separator: "|").map(String.init)
+        guard names.count > 1, let last = names.last else { return "\(tool) calls" }
+        return names.dropLast().joined(separator: ", ") + " and \(last) calls"
     }
+
+    /// Stands for a filter whose value the source scan could not read.
+    private static let unread = "?"
 
     private static func isAll(_ matcher: String) -> Bool { matcher.isEmpty || matcher == "*" }
 
@@ -258,7 +268,11 @@ enum PluginInventory {
             let kv = pair.split(separator: "=", maxSplits: 1).map {
                 $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
             }
-            if kv.count == 2 { filter[kv[0]] = kv[1] }
+            // A pattern is printed as `/"…"/`: the quotes are not part of it.
+            if kv.count == 2 {
+                filter[kv[0]] = kv[1].hasPrefix("/\"") && kv[1].hasSuffix("\"/")
+                    ? "/" + kv[1].dropFirst(2).dropLast(2) + "/" : kv[1]
+            }
         }
         return name.isEmpty ? nil : Event(name: name, filter: filter)
     }
@@ -276,17 +290,40 @@ enum PluginInventory {
             let name = ns.substring(with: m.range(at: 1))
             var filter: [String: String] = [:]
             if m.range(at: 2).location != NSNotFound {
-                for pair in ns.substring(with: m.range(at: 2)).split(separator: ",") {
-                    let kv = pair.split(separator: ":", maxSplits: 1).map {
-                        $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\"'"))
-                    }
-                    if kv.count == 2, !kv[0].isEmpty { filter[kv[0]] = kv[1] }
-                }
+                filter = scanFilter(ns.substring(with: m.range(at: 2)), source: text)
             }
             let e = Event(name: name, filter: filter)
             if !out.contains(e) { out.append(e) }
         }
         return out
+    }
+
+    /// `tool: ["Edit", "Write"]` → `Edit|Write`, the way Claude Code prints it. A value is
+    /// a string, a list of them, a pattern, or the name of a string constant in the file.
+    private static func scanFilter(_ body: String, source: String) -> [String: String] {
+        let value = #"\[[^\]]*\]|"[^"]*"|'[^']*'|/(?:\\.|[^/\\])+/[a-z]*|[A-Za-z_$][\w$]*"#
+        var filter: [String: String] = [:]
+        for pair in captures("([A-Za-z_]\\w*)\\s*:\\s*(\(value))", in: body) {
+            let raw = pair[1]
+            switch raw.first {
+            case "[": filter[pair[0]] = captures(#"["']([^"']+)["']"#, in: raw).map { $0[0] }.joined(separator: "|")
+            case "\"", "'": filter[pair[0]] = String(raw.dropFirst().dropLast())
+            case "/": filter[pair[0]] = raw
+            default:
+                let name = NSRegularExpression.escapedPattern(for: raw)
+                filter[pair[0]] = captures("\\bconst\\s+\(name)\\s*(?::[^=]+)?=\\s*[\"']([^\"']+)[\"']", in: source).first?[0] ?? unread
+            }
+            if filter[pair[0]]?.isEmpty == true { filter[pair[0]] = unread }
+        }
+        return filter
+    }
+
+    private static func captures(_ pattern: String, in text: String) -> [[String]] {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = text as NSString
+        return re.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { m in
+            (1..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
+        }
     }
 
     // MARK: - Putting it together

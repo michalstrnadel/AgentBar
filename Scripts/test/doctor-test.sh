@@ -280,6 +280,13 @@ echo 'on("tool.call", { tool: "Bash" }, async ($, e, next) => next())' > "$HOME/
 printf '{"version":2,"plugins":{"holder@m":[{"scope":"user","installPath":"%s","version":"1"}]}}' "$HOME/p/holder" > "$HOME/.claude/plugins/installed_plugins.json"
 echo '{"enabledPlugins":{"holder@m":true}}' > "$HOME/.claude/settings.json"
 check "a plugin that can answer is named" '[ "$(status_of claude.plugins)" = ok ] && "$CLI" doctor | grep -q "holder: can hold or refuse Bash commands"'
+cat > "$HOME/p/holder/hooks/h.mjs" <<'EOF'
+const TOOL = 'mcp__x__y'
+on('tool.call', { tool: ['Edit', 'Write'] }, async ($, e, next) => next())
+on('tool.call', { tool: /(^|__)use_figma$/ }, async ($, e, next) => next())
+on('tool.call', { tool: TOOL }, async ($, e, next) => next())
+EOF
+check "a list, a pattern and a constant" '"$CLI" doctor | grep -qF "holder: can hold or refuse Edit and Write calls before they run; can hold or refuse calls matching /(^|__)use_figma$/ before they run; can hold or refuse mcp__x__y calls before they run"'
 echo '{"enabledPlugins":{"holder@m":false}}' > "$HOME/.claude/settings.json"
 check "a disabled one is not"            '"$CLI" doctor | grep -q "None — no enabled plugin"'
 

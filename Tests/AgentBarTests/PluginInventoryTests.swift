@@ -78,6 +78,29 @@ import Testing
         #expect(PluginInventory.note(kind: .other, events: []) == nil)
     }
 
+    /// A list of tools, a pattern and a constant are how real mods spell their filter;
+    /// they used to come out as "['Edit calls" and "TOOL calls".
+    @Test func aFilterReadsTheSameFromTheSourceAndFromClaudeCode() throws {
+        let source = """
+        const TOOL = 'mcp__docket__docket'
+        on('tool.call', { tool: ['Edit', 'Write'] }, async ($, e, next) => next())
+        on('tool.call', { tool: /(^|__)use_figma$/ }, async ($, e, next) => next())
+        on('tool.call', { tool: TOOL }, async ($, e, next) => next())
+        """
+        let scanned = PluginInventory.scanSource(source)
+        #expect(scanned.map { $0.filter["tool"] } == ["Edit|Write", "/(^|__)use_figma$/", "mcp__docket__docket"])
+        let note = #"./x.ts hooks: tool.call{tool=Edit|Write}, tool.call{tool=/"(^|__)use_figma$"/}, tool.call{tool=mcp__docket__docket}"#
+        let json = try JSONSerialization.data(withJSONObject: ["contents": [["type": "hooks", "notes": [note]]]])
+        #expect(PluginInventory.parseValidate(json) == scanned)
+        #expect(PluginInventory.answeringPhrases(kind: .mod, events: scanned) == [
+            "can hold or refuse Edit and Write calls before they run",
+            "can hold or refuse calls matching /(^|__)use_figma$/ before they run",
+            "can hold or refuse mcp__docket__docket calls before they run",
+        ])
+        let unknown = PluginInventory.scanSource(#"on("tool.call", { tool: imported }, f)"#)
+        #expect(PluginInventory.answeringPhrases(kind: .mod, events: unknown) == ["can hold or refuse some tool calls before they run"])
+    }
+
     // MARK: - A whole config dir, in a temporary home
 
     /// `~/.claude-x` with the fixture plugins installed and enabled the way Claude

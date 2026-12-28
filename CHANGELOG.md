@@ -3,6 +3,13 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- **Diagnostics name what a Claude Code plugin can hold or refuse.** A plugin that lists several
+  tools, or uses a pattern or a constant, came out as "['Edit calls" or "TOOL calls". It now
+  says "Edit and Write calls", in the app and in `agentbar doctor`.
+
 ## 1.82.0 - 2026-12-27
 
 ### Added
