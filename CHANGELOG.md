@@ -3,9 +3,31 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.83.0 - 2026-12-30
+
+### Added
+- **AgentBar for iPhone is in the App Store.** Settings ▸ iPhone App has a code that opens it
+  there, and then pairs the two.
+- **An iPhone in the island's footer**, left of the cup, until one is paired. A click opens that
+  page and switches nothing on. Right-click it to hide it for good.
+
+### Removed
+- **Answering through ntfy is gone**, and Settings ▸ Phone with it. AgentBar for iPhone takes its
+  place, and links to that page now open iPhone App.
+- **Android has no replacement.** ntfy was the only way to answer from it.
+- **Allow from the phone is no longer free.** In the iPhone app, Allow and answers need the free week
+  or the one purchase. Deny, Stop, Resume and notifications are free.
+- **What it left on your Mac is cleared up:** its settings and topic, and the access token in the
+  Keychain. If you had it on, the iPhone App page says so once. You can delete the topic in the
+  ntfy app.
 
 ### Fixed
+- **iPhone: a notification Apple does not take with a push key goes through your own iCloud**
+  instead of getting lost.
+- **The year adds up with the week**: an agent that worked for several days in one conversation
+  counted only on the day it ended, so a week could have more hours than its year. Each day now
+  has the work done in it, and the last thirty days are put right by themselves.
+- **iPhone: after Stop all the first screen no longer says so twice**, the second time cut short.
 - **Diagnostics name what a Claude Code plugin can hold or refuse.** A plugin that lists several
   tools, or uses a pattern or a constant, came out as "['Edit calls" or "TOOL calls". It now
   says "Edit and Write calls", in the app and in `agentbar doctor`.

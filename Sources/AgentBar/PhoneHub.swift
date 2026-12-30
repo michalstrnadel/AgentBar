@@ -102,6 +102,7 @@ final class PhoneHub {
         live.start()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.mail.lookNow() }
         apply()
+        if Prefs.enabled { pairings.noteAny() }
         if AgentBarHome.isSandbox, ProcessInfo.processInfo.environment["AGENTBAR_PHONE_TEST"] == "1" { startTestOffer() }
     }
 
@@ -584,8 +585,8 @@ final class PhoneHub {
             var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(a, socklen_t(a.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
             let host = String(cString: buf)
-            let tail = host.hasPrefix("100.") && PhoneRelay.isPrivateHost(host)
-            if tail || (local && PhoneRelay.isPrivateHost(host)) { list.append("\(host):\(shared.port)") }
+            let tail = host.hasPrefix("100.") && PhoneRules.isPrivateHost(host)
+            if tail || (local && PhoneRules.isPrivateHost(host)) { list.append("\(host):\(shared.port)") }
         }
         return Array(Set(list)).sorted().prefix(4).map { $0 }
     }

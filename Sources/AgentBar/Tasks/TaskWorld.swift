@@ -13,7 +13,7 @@ struct TaskWorld {
     var paused: () -> Bool = { PauseSwitch.shared.isPaused }
     var prompts: () -> Bool = { PhoneHub.Prefs.prompts }
     var usage: () -> [UsageCenter.Reading] = { UsageCenter.shared.readings }
-    var away: () -> Bool = { ScreenLock.shared.isLocked || InputIdle.seconds() >= PhoneRelay.awayAfter }
+    var away: () -> Bool = { PhoneRules.isAway(idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked) }
     var exists: (String) -> Bool = { p in
         var dir: ObjCBool = false
         return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue

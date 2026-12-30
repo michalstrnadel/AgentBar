@@ -133,7 +133,7 @@ enum URLCommands {
             switch path.count {
             case 0: return .settings(page: nil)
             case 1:
-                guard let page = SettingsWindow.Page(rawValue: path[0].lowercased()) else { return nil }
+                guard let page = SettingsWindow.Page.named(path[0].lowercased()) else { return nil }
                 return .settings(page: page)
             default: return nil
             }

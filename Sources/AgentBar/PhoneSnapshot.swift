@@ -55,9 +55,9 @@ enum PhoneSnapshot {
         return a
     }
 
-    /// Why Allow is not offered on the phone, or "" when it is. The rule of
-    /// `PhoneRelay.verbs`, with one step more: an edit may be allowed too, because
-    /// here the whole of it can be read — and only when the whole of it is there.
+    /// Why Allow is not offered on the phone, or "" when it is: only a command that came
+    /// whole and readable (`PhoneRules.readable`) or an edit all of which is there to be
+    /// read, and nothing that reaches far.
     static func allowBlock(_ r: ApprovalRequest) -> String {
         if r.questions != nil { return "" }
         if r.isPlanRequest { return "A plan is approved in its own terminal" }
@@ -68,7 +68,7 @@ enum PhoneSnapshot {
         // A name that draws as another name is not the file that was read.
         let pathOK = !r.filePath.isEmpty && whole(r.filePath, .max) && !r.filePath.contains("\n")
         switch r.context {
-        case .bash(let c): return PhoneRelay.readable(c) ? "" : "Too long to read whole here"
+        case .bash(let c): return PhoneRules.readable(c) ? "" : "Too long to read whole here"
         case .diff(let old, let new, let more, let rest, _):
             let whole = more == rest.count && whole(old, 1500) && whole(new, 1500)
                 && rest.allSatisfy { self.whole($0.old, 600) && self.whole($0.new, 600) }
@@ -250,7 +250,7 @@ enum PhoneSnapshot {
         AgentControls.annotate(&s, sessions)
         StopOne.annotate(&s, sessions)
         s.computers = Computers.shared.links
-        s.away = PhoneRelay.shouldPush(when: .away, idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked)
+        s.away = PhoneRules.isAway(idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked)
         s.hosts = PhoneHub.reachableHosts()
         s.relay = PhoneHub.Prefs.relay.isEmpty ? nil : PhoneHub.Prefs.relay
         s.mail = PhoneHub.shared.mail.isUp ? true : nil

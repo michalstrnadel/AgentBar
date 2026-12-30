@@ -80,6 +80,17 @@ import Testing
         #expect(it.pushes == 1 && there.isEmpty && p.state.ready)
     }
 
+    @Test func aTestToAForgottenAddressGoesThroughICloud() async throws {
+        let p = try engine(wish(token: "ab"), withKey: true)
+        p.begin()
+        #expect(await until { p.state.cloud == true })
+        it.answer = (410, [:], Data(#"{"reason":"Unregistered"}"#.utf8))
+        var said: [String?] = []
+        p.test(phone.id) { said.append($0) }
+        #expect(await until { said.count == 1 })
+        #expect(said == [nil] && it.pushes == 1 && there.count == 1 && there[0].session == LinkPushNote.test)
+    }
+
     @Test func whatAppleRefusedGoesThroughICloudOnce() async throws {
         for (status, reason) in [(403, "InvalidProviderToken"), (400, "BadDeviceToken")] {
             it.answer = (status, [:], Data(#"{"reason":"\#(reason)"}"#.utf8)); it.pushes = 0; it.asked = []

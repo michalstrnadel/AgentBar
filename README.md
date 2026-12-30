@@ -29,8 +29,8 @@ its own: it shows your agents in the menu bar or under the notch.
 brew install --cask michalstrnadel/tap/agentbar
 ```
 
-**The iPhone app is coming to the App Store.** It will be free for a week, then $4.99 once, with
-no subscription. Other ways to install the Mac app are [below](#more-ways-to-install), and
+**Then get [AgentBar for iPhone](https://apps.apple.com/app/id6852015698).** Everything in it is free for a week, then
+$4.99 once, with no subscription. Other ways to install the Mac app are [below](#more-ways-to-install), and
 Linux has a [CLI](#linux-cli).
 
 ## What you can do
@@ -1304,33 +1304,9 @@ the hook as an explicit "refine this first".
 
 The last two are off until you switch them on in **Settings ▸ Sharing & Computers**.
 
-### On your phone
-
-**Settings ▸ Phone** sends what waits on you to your phone through
-[ntfy](https://ntfy.sh), and you answer it there. Off by default. Install the ntfy
-app, scan the code on the page, and press **Send a Test**: it measures the way
-there and back. By default a push goes out only while you are away — the screen
-locked, or two minutes without the keyboard or mouse.
-
-<p align="center">
-  <img src="docs/assets/phone-approvals.gif?v=2026-10-20" width="400" alt="Settings ▸ Phone with Send requests to my phone on, When I'm Away and Include the command on; then a phone's lock screen gets 'Codex needs approval — Codex in webshop: git push origin fix/cart-total' with Allow and Deny buttons">
-</p>
-
-Allow comes only with a shell command short enough to read whole on a phone. An
-edit, a plan, a long command, or anything with **Include the command** off gets
-Deny only, and the rest is answered at the Mac. Questions are never pushed. A tap
-answers exactly the request it was sent for, once, and is written down as your
-decision (`via: "phone"`).
-
-The topic name is the key — anyone who knows it can read what is sent and answer
-it. It is 130 random bits; **New Topic…** replaces it, and **Change…** points
-AgentBar at your own ntfy server with an access token. Nothing leaves the Mac while
-the switch is off. On iPhone, ntfy shows the buttons inside its app rather than on
-the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
-
 ### The iPhone app
 
-AgentBar for iPhone is coming to the App Store; until then it is in a closed test. It shows your agents, lets you allow with
+[AgentBar for iPhone](https://apps.apple.com/app/id6852015698) is in the App Store. It shows your agents, lets you allow with
 Face ID, deny, stop one or all and rewind, and can prompt a session or start one in the
 background. You can change an agent's model and effort, read what it changed line by line,
 open the documents it wrote and the artifacts it published, send it a photo and search old
@@ -1339,8 +1315,11 @@ turn where you can see it. Or talk: say it, pause, and the answer is read to you
 notification stays in one list, and Stats adds up a day, a week, a month or a year. The
 Dynamic Island says who waits and what for, and AgentBar on Apple Watch shows it on your wrist, where you can deny and stop but never allow.
 The Mac's side is in this release and off: **Settings ▸ iPhone App**. It listens to nothing
-until you switch it on there. In the test? [docs/iphone.md](docs/iphone.md). What protects it:
-[SECURITY.md](SECURITY.md#the-iphone-app). Without it, the pushes above reach any phone.
+until you switch it on there. Until an iPhone is paired, a small iPhone in the island's footer
+leads to that page; right-click it to hide it. How to set it up: [docs/iphone.md](docs/iphone.md). What protects it:
+[SECURITY.md](SECURITY.md#the-iphone-app). Seeing your
+agents, Deny, Stop, Resume and notifications are free. Allowing, answering and the rest are free
+for a week, and then need the one purchase. There is no app for Android.
 
 ## How it works
 
@@ -1356,7 +1335,7 @@ quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
 accounts), each with the login that tool stored on this Mac, never refreshed and never
 sent anywhere else. **Show each branch's pull request** in Settings ▸ General, off by default,
 asks GitHub through your own `gh`, and only a merge you hold a button for on your iPhone changes
-anything there ([SECURITY.md](SECURITY.md#pull-requests)). **Settings ▸ Phone**, **iPhone App** and **Sharing & Computers** reach the
+anything there ([SECURITY.md](SECURITY.md#pull-requests)). **Settings ▸ iPhone App** and **Sharing & Computers** reach the
 network only once you switch them on.
 Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook

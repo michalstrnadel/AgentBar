@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ReleaseNotes.noteLaunch(current: AppMenuModel.appVersion,
                                 existingInstall: ReleaseNotes.looksLikeExistingInstall(),
                                 releases: ReleaseNotes.bundled)
+        NtfyGone.shared.clear()
         // What a quiet moment is measured against, from the live stores.
         UpdateChecker.shared.pendingRequests = { [weak self] in self?.requestStore.requests.count ?? 1 }
         UpdateChecker.shared.waitingSessions = { [weak self] in
@@ -129,7 +130,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.controller.requestsChanged()
             Notifier.shared.requestsChanged(self.requestStore.requests, sessions: self.sessions)
-            PhoneRelay.shared.requestsChanged()
             Desks.shared.observe(self.sessions, self.requestStore.requests)
             PhoneHub.shared.changed()
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
@@ -142,12 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Notifier.shared.requests = { [weak self] in self?.requestStore.requests ?? [] }
         Notifier.shared.sessions = { [weak self] in self?.sessions ?? [] }
         Notifier.shared.start()
-        // The real requests only: the demo must never reach a phone. Off until
-        // Settings ▸ Phone switches it on, and silent while off.
-        PhoneRelay.shared.requests = { [weak self] in self?.requestStore.requests ?? [] }
-        PhoneRelay.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        // The real requests only: the demo must never reach a phone.
         PhoneHub.shared.requests = { [weak self] in self?.requestStore.requests ?? [] }
         PhoneHub.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        // The iPhone in the footer goes with the first pairing and comes back with the last one's end.
+        PhoneInvite.onChange = { [weak self] in self?.islands.forEach { $0.usageChanged() } }
         PhoneHub.shared.start()
         // `agentbar show`: kept and offered, never opened. And an end to whatever a crash left shared.
         ShowInbox.shared.start()
@@ -430,7 +429,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-settings"),
     // A page name after the path renders that one page at its true size; the
     // six-up sheet is for the overview and too small to read a caption in.
     if CommandLine.arguments.indices.contains(i + 2),
-       let page = SettingsWindow.Page(rawValue: CommandLine.arguments[i + 2]) {
+       let page = SettingsWindow.Page.named(CommandLine.arguments[i + 2]) {
         exit(SettingsWindow.shared.renderPageForVerification(page, to: url) ? 0 : 1)
     }
     exit(SettingsWindow.shared.renderForVerification(to: url) ? 0 : 1)

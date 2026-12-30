@@ -13,8 +13,7 @@ guarantees worth knowing when auditing:
 
 - Everything is same-user, local filesystem — the app ↔ hook protocol is JSON
   files under `~/.agentbar/`, and nothing about a session leaves the machine unless
-  you switch on **Settings ▸ Phone** ("Approvals on the phone" below), **Settings ▸
-  iPhone App** ("The iPhone app") or **Sharing local pages** ("Sharing a local page").
+  you switch on **Settings ▸ iPhone App** ("The iPhone app" below) or **Sharing local pages** ("Sharing a local page").
   All are off by default.
 - Other destinations exist, all in the app and none on the approval path: the
   update check every few hours against GitHub Releases (and the download of a newer release,
@@ -41,9 +40,9 @@ guarantees worth knowing when auditing:
   where AgentBar cannot read it; **Settings ▸ Usage ▸ Use a token…** takes one from
   `claude setup-token` instead. That token *is* stored — in AgentBar's own Keychain
   item (`AgentBar-claude-quota`), never in a file, never logged, used for nothing but
-  that one request, and removed by the same button. Besides it, the app stores one
-  other secret somebody hands it — an ntfy access token, only if one is typed into
-  Settings ▸ Phone — and one it makes itself: the decision record's seal key
+  that one request, and removed by the same button. Besides it, the app keeps the keys of the
+  iPhones you pair ("The iPhone app"), an Apple push key if you add one, and one it makes
+  itself: the decision record's seal key
   (`AgentBar-ledger-seal`, see "The sealed decision record" below), 32 random bytes
   that never leave the Keychain and are sent nowhere.
   The third way in is **Settings ▸ Usage ▸ Sign in to Claude…**, which opens
@@ -340,46 +339,12 @@ never written to `requests.d`, never reaches the history, the ledger, the
 notifications or a rule, and answering it writes no answer file: the answer path
 hands it back before anything is written.
 
-## Approvals on the phone
-
-**Settings ▸ Phone** (`PhoneRelay`) sends what waits on you to a server outside your
-Mac, and takes an answer that is not a click on the Mac. It is held to that:
-
-- **Off by default, and off means silent** — no request, no timer, no poll. It is
-  switched on only on its own Settings page; no link, rule or agent output can.
-- **What goes out:** for each request that waits on you (never a question, never
-  the demo), one push to the ntfy server you chose — `https://ntfy.sh` unless you
-  change it — with the agent, the project and, unless *Include the command* is off,
-  the command. ntfy.sh keeps a message for 12 hours. Plain `http` is refused except
-  to this machine, a private range or a tailnet. By default only while you are
-  away (screen locked, or two minutes without input).
-- **You cannot approve what you cannot read.** Allow is offered only for a shell
-  command that went along whole — at most 1 200 characters, no control or invisible
-  format characters, and not from a request file whose JSON had a BOM stripped
-  (`ApprovalRequest.droppedInvisible`) — and not one the island would make you
-  hold Allow for longest (`BlastRadius`, high: deleting recursively, piping into a
-  shell, sudo, secrets, an agent's own configuration). Edits, writes, plans, longer
-  commands, those, and everything with the command switched off get **Deny** only.
-  There is never an **Always**.
-- **The topic is the key.** ntfy topics are readable and writable by whoever knows
-  the name, so the name is 130 random bits, minted on the Mac, and the page says to
-  treat it like a password. Anyone holding it can read what is pushed and answer
-  it — which is why a server of your own with an access token (kept in the
-  Keychain) is supported, and **New Topic…** rotates it.
-- **A reply answers exactly one request, once.** Each push carries a fresh 128-bit
-  nonce; a reply is honoured only if this Mac issued that nonce and has not spent
-  it, the verb is one that push offered, and the file still holds the same request
-  (`identity`) — a file name reused by the next tool is a request nobody read.
-  Anything else answers nothing. The nonce is spent on first use, whatever happens.
-- **Replies are polled, not pushed to the Mac**: every three seconds, only while a
-  pushed request is still waiting, from a second topic the phone never subscribes to.
-- A tap goes through the same `AgentActions.answer` every click does and is written
-  to the ledger as the person's own decision, `via: "phone"`.
-- On iPhone, ntfy shows the buttons inside its app, not on the banner.
-
 ## The iPhone app
 
-AgentBar for iPhone is in a closed test. This is what the Mac's side of it holds to.
+This is what the Mac's side of AgentBar for iPhone holds to. It is the only way to answer
+from a phone. The one before it, through a server of ntfy, is gone: this version
+sends nothing there, and its first start deletes the settings, the topic and the access token
+that were kept, that one from the Keychain. Messages already sent stay on that server as long as it keeps them.
 
 **Settings ▸ iPhone App** (`PhoneHub`, `PhoneLink/`) is off until you switch it
 on, and off means closed: no listener, no Bonjour name, no relay connection. On, the Mac

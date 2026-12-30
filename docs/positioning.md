@@ -150,12 +150,13 @@ the two closest (CodeIsland, Coucou) before each launch post.
    `docs/permission-surfaces.md`. CodeIsland's README lists Gemini CLI among agents
    answerable from its island — that contradicts our measurement of Gemini CLI 0.50
    and is worth a re-check before anyone says it in public.
-8. **Phone approvals that only Allow what you can read whole**: off until switched
-   on, by default only while you are away, Allow only for a complete readable shell
-   command, a reply answers exactly one request once.
-   `Sources/AgentBar/PhoneRelay.swift`, `PhonePage.swift`, `PhoneRelayTests.swift`.
+8. **Phone approvals that only Allow what you can read whole**: a native iPhone app, off
+   until switched on, paired by a code and a click on the Mac, encrypted end to end with no
+   account of ours. Allow is signed behind Face ID, only for a request all of which could be
+   read, and nothing far-reaching. `Sources/AgentBar/PhoneHub.swift`, `PhoneSnapshot.swift`,
+   `PhoneRules.swift`, `PhoneRulesTests.swift`.
    (Coucou's Android app has a similar "too long — allow on the computer" rule; the
-   difference is the narrower Allow and the self-hostable ntfy topic, not the idea.)
+   difference is the narrower Allow, not the idea.)
 9. **No link can approve anything.** `agentbar://` can focus, open the launcher or
    Your Day, never approve, deny, answer or write a rule.
    `Sources/AgentBar/URLCommands.swift`, `URLCommandsTests.swift`.
@@ -193,8 +194,9 @@ Say these before a commenter does.
   pollers and `agentbar report` bridges, versus "30+" claimed by CodeIsland and Vibe
   Island. Approve-tier is three vendors (Claude Code, Codex, Copilot) — by measurement,
   not by choice.
-- **No native phone app.** Phone approvals go through ntfy; CodeIsland, Coucou and
-  Perch have iPhone apps with Lock Screen / Live Activity / Watch.
+- **Nothing for Android.** Answering through ntfy worked there and is gone; the native app is
+  iPhone and Apple Watch only. And **Allow from the phone is not free**: it was through ntfy, now
+  it needs the free week or the one purchase. Deny, Stop, Resume and notifications stay free.
 - **Tiny adoption.** 9 stars, 4 forks, one maintainer (2026-10-16). Competitors have
   2.5k–24k stars. Expect "why not CodeIsland?".
 - **Needs Node.js** for the hook scripts.

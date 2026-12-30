@@ -121,6 +121,60 @@ import Testing
         #expect(again == days)
     }
 
+    @Test func workCountsOnTheDayItWasDone() {
+        let long = record("claude", "AgentBar", id: "long",
+                          spans: [(at(9, day: 5), at(11, day: 5)), (at(23, day: 5), at(1, day: 6)), (at(10, day: 7), at(11, day: 7))],
+                          state: "error", cost: 9)
+        let short = record("codex", "api", id: "short", spans: [(at(10, day: 6), at(10, 30, day: 6))])
+        let now = at(20, day: 7)
+        let read = WorkSpans.Read(spans: long.spans!, prompts: [at(9, day: 5), at(23, day: 5), at(10, day: 7)])
+        let days = DayLog.days(from: at(0, day: 5), to: now, history: [long, short], ledger: [], work: ["long": read], calendar: calendar)
+        #expect(days.map { Int($0.agentSeconds.rounded()) } == [10_800, 5_400, 3_600])
+        #expect(days.map(\.sessions) == [0, 1, 1] && days.map(\.timed) == [0, 1, 1] && days.map(\.failed) == [0, 0, 1])
+        #expect(days.map(\.prompts) == [2, 0, 1])
+        #expect(days.allSatisfy { !$0.isEmpty }, "a day of work nobody finished is a day")
+        #expect(days[0].agents["claude"]!.sessions == 0 && days[0].agents["claude"]!.turns == [7_200, 3_600])
+        #expect(days.map { $0.agents["claude"]!.errors } == [0, 0, 1])
+        #expect(days.map { $0.agents["claude"]!.costSessions } == [0, 0, 1])
+
+        // The week and the year are made of the same hours.
+        let week = DayWrap.make(.week, history: [long, short], ledger: [], work: ["long": read], now: now, calendar: calendar)
+        let year = Wrapped.make(days: days, now: now, calendar: calendar)
+        #expect(abs(week.agentSeconds - year.agentSeconds) < 1 && week.sessions == year.sessions && week.prompts == year.prompts)
+        #expect(year.sessions == 2 && year.activeDays == 3 && year.failed == 1)
+    }
+
+    @Test func daysWrittenShortArePutRightOnce() throws {
+        let url = tempURL("repair").appendingPathExtension("jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func line(_ d: Int, _ month: Int, _ seconds: Double, _ v: Int) -> DayLog.Day {
+            var x = DayLog.Day(day: String(format: "2026-%02d-%02d", month, d), start: at(0, day: d, month: month))
+            x.version = v; x.agentSeconds = seconds; x.sessions = 1
+            return x
+        }
+        // Before the journals; short; with more in it than can be read today; and right.
+        DayLog.write([line(3, 3, 7_200, 1), line(20, 10, 60, 1), line(21, 10, 9_000, 1), line(22, 10, 60, 2)], url: url)
+        let history = [record("claude", "a", id: "a", spans: [(at(9, day: 20), at(10, day: 20)), (at(9, day: 21), at(10, day: 21)),
+                                                              (at(9, day: 22), at(10, day: 22)), (at(9, day: 25), at(10, day: 25))])]
+        var looks = 0
+        func refresh(_ h: [HistoryStore.Record]) -> [String: Int] {
+            looks = 0
+            let days = DayLog.refresh(url: url, now: at(18, day: 31), calendar: calendar, history: h, ledger: [],
+                                      transcripts: { _ in looks += 1; return nil })
+            return Dictionary(uniqueKeysWithValues: days.map { ($0.day, Int($0.agentSeconds.rounded())) })
+        }
+        let first = refresh(history)
+        #expect(first == ["2026-03-03": 7_200, "2026-10-20": 3_600, "2026-10-21": 9_000, "2026-10-22": 60, "2026-10-25": 3_600])
+        #expect(looks == 1, "four days, one transcript")
+        #expect(DayLog.read(url: url).filter { $0.version == 1 }.map(\.day) == ["2026-03-03"])
+        #expect(refresh(history) == first)
+
+        // One that ends now and began on a day already written reaches back to it.
+        let late = record("codex", "b", id: "b", spans: [(at(12, day: 22), at(13, day: 22)), (at(9, day: 31), at(10, day: 31))])
+        let after = refresh(history + [late])
+        #expect(after["2026-10-22"] == 7_200 && after["2026-10-31"] == 3_600 && after["2026-10-20"] == 3_600 && after["2026-10-21"] == 9_000)
+    }
+
     // MARK: - The year
 
     private func day(_ d: Int, month: Int, agents: [String: (Int, TimeInterval)], answered: Int = 0,

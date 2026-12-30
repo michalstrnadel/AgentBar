@@ -40,8 +40,8 @@ main() {
   echo "    before writing into it — Settings ▸ Diagnostics ▸ Show changes… has the diff"
   echo "No telemetry. Network: this download from GitHub Releases, then the app's update"
   echo "check against the same every few hours (plus the Claude quota calls, only if you"
-  echo "switch them on in Settings ▸ Usage, and pushes to ntfy, only if you switch on"
-  echo "Settings ▸ Phone). Uninstall steps are in the README."
+  echo "switch them on in Settings ▸ Usage, and your iPhone, only if you pair one in"
+  echo "Settings ▸ iPhone App). Uninstall steps are in the README."
   # Under `curl … | bash`, stdin is the script itself — read the answer from the
   # controlling terminal so the consent prompt works in the canonical install path.
   # No terminal at all (CI): proceed, same as AGENTBAR_YES=1.

@@ -106,7 +106,17 @@ extension IslandController {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
     }
 
-    private func footerRow() -> NSView {
+    @objc func phoneInviteClicked(_ sender: Any?) {
+        // A control-click is the right-click: the menu, not Settings as well.
+        guard !NSEvent.modifierFlags.contains(.control) else { return }
+        SettingsWindow.shared.show(page: .phoneApp)
+    }
+
+    @objc func hidePhoneInvite(_ sender: Any?) { PhoneInvite.hide() }
+
+    /// What it is drawn from comes in only for the tests.
+    func footerRow(readings all: [UsageCenter.Reading] = UsageCenter.shared.readings,
+                   screenshot: URL? = ScreenshotShelf.current(), phoneInvite: Bool = PhoneInvite.isShown) -> NSView {
         let dots = NSButton(title: "⋯", target: self, action: #selector(showMenu(_:)))
         dots.isBordered = false
         dots.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -121,7 +131,6 @@ extension IslandController {
         // size they cost the same height. The full numbers stay one tooltip and
         // one ⋯ away — which is also what makes it fair to show only the
         // providers actually in use here. See `UsageCenter.relevant`.
-        let all = UsageCenter.shared.readings
         let active = Set(sessions.compactMap { UsageCenter.provider(forAgent: $0.agentID) })
         let shown = UsageCenter.relevant(all, active: active,
                                          lastUsed: active.isEmpty ? lastUsedProvider() : nil)
@@ -150,10 +159,16 @@ extension IslandController {
                 slot?.show(inside ? text : nil, animated: animated)
             }
         }
-        if let shot = ScreenshotShelf.current() {
+        if let shot = screenshot {
             let chip = ScreenshotChip(url: shot)
             chip.onChoose = { [weak self] view in self?.chooseSessionForScreenshot(shot, from: view) }
             views.append(chip)
+        }
+        // Left of the cup and never beside the stop button, where a slip would stop every agent.
+        if phoneInvite {
+            let phone = PhoneInvite.button(target: self, open: #selector(phoneInviteClicked(_:)), hide: #selector(hidePhoneInvite(_:)))
+            hint(phone, PhoneInvite.hint)
+            views.append(phone)
         }
         let cup = keepAwakeButton()
         hint(cup, KeepAwake.shared.isOn ? "Keeping the Mac awake — click to stop"

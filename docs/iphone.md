@@ -4,12 +4,13 @@ The app shows the agents on your Mac and lets you act on them. It talks to the M
 directly; there is no account and no server of ours in between. What protects it is in
 [SECURITY.md](../SECURITY.md#the-iphone-app).
 
-The app is in a closed test. This page is for people in it. Everybody else can answer
-requests from any phone with **Settings ▸ Phone**.
+Seeing your agents, denying, stopping, resuming and notifications are free. Allowing, answering and
+the rest are free for a week, and then need the one purchase. There is no app for Android.
 
 ## Set it up
 
-1. Install AgentBar on the iPhone from your TestFlight invitation. The first time it shows in
+1. Get [AgentBar from the App Store](https://apps.apple.com/app/id6852015698) on the iPhone. **Settings ▸
+   iPhone App** on the Mac has a code for its camera that opens it there. The first time it shows in
    three pages what it is for; **Skip** goes past them, and **See an example** opens the app
    with made-up agents, without a Mac.
 2. Get AgentBar on the Mac, if it is not there yet: [michalstrnadel.com/agentbar](https://michalstrnadel.com/agentbar).
@@ -219,7 +220,6 @@ team that signed the app can make that key, so this is for a copy you build your
   `AuthKey_….p8` file. It goes into this Mac's Keychain.
 
 A copy of AgentBar built from source has no iCloud, so there it needs one of these two.
-**Settings ▸ Phone** can also send requests through ntfy.
 
 What you can be told about: something waits for you, a turn failed, an agent goes in circles
 (off until you switch it on, [what counts](stuck-agents.md)), a tripwire fired, an agent shows you something, everything has finished, a usage limit is close or back. In the evening, at a time you set, **Your day is ready** says how long your agents worked and opens the

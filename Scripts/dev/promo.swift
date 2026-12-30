@@ -1624,7 +1624,7 @@ enum ApprovalArt {
         // Codex asking alone, for the phone clip.
         shoot("approvals-codex", [a.row(codex.0, hero: true), wrap(card(codex.1))])
 
-        // Settings: the rules and the Phone page.
+        // Settings: the rules.
         let on = NSSwitch()
         on.controlSize = .small
         on.state = .on
@@ -1638,22 +1638,6 @@ enum ApprovalArt {
         Video.write(rules, to: dir.appendingPathComponent("approvals-rules.png"))
         print("wrote approvals-rules.png \(Int(rules.size.width))×\(Int(rules.size.height))")
 
-        // The Phone page's first card as it looks switched on. The page's own
-        // `reload()` is not called: it would mint a topic in the defaults and read
-        // the Keychain, and the card shown here needs neither.
-        let phone = PhonePage()
-        let views = [phone.views[1]]
-        for v in views { all(v).compactMap { $0 as? NSSwitch }.forEach { $0.state = .on } }
-        let phoneImg = settingsPage(a, title: "Phone", views)
-        Video.write(phoneImg, to: dir.appendingPathComponent("approvals-phone.png"))
-        print("wrote approvals-phone.png \(Int(phoneImg.size.width))×\(Int(phoneImg.size.height))")
-
-        // What a push for Codex's request says, from PhoneRelay itself.
-        marks["phonePush"] = [
-            "title": "Codex needs approval",
-            "message": PhoneRelay.body(for: codex.1, project: "webshop", agentName: "Codex", detail: .full),
-            "verbs": PhoneRelay.verbs(for: codex.1, detail: .full),
-        ]
         try? JSONSerialization.data(withJSONObject: marks, options: [.prettyPrinted, .sortedKeys])
             .write(to: dir.appendingPathComponent("approvals-marks.json"))
     }

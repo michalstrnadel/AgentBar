@@ -15,11 +15,14 @@ struct PhonePairing: Codable, Equatable {
 }
 
 final class PhonePairings {
-    static let shared = PhonePairings()
+    static let shared = PhonePairings(known: .standard)
     private let item: SecretItem
     private var cached: [PhonePairing]?
+    /// Where it is said, outside the Keychain, that there is one (`someKey`).
+    private let known: UserDefaults?
 
-    init(file: URL? = AgentBarHome.isSandbox ? AgentBarHome.url("paired-phones.json") : nil) {
+    init(file: URL? = AgentBarHome.isSandbox ? AgentBarHome.url("paired-phones.json") : nil, known: UserDefaults? = nil) {
+        self.known = known
         item = SecretItem(service: "com.michalstrnadel.agentbar.iphone", account: "paired-phones", file: file)
     }
 
@@ -50,11 +53,21 @@ final class PhonePairings {
         return write(list)
     }
 
+    /// For whoever paired before `someKey` was kept. Only ever says that there is one: an
+    /// empty answer may be a Keychain that would not be read.
+    func noteAny() { if known != nil, !all.isEmpty { note(true) } }
+
+    private func note(_ some: Bool) {
+        guard let known, known.bool(forKey: Self.someKey) != some else { return }
+        known.set(some, forKey: Self.someKey)
+        PhoneInvite.onChange?()
+    }
+
     private func write(_ list: [PhonePairing]) -> Bool {
         let ok = item.write(LinkProtocol.encode(list))
         if ok {
             cached = list
-            if self === Self.shared { UserDefaults.standard.set(!list.isEmpty, forKey: Self.someKey) }
+            note(!list.isEmpty)
         }
         return ok
     }

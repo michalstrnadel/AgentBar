@@ -382,7 +382,7 @@ final class ApprovalAction: NSObject {
     /// What to do instead, typed next to Deny. Ignored on every other verb.
     let note: String?
     /// Where the person answered, for the ledger: "app" for every surface on the
-    /// Mac, "phone" for a tap in ntfy (`PhoneRelay`).
+    /// Mac, "phone" for the paired iPhone (`PhoneHub`).
     let via: String
     init(request: ApprovalRequest, behavior: String, session: Session, note: String? = nil,
          via: String = "app") {

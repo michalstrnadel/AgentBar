@@ -24,13 +24,13 @@ import Testing
         return ([own] + v.subviews.map(words)).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private func page(_ step: PhoneAppPage.Step, more: Bool = false, store: String = "") -> NSStackView {
+    private func page(_ step: PhoneAppPage.Step, more: Bool = false, phones: [(id: String, name: String, connected: Bool)]? = nil, gone: NtfyGone = .none) -> NSStackView {
         // Only the test runner's own settings: an earlier run left it on there, and the page
         // then asks the real Keychain, which puts a question on the person's screen.
         UserDefaults.standard.set(false, forKey: PhonePairings.someKey)
-        let page = PhoneAppPage(store: store)
+        let page = PhoneAppPage(gone: gone)
         page.reload()
-        page.list(Self.phone, on: step != .off)
+        page.list(phones ?? (step == .paired ? Self.phone : []), on: step != .off)
         page.show(step, more: more)
         let s = column(page.views)
         s.layoutSubtreeIfNeeded()
@@ -40,11 +40,12 @@ import Testing
 
     @Test func eachStepShowsOnlyItsOwn() {
         let off = words(page(.off)), pair = words(page(.pair)), code = words(page(.code)), paired = words(page(.paired))
-        #expect(off.contains("Let my iPhone connect") && off.contains("closed test") && off.contains("Open Phone"))
+        #expect(off.contains("Let my iPhone connect") && !off.contains("ntfy"))
         // A lost one can be removed without letting it in first.
-        #expect(off.contains("Test iPhone") && off.contains("Remove…"))
-        for later in ["Pair an iPhone", "Memory", "Relay", "push key", "from anywhere"] { #expect(!off.contains(later)) }
-        #expect(pair.contains("Pair an iPhone…") && !pair.contains("Memory on the iPhone") && !pair.contains("Open Phone"))
+        let kept = words(page(.off, phones: Self.phone))
+        #expect(kept.contains("Test iPhone") && kept.contains("Remove…") && !kept.contains("Get the app") && !kept.contains("Pair your iPhone"))
+        for later in ["Memory", "Relay", "push key", "from anywhere"] { #expect(!off.contains(later)) }
+        #expect(pair.contains("Pair an iPhone…") && !pair.contains("Memory on the iPhone"))
         #expect(code.contains("Scan this") && code.contains("Copy as Text") && !code.contains("Advanced"))
         #expect(paired.contains("Test iPhone") && paired.contains("Remove…") && paired.contains("Prompts and tasks from the iPhone"))
         #expect(!paired.contains("Apple push key") && !paired.contains("Change…") && !paired.contains("Tailscale") && !paired.contains("Merging from"))
@@ -54,17 +55,42 @@ import Testing
         #expect(more.contains("Apple push key") && more.contains("Relay") && more.contains("Merging from the iPhone") && more.contains("Hide"))
     }
 
-    private static let shop = "https://apps.apple.com/app/id0000000000"
-
-    /// Only where one pairs, and only once there is somewhere to get it.
-    @Test func theCodeToGetTheAppWaitsForItsAddress() {
+    /// Both steps until an iPhone is paired, and neither after.
+    @Test func gettingTheAppAndPairingAreTwoStepsUntilOneIsPaired() {
         for s in [PhoneAppPage.Step.off, .pair, .code, .paired] {
-            #expect(!words(page(s)).contains("Get the iPhone app"))
-            #expect(words(page(s, store: Self.shop)).contains("Get the iPhone app") == (s == .pair), "\(s)")
-            #expect(!words(page(s, store: Self.shop)).contains("test"), "\(s)")
+            let text = words(page(s)), steps = s == .off || s == .pair
+            #expect(text.contains("1. Get the app") == steps && text.contains("2. Pair your iPhone") == steps, "\(s)")
+            #expect(!text.contains("test for now"), "\(s)")
         }
-        let p = page(.pair, more: false, store: Self.shop)
-        #expect(p.fittingSize.height <= Self.room && p.fittingSize.width <= SettingsChrome.cardWidth, "\(p.fittingSize)")
+        #expect(PhoneAppPage.appStore == "https://apps.apple.com/app/id6852015698")
+    }
+
+    /// Who answered through ntfy reads that it is gone, until they close it or pair an iPhone.
+    @Test func whoHadNtfyIsToldUntilTheyCloseItOrPair() throws {
+        let gone = NtfyGone.none
+        gone.defaults.set(true, forKey: NtfyGone.toldKey)
+        for (step, told) in [(PhoneAppPage.Step.off, true), (.pair, true), (.code, false), (.paired, false)] {
+            let p = page(step, gone: gone), text = words(p)
+            #expect(text.contains("ntfy is gone") == told && text.contains("Android") == told, "\(step)")
+            #expect(p.fittingSize.height <= Self.room && p.fittingSize.width <= SettingsChrome.cardWidth, "\(step) \(p.fittingSize)")
+        }
+        #expect(gone.isToSay)
+        func close(_ v: NSView) -> NSButton? { (v as? NSButton)?.title == "Close" ? v as? NSButton : v.subviews.lazy.compactMap(close).first }
+        let p = page(.off, gone: gone)
+        let b = try #require(close(p))
+        #expect(NSApplication.shared.sendAction(try #require(b.action), to: b.target, from: b))
+        #expect(!gone.isToSay && !words(p).contains("ntfy") && !words(page(.off, gone: gone)).contains("ntfy"))
+    }
+
+    /// The page never lets an iPhone in by itself: until the switch is on there is nothing to press.
+    @Test func pairingWaitsForTheSwitch() {
+        func pairs(_ v: NSView) -> [NSButton] {
+            guard !v.isHidden else { return [] }
+            return ((v as? NSButton)?.title == "Pair an iPhone…" ? [v as! NSButton] : []) + v.subviews.flatMap(pairs)
+        }
+        let on = PhoneHub.Prefs.enabled
+        #expect(pairs(page(.off)).map(\.isEnabled) == [false] && pairs(page(.pair)).map(\.isEnabled) == [true])
+        #expect(PhoneHub.Prefs.enabled == on)
     }
 
     @Test func theyFitTheWindow() {
@@ -145,7 +171,11 @@ import Testing
                     .write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
             }
             let pages: [(String, () -> NSStackView)] = [
-                ("app-off", { self.page(.off) }), ("app-pair", { self.page(.pair) }), ("app-pair-store", { self.page(.pair, store: Self.shop) }), ("app-code", { self.page(.code) }),
+                ("app-off", { self.page(.off) }), ("app-pair", { self.page(.pair) }), ("app-off-ntfy-gone", {
+                    let gone = NtfyGone.none
+                    gone.defaults.set(true, forKey: NtfyGone.toldKey)
+                    return self.page(.off, gone: gone)
+                }), ("app-off-paired", { self.page(.off, phones: Self.phone) }), ("app-code", { self.page(.code) }),
                 ("app-paired", { self.page(.paired) }), ("app-more", { self.page(.paired, more: true) }),
                 ("sharing-bare", { self.sharing(tool: nil, .init()) }),
                 ("sharing-on", { self.sharing(tool: "/x", .init(on: true, engines: ["OrbStack"], engine: "OrbStack")) }),
@@ -154,7 +184,7 @@ import Testing
                 let stack = make()
                 let page = objc_getAssociatedObject(stack, "page")
                 if name == "app-code" {
-                    (page as? PhoneAppPage)?.draw(code: PhonePage.qrImage("agentbar://pair?an-example-that-pairs-nothing"))
+                    (page as? PhoneAppPage)?.draw(code: QRCode.image("agentbar://pair?an-example-that-pairs-nothing"))
                 }
                 let size = stack.fittingSize, room = NSRect(x: 0, y: 0, width: size.width + 48, height: size.height + 48)
                 let window = NSWindow(contentRect: room, styleMask: .borderless, backing: .buffered, defer: true)
@@ -169,7 +199,7 @@ import Testing
                 try save(all, name)
             }
             NSApplication.shared.appearance = look
-            for p in [SettingsWindow.Page.phoneApp, .sharing, .phone] {
+            for p in [SettingsWindow.Page.phoneApp, .sharing] {
                 #expect(SettingsWindow.shared.renderPageForVerification(p, to: URL(fileURLWithPath: out).appendingPathComponent("window-\(p.rawValue)-\(dark ? "dark" : "light").png")))
             }
         }

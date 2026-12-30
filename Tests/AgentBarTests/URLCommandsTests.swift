@@ -35,6 +35,8 @@ import Testing
         #expect(parse("agentbar://settings") == .settings(page: nil))
         #expect(parse("agentbar://settings/rules") == .settings(page: .rules))
         #expect(parse("agentbar://settings/Approvals") == .settings(page: .approvals))
+        // The page of the answers through ntfy, which the iPhone app took the place of.
+        #expect(parse("agentbar://settings/phone") == .settings(page: .phoneApp))
         for page in SettingsWindow.Page.allCases {
             #expect(parse("agentbar://settings/\(page.rawValue)") == .settings(page: page))
         }

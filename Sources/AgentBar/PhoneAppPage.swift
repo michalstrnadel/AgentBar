@@ -1,17 +1,12 @@
 import Cocoa
 
-/// Settings ▸ iPhone App. One thing at a time: the switch, then the code, and once an
-/// iPhone is paired what it may do here. Merging, relay and push key (`PhonePushCard`) wait behind
+/// Settings ▸ iPhone App. One thing at a time: where to get the app and how to pair it, then
+/// the code, and once an iPhone is paired what it may do here. Merging, relay and push key (`PhonePushCard`) wait behind
 /// Advanced. Nothing listens until the first switch is on, and nowhere else can switch any
 /// of this on (CLAUDE.md rule 2). What works without an iPhone is `SharingPage`.
 final class PhoneAppPage: NSObject {
-    /// To the ntfy page, for somebody without the app.
-    var onOpenPhone: (() -> Void)?
-
-    /// Where the iPhone app is in the App Store. Empty until it is there, and until then the
-    /// page speaks of the closed test and offers no code to get it.
-    static let appStore = ""
-    private let store: String
+    /// Where the iPhone app is in the App Store.
+    static let appStore = "https://apps.apple.com/app/id6852015698"
 
     /// What the page is about at this moment.
     enum Step: Equatable { case off, pair, code, paired }
@@ -27,14 +22,15 @@ final class PhoneAppPage: NSObject {
     private let door = SettingsChrome.column()
     private var anywhere = "", doored: String?
     private var listed: [String]?, anyone = false, relayed: String?
-    private var getCard: NSView!, withoutCard: NSView!, pairCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
+    private var getCard: NSView!, goneCard: NSView!, pairCard: NSView!, laterCard: NSView!, codeCard: NSView!, accessCard: NSView!, mergeCard: NSView!
     private var moreCard: NSView!, footnote: NSView!, intro: NSView!
     private var more = false
     private(set) lazy var views: [NSView] = build()
 
-    /// Another address only for the tests.
-    init(store: String = PhoneAppPage.appStore) {
-        self.store = store
+    private let gone: NtfyGone
+
+    init(gone: NtfyGone = .shared) {
+        self.gone = gone
         super.init()
         PhoneHub.shared.onChange = { [weak self] in
             guard let self, self.onBox != nil else { return }
@@ -54,14 +50,18 @@ final class PhoneAppPage: NSObject {
         moreButton = button("Show", #selector(toggleMore))
 
         getCard = SettingsChrome.card([SettingsChrome.customRow(getting())])
-        withoutCard = SettingsChrome.card([
-            SettingsChrome.row(store.isEmpty ? "Not in the test?" : "Without the app?", "Answer requests from any phone, through the free ntfy app.",
-                               control: button("Open Phone", #selector(openPhone))),
+        goneCard = SettingsChrome.card([
+            SettingsChrome.row("Answering through ntfy is gone", "AgentBar for iPhone takes its place. There is nothing for Android. "
+                               + "Allow needs the free week or the one purchase.",
+                               control: button("Close", #selector(closeGone))),
         ])
-        pairCard = SettingsChrome.card([
-            SettingsChrome.row("Pair your iPhone", "Open AgentBar on it and scan the code that appears here.",
-                               control: button("Pair an iPhone…", #selector(pair))),
-        ])
+        func pairing(_ how: String, _ ready: Bool) -> NSView {
+            let b = button("Pair an iPhone…", #selector(pair))
+            b.isEnabled = ready
+            return SettingsChrome.card([SettingsChrome.row("2. Pair your iPhone", how, control: b)])
+        }
+        pairCard = pairing("Open AgentBar on it and scan the code that appears here.", true)
+        laterCard = pairing("Turn on “Let my iPhone connect” first.", false)
         codeCard = SettingsChrome.card([SettingsChrome.customRow(code(button))])
         accessCard = SettingsChrome.card([
             SettingsChrome.row("Prompts and tasks from the iPhone", "Tell a session what's next, start one, or search old "
@@ -81,22 +81,22 @@ final class PhoneAppPage: NSObject {
         intro = SettingsChrome.header("See your agents on your iPhone, answer them and stop them. It talks to this Mac "
                                       + "encrypted, with no account of ours.")
         return [
-            intro, door,
-            problem, getCard, withoutCard, pairCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
+            goneCard, intro, getCard, door,
+            problem, pairCard, laterCard, codeCard, phones, accessCard, moreCard, relay, push.view, mergeCard, footnote,
         ]
     }
 
     /// Where to get the app, for the iPhone's own camera.
     private func getting() -> NSView {
-        let code = NSImageView(image: PhonePage.qrImage(store) ?? NSImage())
+        let code = NSImageView(image: QRCode.image(Self.appStore) ?? NSImage())
         code.imageScaling = .scaleProportionallyUpOrDown
         code.translatesAutoresizingMaskIntoConstraints = false
         code.widthAnchor.constraint(equalToConstant: 88).isActive = true
         code.heightAnchor.constraint(equalToConstant: 88).isActive = true
         code.setAccessibilityLabel("Code that opens the App Store on your iPhone")
-        let title = NSTextField(labelWithString: "Get the iPhone app")
+        let title = NSTextField(labelWithString: "1. Get the app")
         title.font = .systemFont(ofSize: 13.5)
-        let how = SettingsChrome.caption("Point your iPhone's camera at the code. It opens the App Store.")
+        let how = SettingsChrome.caption("Point your iPhone's camera at the code. It opens AgentBar in the App Store.")
         SettingsChrome.fit(how, to: 300)
         let side = NSStackView(views: [title, how])
         side.orientation = .vertical
@@ -137,8 +137,9 @@ final class PhoneAppPage: NSObject {
         // A lost phone is removed without letting it in first, so they are listed while the
         // switch is off too. The Keychain is asked only where one was ever paired.
         let paired = on || UserDefaults.standard.bool(forKey: PhonePairings.someKey) ? hub.pairings.all.map { ($0.id, $0.name, hub.connected.contains($0.id)) } : []
+        if !paired.isEmpty { gone.said() }
         onBox.state = on ? .on : .off
-        draw(code: hub.offer.flatMap { PhonePage.qrImage($0.text) })
+        draw(code: hub.offer.flatMap { QRCode.image($0.text) })
         problem.stringValue = on ? hub.problem ?? "" : ""
         list(paired, on: on)
         for (box, set) in [(promptBox!, PhoneHub.Prefs.prompts), (memoryBox!, PhoneHub.Prefs.memory), (previewBox!, PhoneHub.Prefs.preview), (mergeBox!, PhoneHub.Prefs.merges)] {
@@ -157,9 +158,12 @@ final class PhoneAppPage: NSObject {
         if let open { more = open }
         let extra = step == .paired || step == .pair
         problem.isHidden = problem.stringValue.isEmpty
-        withoutCard.isHidden = step != .off
-        getCard.isHidden = step != .pair || store.isEmpty
+        goneCard.isHidden = !gone.isToSay || step == .code || step == .paired
+        // The two steps, until one is paired. One paired and kept out needs neither.
+        let first = step == .off && !anyone
+        getCard.isHidden = !(first || step == .pair)
         pairCard.isHidden = step != .pair
+        laterCard.isHidden = !first
         codeCard.isHidden = step != .code
         // Who has paired one knows what it is for.
         intro.isHidden = step == .paired
@@ -195,7 +199,7 @@ final class PhoneAppPage: NSObject {
         guard text ?? "" != doored else { return }
         doored = text ?? ""
         SettingsChrome.fill(door, [SettingsChrome.card(
-            [SettingsChrome.row("Let my iPhone connect", store.isEmpty ? "AgentBar for iPhone is in a closed test for now." : "With AgentBar for iPhone, from the App Store.", control: onBox)]
+            [SettingsChrome.row("Let my iPhone connect", "With AgentBar for iPhone, from the App Store.", control: onBox)]
             + (text.map { [SettingsChrome.row("Reach this Mac from anywhere", $0, control: awayBox)] } ?? []))])
     }
 
@@ -233,7 +237,7 @@ final class PhoneAppPage: NSObject {
     @objc private func togglePreview() { PhoneHub.Prefs.preview = previewBox.state == .on; PhoneHub.shared.apply() }
     @objc private func toggleMerges() { PhoneHub.Prefs.merges = mergeBox.state == .on; PhoneHub.shared.apply() }
     @objc private func toggleMore() { more.toggle(); reload() }
-    @objc private func openPhone() { onOpenPhone?() }
+    @objc private func closeGone() { gone.said(); reload() }
     @objc private func pair() { PhoneHub.shared.makeOffer() }
     @objc private func cancel() { PhoneHub.shared.cancelOffer() }
 

@@ -613,7 +613,7 @@ decisions about the same command are two decisions, and counting them is the poi
 - `display` is the request's own one-line summary, already capped by the hook, kept
   so a count can be shown next to what it refers to.
 - `via` names what answered: `app` | `cli` | `phone` | **`rule`** | **`claude`**.
-  `phone` is the person's own tap on a phone notification (Settings ▸ Phone), and
+  `phone` is the person's own tap on their paired iPhone (Settings ▸ iPhone App), and
   counts as theirs exactly as `app` does. `rule` means
   nobody was asked — a rule the user wrote answered on their behalf (see `rules.json`
   below). `claude` means Claude Code decided the call itself, before any prompt existed,
@@ -750,7 +750,7 @@ each day's totals and nothing else, so the macOS app keeps one line per **local
 calendar day**, computed from those two journals the same way Your Day reads them:
 
 ```json
-{"v":1,"day":"2026-12-01","start":1764543600,
+{"v":2,"day":"2026-12-01","start":1764543600,
  "sessions":7,"timed":6,"failed":0,"prompts":41,"comebacks":2,
  "agentSeconds":21604,"busySeconds":15320,
  "agents":{"claude":{"sessions":4,"seconds":12011,"turns":[312,95,604],"waitedTurns":1,
@@ -768,7 +768,12 @@ calendar day**, computed from those two journals the same way Your Day reads the
   `history.jsonl` names it (its `project`, else the last component of its `cwd`).
 - Every field means what Your Day means by it: `agentSeconds` and an agent's
   `seconds` are working stretches (`spans`, or Claude Code's transcript) clipped to
-  the day, for the sessions that **ended** that day; `answered`, `allowed`, `denied`
+  the day, whichever day the session ended, and so are `busySeconds`, `projects`,
+  `turns`, `night`, `peak`, `longest`, `prompts` and `handsOff*`. The counts of
+  sessions (`sessions`, `timed`, `failed`, an agent's `sessions`), and `errors`,
+  `comebacks` and the costs, stand on the day the session **ended**, so a session of
+  three days is one session; an agent may have `seconds` and no `sessions` on a day.
+  `answered`, `allowed`, `denied`
   and `waits` are the person's own decisions (`via` neither `rule` nor `claude`);
   `byRules` and `autoRefused` are the rules' and auto mode's. `night` is agent time
   between 22:00 and 05:00 local. `handsOff` is the longest stretch with no prompt or
@@ -786,7 +791,10 @@ calendar day**, computed from those two journals the same way Your Day reads the
 - A day is written only once the journals cover it **whole** — the first midnight
   after their thirty days began — and only if something happened in it. Today and
   yesterday are recomputed on every refresh (launch, every six hours, and when
-  Wrapped is opened); an older day already in the file is never rewritten. So the
+  Wrapped is opened), and so are the days back to where the sessions heard from
+  since yesterday began to work. A line with `v` 1 has only the work of sessions that
+  ended that day; it is recomputed once, while the journals still cover it. No other
+  day in the file is rewritten, and none by one with less work in it. So the
   file begins where this Mac's record began, and a reader MUST say so rather than
   present a short record as a whole year: AgentBar Wrapped prints "since 14 Oct"
   in its header when its first line is later than 1 January.

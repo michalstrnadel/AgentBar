@@ -26,13 +26,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case general
         case keepAwake = "keep-awake"
         case awakeTriggers = "awake-triggers"
-        case agents, notifications, shortcuts, usage, approvals, rules, protection, phone
+        case agents, notifications, shortcuts, usage, approvals, rules, protection
         case phoneApp = "iphone-app"
         case sharing
         // Spelled the way `agentbar://settings/claude-code` reads: links are lowercase.
         case claudeCode = "claude-code"
         case diagnostics
         case whatsNew = "whats-new"
+
+        /// The page a link names. "phone" was the page of the answers through ntfy, which the
+        /// iPhone app took the place of, and old links and shortcuts still say it.
+        static func named(_ name: String) -> Page? { name == "phone" ? .phoneApp : Page(rawValue: name) }
 
         var title: String {
             switch self {
@@ -46,7 +50,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .approvals:   return "Approvals"
             case .rules:       return "Rules"
             case .protection:  return "Protection"
-            case .phone:       return "Phone"
             case .phoneApp:    return "iPhone App"
             case .sharing:     return "Sharing & Computers"
             case .claudeCode:  return "Claude Code"
@@ -75,8 +78,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .rules:         return .systemIndigo
             // The one page about what gives way when an agent goes wrong.
             case .protection:    return .systemMint
-            // The one page that sends anything off the Mac.
-            case .phone:         return .systemPurple
             case .phoneApp:      return .systemPurple
             case .sharing:       return .systemCyan
             // Claude's own colour: the one page about one vendor says whose it is.
@@ -98,7 +99,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .approvals:   return "checkmark.shield"
             case .rules:       return "list.bullet.rectangle"
             case .protection:  return "lock.shield"
-            case .phone:       return "bell.badge"
             case .phoneApp:    return "iphone"
             case .sharing:     return "macwindow.on.rectangle"
             case .claudeCode:  return "sparkle"
@@ -202,7 +202,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var suggestionsCard: NSView?
     private let keepAwake = KeepAwakeSettingsPage()
     private let awakeTriggers = KeepAwakeTriggersPage()
-    private let phone = PhonePage()
     private let phoneApp = PhoneAppPage()
     private let sharing = SharingPage()
     private let toolQuotas = ToolQuotaSettings()
@@ -535,8 +534,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                                      action: #selector(showRulesPage))
         keepAwake.onChange = { [weak self] in self?.onChange?() }
         awakeTriggers.onChange = { [weak self] in self?.onChange?() }
-        phone.onChange = { [weak self] in self?.onChange?() }
-        phoneApp.onOpenPhone = { [weak self] in self?.select(.phone) }
         toolQuotas.onChange = { [weak self] in self?.onChange?() }
         rulesView = RulesView()
         // A rule changed on the Rules page is a rule the week reads, so the week
@@ -843,8 +840,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             add(keepAwake.views)
         case .awakeTriggers:
             add(awakeTriggers.views)
-        case .phone:
-            add(phone.views)
         case .phoneApp:
             add(phoneApp.views)
         case .sharing:
@@ -1061,7 +1056,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         decisionWeek.reload()
         keepAwake.reload()
         awakeTriggers.reload()
-        phone.reload()
         phoneApp.reload()
         sharing.reload()
         toolQuotas.reload()

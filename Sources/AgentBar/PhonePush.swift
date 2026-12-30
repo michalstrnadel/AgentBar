@@ -81,7 +81,7 @@ final class PhonePush {
     var requests: () -> [ApprovalRequest] = { [] }
     var enabled: () -> Bool = { PhoneHub.Prefs.enabled }
     var isLive: (String) -> Bool = { _ in false }
-    var isAway: () -> Bool = { ScreenLock.shared.isLocked || InputIdle.seconds() >= PhoneRelay.awayAfter }
+    var isAway: () -> Bool = { PhoneRules.isAway(idle: InputIdle.seconds(), locked: ScreenLock.shared.isLocked) }
     var isLooking: (String) -> Bool = { LookingAt.shared.isLooking(at: $0) }
     var now: () -> Date = Date.init
     var fleet: ([Session], [ApprovalRequest], Date) -> FleetState = { s, r, now in
@@ -601,7 +601,13 @@ final class PhonePush {
         out(ApplePush(kind: .alert, token: w.token, environment: w.environment, payload: payload, expires: t.addingTimeInterval(300),
                       collapse: ApplePush.hashed("test", key: key)), p) { [weak self] _ in
             guard let self else { return }
-            let gone = self.pairings.all.first { $0.id == id }?.wish?.token.isEmpty != false
+            let now = self.pairings.all.first { $0.id == id }?.wish, gone = now?.token.isEmpty != false
+            // Apple has forgotten the address and nobody got it. iCloud may know the phone.
+            if gone, now?.cloud == true, self.notes.isUp(id) {
+                note.category = category.rawValue
+                self.notes.leave(note, for: id, now: t) { [weak self] trouble in self?.left(trouble, id) { _ in }; done(trouble.map(PhoneNotes.words)) }
+                return
+            }
             done(gone ? "Apple does not know this iPhone any more. Open AgentBar there once" : self.problem.isEmpty ? nil : self.problem)
         }
     }

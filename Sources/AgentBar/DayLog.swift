@@ -26,6 +26,9 @@ enum DayLog {
     /// About two years and two months: a "this year" in late December and the whole
     /// of the year before it, with room to spare.
     static let maxDays = 800
+    /// 2 since a session's work counts on every day it worked. A line of version 1 has only
+    /// the sessions that ended that day, and is worked out again while the journals reach it.
+    static let version = 2
     /// A working stretch shorter than this is a state flickering, not a turn.
     static let minTurn: TimeInterval = 5
     /// The most turn lengths or answer waits one line keeps per list: a bound on a
@@ -60,6 +63,9 @@ enum DayLog {
         var day: String
         /// Local midnight that began it.
         var start: TimeInterval
+        var version = DayLog.version
+        /// Those that ended this day, so a session that worked for a week is one, not seven.
+        /// What was worked is counted on the day it was, whenever the session ended.
         var sessions = 0
         var timed = 0
         var failed = 0
@@ -95,24 +101,36 @@ enum DayLog {
         var longest: TimeInterval = 0
         var longestAgent = ""
 
-        var isEmpty: Bool { sessions == 0 && answered == 0 && byRules == 0 && autoRefused == 0 }
+        var isEmpty: Bool { sessions == 0 && agentSeconds == 0 && answered == 0 && byRules == 0 && autoRefused == 0 }
     }
 
     // MARK: - Computing a day (pure)
 
     /// The day that began at `dayStart` and ends at `dayEnd`, from the journals as
-    /// Your Day reads them: the sessions that ended in it, their stretches clipped
-    /// to it, and the decisions made in it.
+    /// Your Day reads them: the sessions that ended in it, the stretches worked in it
+    /// also by sessions that ended later, and the decisions made in it.
     static func compute(dayStart: TimeInterval, dayEnd: TimeInterval,
                         history: [HistoryStore.Record], ledger: [DecisionLedger.Record],
                         work: [String: WorkSpans.Read] = [:], calendar: Calendar = .current) -> Day {
+        func worked(_ r: HistoryStore.Record) -> [WorkSpans.Span] {
+            WorkSpans.clipped(work[r.sessionId]?.spans ?? r.spans ?? [], from: dayStart, to: dayEnd)
+        }
+        let ended = history.filter { $0.endedAt >= dayStart && $0.endedAt <= dayEnd }
+        // Went on after this day. Here it is only the work: how it ended, what it cost and
+        // what it changed belong to the day it ends.
+        let wentOn = history.filter { $0.endedAt > dayEnd && !worked($0).isEmpty }.map { r in
+            var r = r
+            r.endedAt = dayEnd; r.state = "done"; r.decayed = false
+            r.weight = nil; r.change = nil; r.costUsd = nil; r.comebacks = nil
+            return r
+        }
         // Your Day's own sums, for a day that ends at `dayEnd`: one source of truth
         // for the night shift, the hands-off stretch and the peak.
-        let w = DayWrap.make(.today, history: history, ledger: ledger, work: work,
+        let w = DayWrap.make(.today, history: ended + wentOn, ledger: ledger, work: work,
                              now: dayEnd, calendar: calendar)
         var d = Day(day: key(dayStart, calendar), start: dayStart)
-        d.sessions = w.sessions
-        d.timed = w.timed
+        d.sessions = w.sessions - wentOn.count
+        d.timed = w.timed - Set(wentOn.map(\.sessionId)).count
         d.failed = w.failed
         d.prompts = w.prompts
         d.comebacks = w.comebacks
@@ -146,11 +164,11 @@ enum DayLog {
             asked[r.sessionId, default: []].append(r.ts - max(0, r.waited))
         }
 
-        for r in history where r.endedAt >= start && r.endedAt <= end {
+        for (i, r) in (ended + wentOn).enumerated() {
             var a = d.agents[r.agent] ?? AgentDay(name: r.agentName)
-            a.sessions += 1
+            if i < ended.count { a.sessions += 1 }
             if r.state == "error", !r.decayed { a.errors += 1 }
-            let spans = WorkSpans.clipped(work[r.sessionId]?.spans ?? r.spans ?? [], from: start, to: end)
+            let spans = worked(r)
             let seconds = spans.reduce(0) { $0 + $1.seconds }
             a.seconds += seconds
             let questions = asked[r.sessionId] ?? []
@@ -201,16 +219,19 @@ enum DayLog {
     /// The days to (re)compute now, and the ones to leave as they are: a day already
     /// in the file is left alone once it is two days old; a missing one is filled in
     /// as long as the journals cover it whole — from the first midnight after their
-    /// thirty days began. Returns local midnights, oldest first.
-    static func due(existing: Set<String>, now: TimeInterval, calendar: Calendar = .current,
-                    keep: TimeInterval = HistoryStore.maxAge) -> [TimeInterval] {
+    /// thirty days began. From `since` on every day is due: a session that ended just now
+    /// may have worked on days that were written without it. Returns local midnights,
+    /// oldest first.
+    static func due(existing: Set<String>, since: TimeInterval? = nil, now: TimeInterval,
+                    calendar: Calendar = .current, keep: TimeInterval = HistoryStore.maxAge) -> [TimeInterval] {
         let today = calendar.startOfDay(for: Date(timeIntervalSince1970: now))
         guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return [] }
         let oldest = calendar.startOfDay(for: Date(timeIntervalSince1970: now - keep))
         guard var day = calendar.date(byAdding: .day, value: 1, to: oldest) else { return [] }
         var out: [TimeInterval] = []
+        let from = since.map { min(yesterday, calendar.startOfDay(for: Date(timeIntervalSince1970: $0))) } ?? yesterday
         while day <= today {
-            if day >= yesterday || !existing.contains(key(day.timeIntervalSince1970, calendar)) {
+            if day >= from || !existing.contains(key(day.timeIntervalSince1970, calendar)) {
                 out.append(day.timeIntervalSince1970)
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
@@ -220,11 +241,18 @@ enum DayLog {
     }
 
     /// The file's days merged with freshly computed ones: a computed day replaces
-    /// the line it shares a date with; an empty computed day adds nothing. Oldest
-    /// first, at most `maxDays`.
+    /// the line it shares a date with; an empty computed day adds nothing. A line with
+    /// more work in it stays: it was written while a transcript was there that is gone now.
+    /// Oldest first, at most `maxDays`.
     static func merged(_ existing: [Day], _ fresh: [Day]) -> [Day] {
         var byDay = Dictionary(existing.map { ($0.day, $0) }, uniquingKeysWith: { _, b in b })
-        for d in fresh where !d.isEmpty { byDay[d.day] = d }
+        for d in fresh {
+            // A line keeps whole seconds, so a second less is the same.
+            if var old = byDay[d.day], old.start == d.start.rounded(.down), old.agentSeconds > d.agentSeconds + 1 {
+                old.version = version   // Looked at; not again.
+                byDay[d.day] = old
+            } else if !d.isEmpty { byDay[d.day] = d }
+        }
         return Array(byDay.values.sorted { $0.day < $1.day }.suffix(maxDays))
     }
 
@@ -261,19 +289,31 @@ enum DayLog {
         lock.lock()
         defer { lock.unlock() }
         let existing = read(url: url)
-        let due = due(existing: Set(existing.map(\.day)), now: now, calendar: calendar)
-        guard !due.isEmpty else { return existing }
         let history = history ?? HistoryStore.read()
+        // Each transcript once, however many days it covers.
+        var work: [String: WorkSpans.Read] = [:], looked = Set<String>()
+        func look(from start: TimeInterval) {
+            for r in history where r.endedAt >= start && r.endedAt <= now && looked.insert(r.sessionId).inserted {
+                if let w = transcripts(r) { work[r.sessionId] = w }
+            }
+        }
+        // How far back the sessions heard from since yesterday reach.
+        let known = Set(existing.filter { $0.version >= version }.map(\.day))
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: now))
+        let yesterday = (calendar.date(byAdding: .day, value: -1, to: today) ?? today).timeIntervalSince1970
+        look(from: yesterday)
+        let since = history.filter { $0.endedAt >= yesterday && $0.endedAt <= now }
+            .compactMap { (work[$0.sessionId]?.spans ?? $0.spans)?.map(\.start).min() }.min()
+        let due = due(existing: known, since: since, now: now, calendar: calendar)
+        guard let first = due.first else { return existing }
+        look(from: first)
         let ledger = ledger ?? DecisionLedger.read()
         var fresh: [Day] = []
         for start in due {
             let next = calendar.date(byAdding: .day, value: 1, to: Date(timeIntervalSince1970: start))?
                 .timeIntervalSince1970 ?? start + 86_400
             let end = min(next - 0.001, now)
-            let records = history.filter { $0.endedAt >= start && $0.endedAt <= end }
-            var work: [String: WorkSpans.Read] = [:]
-            for r in records { if let w = transcripts(r) { work[r.sessionId] = w } }
-            fresh.append(compute(dayStart: start, dayEnd: end, history: records, ledger: ledger,
+            fresh.append(compute(dayStart: start, dayEnd: end, history: history.filter { $0.endedAt <= now }, ledger: ledger,
                                  work: work, calendar: calendar))
         }
         let all = merged(existing, fresh)
@@ -323,7 +363,7 @@ extension DayLog.AgentDay {
 extension DayLog.Day {
     var json: [String: Any] {
         var o: [String: Any] = [
-            "v": 1, "day": day, "start": Int(start),
+            "v": version, "day": day, "start": Int(start),
             "sessions": sessions, "timed": timed, "failed": failed, "prompts": prompts, "comebacks": comebacks,
             "agentSeconds": Int(agentSeconds.rounded()), "busySeconds": Int(busySeconds.rounded()),
             "agents": agents.mapValues(\.json), "projects": projects.mapValues { Int($0.rounded()) },
@@ -348,6 +388,7 @@ extension DayLog.Day {
         func int(_ k: String) -> Int { max(0, (o[k] as? NSNumber)?.intValue ?? 0) }
         func secs(_ k: String) -> TimeInterval { TimeInterval(int(k)) }
         self.init(day: day, start: start)
+        version = max(1, int("v"))
         sessions = int("sessions"); timed = int("timed"); failed = int("failed")
         prompts = int("prompts"); comebacks = int("comebacks")
         agentSeconds = secs("agentSeconds"); busySeconds = secs("busySeconds")
