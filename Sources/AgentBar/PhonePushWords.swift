@@ -25,7 +25,12 @@ enum PhonePushWords {
     }
 
     static func failed(_ s: Session, discreet: Bool) -> Said {
-        let label = PhoneTalk.text(s.label, limit: 300), p = project(of: s)
+        let label = PhoneTalk.text(s.failure ?? s.label, limit: 300), p = project(of: s)
+        if s.hitLimit {
+            return (LinkPushNote(kind: .failed, title: title(s.agent.name, p),
+                                 body: discreet || label.isEmpty ? "Its usage limit is reached" : label,
+                                 session: s.id, project: p, agent: s.agentID), .news)
+        }
         return (LinkPushNote(kind: .failed, title: title(s.agent.name, p),
                              body: discreet || label.isEmpty ? "The turn ended with an error" : "The turn ended with an error: \(label)",
                              session: s.id, project: p, agent: s.agentID), .news)

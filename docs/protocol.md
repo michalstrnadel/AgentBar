@@ -135,6 +135,12 @@ Rules:
   celebrate it: no green tick, no done sound. `label` carries the reason when the
   agent gives one. Writers that can't tell success from failure keep using
   `done`; frontends that predate `error` decode it as `idle`, which is harmless.
+  A failure is news, not a standing state: a frontend SHOULD stop leading with the row
+  ten minutes after `ts`, or once a session of the same agent was started in the same
+  `cwd` after it, and then show it like an `idle` row that says what happened.
+  `failure: "limit"` (optional, only with `error`) means a used-up plan limit rather than
+  a breakage, with the limit and its reset in `label`: such a row SHOULD be quiet from
+  the start. Histories go on counting all of them as failed.
 - `started` stays `false` on SessionStart; the first real event flips it. Frontends
   MUST hide sessions with `started: false`. A writer whose agent can open a session
   with a prompt already in flight MUST seed it `true` — that session is working the

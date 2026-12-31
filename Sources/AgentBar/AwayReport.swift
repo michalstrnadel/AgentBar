@@ -75,7 +75,7 @@ struct AwayReport: Equatable {
 
         init(_ s: Session) {
             self.init(id: s.id, agent: s.agentID, agentName: s.agentName, project: s.project, cwd: s.cwd,
-                      state: s.state.rawValue, ts: s.ts, startedAt: s.startedAt, costUsd: s.costUsd)
+                      state: s.failed ? Session.State.error.rawValue : s.state.rawValue, ts: s.ts, startedAt: s.startedAt, costUsd: s.costUsd)
         }
     }
 

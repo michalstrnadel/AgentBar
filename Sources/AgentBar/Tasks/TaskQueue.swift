@@ -191,7 +191,8 @@ final class TaskQueue {
         guard let s = world.sessions().first(where: { $0.id == id }) else { return "That session has ended. Start it as a new task instead" }
         if s.state.waitsOnHuman || world.asking().contains(id) { return "\(name) waits for your answer first" }
         if Self.busy(s) || s.stopping { return "" }
-        if s.state == .error { return "\(name)'s last turn failed" }
+        if s.hitLimit { return "\(name) has reached its limit" }
+        if s.failed { return "\(name)'s last turn failed" }
         if s.label == StopOne.stopped { return "You stopped \(name). Write to it first" }
         guard rested(id, s.ts) else { return "" }
         return world.promptBlock(s)
@@ -302,7 +303,7 @@ final class TaskQueue {
                 continue
             }
             // Finished before anyone looked: its last prompt is this one, and it is news.
-            if !t.began { tasks[i].began = [.done, .error].contains(s.state) && s.ts != t.before && Self.sameWords(s.prompt, t.text) }
+            if !t.began { tasks[i].began = (s.state == .done || s.failed) && s.ts != t.before && Self.sameWords(s.prompt, t.text) }
             guard tasks[i].began else {
                 let since = handedAt[t.id] ?? world.uptime()
                 handedAt[t.id] = since
@@ -310,8 +311,10 @@ final class TaskQueue {
                 continue
             }
             guard rested(t.id, s.ts) else { continue }
-            if s.state == .error {
-                fail(i, s.label.isEmpty ? "The turn ended with an error" : "The turn ended with an error: " + PhoneTalk.text(s.label, limit: 200), told: true)
+            if s.hitLimit, let why = s.failure, !why.isEmpty { fail(i, PhoneTalk.text(why, limit: 200), told: true) }
+            else if s.failed {
+                let why = s.failure ?? s.label
+                fail(i, why.isEmpty ? "The turn ended with an error" : "The turn ended with an error: " + PhoneTalk.text(why, limit: 200), told: true)
             } else if s.label == StopOne.stopped { fail(i, "You stopped it", told: true) }
             else if s.decayed { fail(i, "It went quiet and never said that it was finished") }
             else { finish(i, s.recap); tasks[i].branch = tasks[i].branch ?? s.gitBranch }

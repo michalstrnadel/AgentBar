@@ -292,14 +292,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                               enabled: Bool) -> [Event] {
         guard enabled else { return [] }
         return sessions.compactMap { s -> Event? in
-            guard s.started, !s.decayed, s.state == .error else { return nil }
-            guard previous[s.id] != .error else { return nil }
+            guard s.started, s.failed, s.failure != nil || !s.decayed else { return nil }
+            // A used-up limit is quiet from the start (`OldFailure`), so for a quiet row
+            // the edge is the turn that was going on; one that merely grew old has none.
+            let was = previous[s.id]
+            guard s.failure == nil ? was != .error : was?.isWorking == true || was?.waitsOnHuman == true else { return nil }
             // The display name, not the raw id — "claude failed" is a log line, not a
             // notification. Matches what `requestEvents` above already does.
             let who = s.project.isEmpty ? s.agent.name : s.project
             return Event(id: "error:\(s.id):\(Int(s.ts))", kind: .failed,
-                         title: "\(who) failed",
-                         body: s.label.isEmpty ? "The turn ended with an error." : s.label,
+                         title: s.hitLimit ? "\(who) reached its limit" : "\(who) failed",
+                         body: (s.failure ?? s.label).isEmpty ? "The turn ended with an error." : s.failure ?? s.label,
                          sessionId: s.id)
         }
     }

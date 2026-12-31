@@ -89,7 +89,7 @@ struct AwayFailure: Equatable {
                     command = arg
                 }
             }
-            guard command != nil || s.state == .error else { return nil }
+            guard command != nil || s.failed else { return nil }
             return AwayFailure(project: s.project, command: command, at: s.ts)
         }
     }

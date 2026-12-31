@@ -32,7 +32,9 @@ final class IslandRowView: NSView {
         wantsLayer = true
         // When the prompt takes the title, the repo identity survives here; a
         // recap rides along so even a compact one-liner can say what finished.
-        toolTip = session.recap.isEmpty ? Self.name(session)
+        // A compact row has no room for why it stopped, so its tooltip says it.
+        toolTip = session.failure != nil ? "\(Self.name(session))\n\(session.label)"
+            : session.recap.isEmpty ? Self.name(session)
             : "\(Self.name(session))\n\(session.agent.name): \(session.recap)"
         // To VoiceOver a row is a button that says what the menu bar's row says,
         // and pressing it does what a click does: jump to the session.
@@ -400,6 +402,11 @@ final class IslandRowView: NSView {
             return out
         case .idle where s.label == StopOne.stopped:
             return NSAttributedString(string: "Stopped — click to jump", attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.55),
+            ])
+        case .idle where s.failure != nil:
+            return NSAttributedString(string: s.label, attributes: [
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.55),
             ])

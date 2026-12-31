@@ -225,6 +225,16 @@ function sessions({ prune = true } = {}) {
     }
     out.push(s);
   }
+  // OldFailure.swift: a failed turn is news for ten minutes, or until a session is opened
+  // in the same folder after it; a used-up plan limit never was. The row then says it
+  // quietly and leads nothing. `failed` keeps what happened for `away`.
+  const bad = out.filter((s) => s.state === "error");
+  const movedOn = (s) => s.ts > 0 && !!s.cwd && out.some((o) => o.id !== s.id && (o.agent || "claude") === (s.agent || "claude")
+    && o.cwd === s.cwd && plausibleTime(o.started_at) > s.ts && !bad.includes(o));
+  for (const s of bad.filter((s) => s.failure === "limit" || now() - plausibleTime(s.ts) >= 600 || movedOn(s))) {
+    s.state = "idle"; s.decayed = true; s.failed = true;
+    s.label = s.failure === "limit" ? s.label || "Usage limit reached" : "Failed earlier" + (s.label ? ": " + s.label : "");
+  }
   out.sort((a, b) => ((PRIORITY[b.state] || 0) - (PRIORITY[a.state] || 0)) || ((b.ts || 0) - (a.ts || 0)));
   return out;
 }
@@ -5451,7 +5461,7 @@ function awayCmd(args, json) {
     const id = s.sessionId || s.id;
     const map = { permission: "waiting", question: "waiting", thinking: "working", tool: "working", error: "failed", done: "done" };
     const prev = rows.get(id);
-    const outcome = map[s.state] || (prev && prev.outcome);
+    const outcome = (s.failed ? "failed" : map[s.state]) || (prev && prev.outcome);
     if (!outcome) continue;
     const r = prev || { sessionId: id, agent: s.agent, agentName: s.agent_name || "", project: s.project || "", change: null,
       byRules: 0, byYou: 0, trips: [], costUsd: null, tokens: null, at: ts };

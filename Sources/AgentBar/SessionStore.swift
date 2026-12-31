@@ -132,6 +132,8 @@ final class SessionStore {
         // One session was stopped (`StopOne`): what its row says until its hook does.
         let stops = StopOne.marks(in: stopsDir, rows: rowIDs)
         if !stops.isEmpty { sessions = sessions.map { StopOne.settle($0, stops[$0.id]) } }
+        // A failure that is no longer news, before the sort: it must not lead.
+        sessions = OldFailure.settle(sessions)
         sessions.sort { ($0.priority, $0.ts) > ($1.priority, $1.ts) }
         loggedUnreadable.formIntersection(present)   // a file that came back may log again
         ingestRefusals(sessions, rowIDs: rowIDs)

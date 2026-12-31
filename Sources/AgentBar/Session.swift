@@ -22,6 +22,12 @@ struct Session {
     /// True when `state` was synthesized by a frontend watchdog (Antigravity's
     /// 90s quiet decay), not reported by the agent — celebrations should skip it.
     var decayed = false
+    /// Its turn ended on a used-up plan limit (`failure: "limit"`), not on a breakage.
+    var hitLimit = false
+    /// What went wrong, once `OldFailure` has let a failed row go quiet; nil otherwise.
+    var failure: String?
+    /// Its last turn failed, whether or not the row still leads with it.
+    var failed: Bool { state == .error || failure != nil }
     // `var` for one reason: a call a Claude Code mod is holding (`mods.d` `held`)
     // turns a working row into a waiting one, with a label that says so.
     var label: String
@@ -149,6 +155,7 @@ struct Session {
         if agentID == "opencode" { control = ModReport.control(o["controls"]) }
         if agentID == "claude" { refused = AutoModeBlock.refusals(o["refused"], fallbackTs: ts) }
         takesStop = o["stops"] as? Bool ?? false
+        hitLimit = state == .error && o["failure"] as? String == "limit"
         edits = Self.edits(o["edits"])
         subagentTypes = (o["subagentRuns"] as? [[String: Any]] ?? []).suffix(8).compactMap {
             ($0["type"] as? String).map { String(Self.displayName($0).prefix(30)) }

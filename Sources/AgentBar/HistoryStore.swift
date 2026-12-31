@@ -103,13 +103,14 @@ final class HistoryStore {
             sessionId = s.id
             project = s.project
             cwd = s.cwd
-            label = s.label
+            label = s.failure ?? s.label
             prompt = s.prompt
             model = s.model
             startedAt = s.startedAt
             self.endedAt = endedAt
-            state = s.state.rawValue
-            decayed = s.decayed
+            // A failure that went quiet on screen is still how the session ended.
+            state = s.failed ? Session.State.error.rawValue : s.state.rawValue
+            decayed = s.decayed && !s.failed
             costUsd = s.costUsd
             comebacks = s.signals.comebacks > 0 ? s.signals.comebacks : nil
         }
@@ -133,13 +134,13 @@ final class HistoryStore {
             // which also counts `idle`. Idle is "open and waiting", the state a
             // Claude session sits in between turns; treating it as an ending would
             // write a record every time someone paused to read the output.
-            guard s.state == .done || s.state == .error else { continue }
+            guard s.state == .done || s.failed else { continue }
             // Edge only: a row sitting in `done` for an hour must not be written on
             // every one of the 1800 ticks it survives. A session we have never seen
             // before that is already finished still counts — it ended, we just
             // missed the middle.
-            let was = previous[s.id]?.state
-            guard was != .done, was != .error else { continue }
+            let was = previous[s.id]
+            guard was?.state != .done, was?.failed != true else { continue }
             out.append(Record(s, endedAt: s.ts > 0 ? s.ts : now))
         }
         for (id, s) in previous where !live.contains(id) {

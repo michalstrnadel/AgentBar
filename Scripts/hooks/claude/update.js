@@ -43,6 +43,16 @@ const FAILURE_LABELS = {
   overloaded: "API overloaded", invalid_request: "Invalid request",
   max_output_tokens: "Output limit hit",
 };
+// A used-up plan limit is not a breakage, and Claude Code says which one and until when:
+// "You've hit your weekly limit · resets Jan 2, 2027 at 6am (Europe/Prague) · …". The words
+// for the row, or "" for any other failure (a passing 429 stays "Rate limited").
+const limitWords = (p) => {
+  if (p.error !== "rate_limit" || typeof p.last_assistant_message !== "string") return "";
+  const m = /\bhit your ([\w-]+(?: [\w-]+){0,2}) limit\b(?:[^\n]*?\bresets ([^·\n(]{1,40}))?/i.exec(p.last_assistant_message.slice(0, 500));
+  if (!m) return "";
+  const until = m[2] ? oneLine(m[2].replace(/, \d{4}\b/, "")).trim() : "";
+  return m[1][0].toUpperCase() + m[1].slice(1) + " limit" + (until ? ", resets " + until : "");
+};
 // How long a subagent stays listed with no news of it. One Claude Code announced
 // (SubagentStart) is known to be running until its SubagentStop, so it may think
 // quietly for a long while; one only seen through its tool events is not, except while
@@ -248,7 +258,7 @@ function run() {
   const cwd = (fromSubagent && prev.cwd) || p.cwd || prev.cwd || "";
   const project = cwd ? path.basename(cwd) : prev.project || "";
   const ts = Math.floor(Date.now() / 1000);
-  let state = "idle", label = "";
+  let state = "idle", label = "", limit = "";
   const input = p.tool_input && typeof p.tool_input === "object" ? p.tool_input : {};
   const testRun = SHELL_TOOLS.has(p.tool_name) && isTestRun(input.command);
 
@@ -350,7 +360,7 @@ function run() {
     case "fail":
       if (prev.state === "done" || prev.state === "idle") return;
       if (p.recoverable === true) { state = "thinking"; label = "Thinking…"; }
-      else { state = "error"; label = FAILURE_LABELS[p.error] || ""; }
+      else { state = "error"; limit = limitWords(p); label = limit || FAILURE_LABELS[p.error] || ""; }
       break;
     // Elicitation (2.1.76+): an MCP server asks the person for input — a form, or a
     // URL to sign in at — and the session waits on them until it is answered. It is
@@ -394,6 +404,8 @@ function run() {
     // the app probes it with kill(pid, 0) to prune dead sessions.
     pid: process.ppid,
     started: true,
+    // Why it failed, when that is a used-up limit: frontends keep such a row quiet.
+    ...(limit ? { failure: "limit" } : {}),
     // This hook reads `stops.d`, so a stop of this one session reaches it.
     ...(STOPS.has(AGENT) ? { stops: true } : {}),
     // Set once and preserved from then on — elapsed time depends on it never moving.

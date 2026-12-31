@@ -3,6 +3,18 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.83.1 - 2026-12-31
+
+### Changed
+- **A used-up limit is no longer "failed".** The row says it quietly and exactly, "Weekly limit,
+  resets Jan 2 at 6am", instead of a red "failed: Rate limited" that stayed on the menu bar and
+  the island until the reset.
+
+### Fixed
+- **An old failure no longer holds the menu bar.** It turns grey after ten minutes, or at once when
+  you open another session in the same folder. The row still says what happened, and Your Day and
+  While You Were Away still count it.
+
 ## 1.83.0 - 2026-12-30
 
 ### Added

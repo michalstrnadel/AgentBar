@@ -805,6 +805,24 @@ check "stopfailure: why, as label"  'grep -q "\"label\":\"Rate limited\"" "$HOME
 check "stopfailure: subagents gone" '! grep -q "subagentRuns" "$HOME/.agentbar/state.d/cfail.json"'
 printf '{"session_id":"cfail","error":"something_new"}' | "$NODE" Scripts/hooks/claude/update.js fail
 check "stopfailure: unknown, no label" 'grep -q "\"label\":\"\"" "$HOME/.agentbar/state.d/cfail.json"'
+# A used-up plan limit names itself and its reset, and is marked as one; a passing 429
+# is not, and the next turn drops the mark.
+limit_fail() {
+  printf '{"session_id":"limsess","cwd":"/tmp/proj","prompt":"go"}' | "$NODE" Scripts/hooks/claude/update.js prompt
+  printf '{"session_id":"limsess","error":"rate_limit","last_assistant_message":"%s"}' "$1" | "$NODE" Scripts/hooks/claude/update.js fail
+}
+LIM="$HOME/.agentbar/state.d/limsess.json"
+limit_fail "You've hit your weekly limit · resets Jan 2, 2027 at 6am (Europe/Prague) · out of usage credits"
+check "limit: which one, and until when" 'grep -q "\"label\":\"Weekly limit, resets Jan 2 at 6am\"" "$LIM"'
+check "limit: marked, still an error" 'grep -q "\"failure\":\"limit\"" "$LIM" && grep -q "\"state\":\"error\"" "$LIM"'
+printf '{"session_id":"limsess","cwd":"/tmp/proj","prompt":"again"}' | "$NODE" Scripts/hooks/claude/update.js prompt
+check "limit: the next turn drops the mark" '! grep -q "\"failure\"" "$LIM"'
+limit_fail "You've hit your 5-hour limit · resets 1:20pm (Europe/Prague)"
+check "limit: the five hours" 'grep -q "\"label\":\"5-hour limit, resets 1:20pm\"" "$LIM"'
+limit_fail "You've hit your weekly limit"
+check "limit: no reset said" 'grep -q "\"label\":\"Weekly limit\"" "$LIM"'
+limit_fail "API Error: Rate limit reached"
+check "limit: a passing 429 is no limit" 'grep -q "\"label\":\"Rate limited\"" "$LIM" && ! grep -q "\"failure\"" "$LIM"'
 # A StopFailure with no turn running (one came an hour after a clean Stop) must
 # not turn a finished row into a failed one.
 printf '{"session_id":"idlefail","cwd":"/tmp/proj"}' | "$NODE" Scripts/hooks/claude/update.js prompt
