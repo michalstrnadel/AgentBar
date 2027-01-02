@@ -105,7 +105,7 @@ import Testing
         try line("one").write(to: url, atomically: true, encoding: .utf8)
         let s = try session("claude")
         var got: [LinkTalk] = []
-        let f = PhoneTalkFollow(session: "s1", find: { s }, locate: { _ in url }, send: { got.append($0) })
+        let f = PhoneTalkFollow(session: "s1", find: { s }, locate: { _ in url }, older: { true }, send: { got.append($0) })
         f.start()
         func until(_ n: Int) async throws { for _ in 0 ..< 200 where got.count < n { try await Task.sleep(for: .milliseconds(100)) } }
         try await until(1)

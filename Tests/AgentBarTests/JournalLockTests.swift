@@ -53,11 +53,12 @@ import Testing
         DecisionLedger.append([old], to: url)
         let fd = holdSidecar(of: url)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { DecisionLedger.prune(url: url, now: now); done.signal() }
+        // A thread of its own: other tests can hold every one the global queue has.
+        Thread.detachNewThread { DecisionLedger.prune(url: url, now: now); done.signal() }
         #expect(done.wait(timeout: .now() + 0.3) == .timedOut)
         #expect(DecisionLedger.read(url: url).count == 1)  // not pruned under the holder
         close(fd)
-        // Generous: on a loaded CI runner the global queue can be slow to come back.
+        // Generous, for a loaded CI runner.
         #expect(done.wait(timeout: .now() + 15) == .success)
         #expect(DecisionLedger.read(url: url).isEmpty)
     }
