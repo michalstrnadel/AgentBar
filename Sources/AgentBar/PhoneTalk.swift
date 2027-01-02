@@ -11,7 +11,11 @@ enum PhoneTalk {
     /// which stays when the reading window moves on.
     struct Row { var at: UInt64; var text: Substring }
 
-    static let maxLines = 60
+    /// Of what was said, and of the work between it. The work is most of a file and least of
+    /// what anybody reads, so it never pushes the words out.
+    static let maxWords = 80, maxSteps = 160
+    /// What commands gave back, all together. Past it only how they failed is kept.
+    static let outputBudget = 24_000
     static let textLimit = 1_500
     /// What was said comes whole: an answer that stops in the middle of a sentence is none.
     /// Only a pasted file or log is longer than this.
@@ -55,18 +59,46 @@ enum PhoneTalk {
         }
     }
 
-    private static func tool(_ item: LiveFeed.Item?, id: String, ts: Double?, command: String? = nil, covered: Bool) -> Line? {
+    private static func tool(_ item: LiveFeed.Item?, id: String, ts: Double?, command: String? = nil, note: String? = nil, covered: Bool) -> Line? {
         guard case .tool(let name, let arg)? = item else { return nil }
         let v = verb(name)
-        return Line(id: id, kind: .tool, text: text(command ?? (v == "Use" ? name : arg), limit: 300, covered: covered), verb: v, ts: ts)
+        return Line(id: id, kind: .tool, text: text(command ?? (v == "Use" ? name : arg), limit: 300, covered: covered), verb: v, ts: ts, note: note.map { text($0, limit: 160, covered: covered) }.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     // MARK: - Claude Code
 
     static func claude(_ rows: [Row], _ cut: Cut = Cut()) -> [Line] {
-        var out: [Line] = []
         var commands: Set<String> = []
+        return claude(rows, cut, &commands)
+    }
+
+    /// As the person saw it: Claude Code marks what was pasted with a tag of its own.
+    private static func typed(_ s: String) -> String {
+        s.contains("pasted_content") ? s.replacingOccurrences(of: #"</?pasted_content[^>]{0,80}>\n?"#, with: "", options: .regularExpression) : s
+    }
+
+    /// What the person wrote while the agent was at work. Claude Code hands it over in the
+    /// middle of the turn and keeps it as an attachment, not as a message. So are a phone's
+    /// words, which come in through AgentBar's plugin in the person's name.
+    private static func midTurn(_ row: Row, _ cut: Cut) -> [Line] {
+        guard let o = object(row.text), o["isSidechain"] as? Bool != true, let a = o["attachment"] as? [String: Any],
+              a["type"] as? String == "queued_command", a["commandMode"] as? String ?? "prompt" == "prompt" else { return [] }
+        if let from = a["origin"] as? [String: Any], let kind = from["kind"] as? String {
+            guard kind == "human" || (kind == "plugin" && from["asUser"] as? Bool == true) else { return [] }
+        }
+        let raw = words(a["prompt"])
+        let t = typed(raw).hasPrefix("<") ? "" : text(typed(raw), limit: cut.words, covered: cut.covered)
+        return t.isEmpty ? [] : [Line(id: "\(row.at).0", kind: .you, text: t, verb: Line.mid, ts: time(o))]
+    }
+
+    /// `commands`: the calls whose output is talk, kept by who reads on where the last reading ended.
+    static func claude(_ rows: [Row], _ cut: Cut, _ commands: inout Set<String>) -> [Line] {
+        var out: [Line] = []
         for row in rows {
+            // By its first bytes: a picture may hang on the rest.
+            if row.text.prefix(1_024).contains("\"queued_command\"") {
+                out += midTurn(row, cut); continue
+            }
             let isUser = row.text.contains("\"type\":\"user\"")
             guard isUser || row.text.contains("\"type\":\"assistant\""), !row.text.contains("\"isSidechain\":true"),
                   let o = object(row.text), let m = o["message"] as? [String: Any],
@@ -79,8 +111,8 @@ enum PhoneTalk {
                 case "text":
                     let raw = b["text"] as? String ?? ""
                     // What the harness puts in a person's mouth starts with a tag.
-                    if mine, raw.hasPrefix("<") { continue }
-                    let t = text(raw, limit: cut.words, covered: cut.covered)
+                    if mine, typed(raw).hasPrefix("<") { continue }
+                    let t = text(mine ? typed(raw) : raw, limit: cut.words, covered: cut.covered)
                     if !t.isEmpty { out.append(Line(id: id, kind: mine ? .you : .said, text: t, ts: ts)) }
                 case "tool_use":
                     let name = b["name"] as? String ?? "", input = b["input"] as? [String: Any] ?? [:]
@@ -89,7 +121,7 @@ enum PhoneTalk {
                         command = LiveFeed.withoutCd(input["command"] as? String ?? "")
                         if let id = b["id"] as? String { commands.insert(id) }
                     }
-                    if let l = tool(LiveFeed.tool(name, input), id: id, ts: ts, command: command, covered: cut.covered) { out.append(l) }
+                    if let l = tool(LiveFeed.tool(name, input), id: id, ts: ts, command: command, note: input["description"] as? String, covered: cut.covered) { out.append(l) }
                 case "tool_result":
                     // A command's output, and any tool's failure. A file that was read is not talk.
                     let failed = b["is_error"] as? Bool == true
@@ -159,13 +191,30 @@ enum PhoneTalk {
 
     /// The last lines, few enough and short enough to send whole.
     static func tail(_ lines: [Line]) -> [Line] {
-        var left = budget, out: [Line] = []
-        for l in lines.suffix(maxLines).reversed() {
+        var left = budget, outputs = outputBudget, said = maxWords, steps = maxSteps, out: [Line] = []
+        for l in lines.reversed() {
+            if l.kind == .output { outputs -= l.text.utf8.count; if outputs < 0 { continue } }
             left -= l.text.utf8.count
-            if left < 0, !out.isEmpty { break }
+            if l.kind == .you || l.kind == .said { said -= 1 } else { steps -= 1 }
+            if left < 0 || said < 0 || steps < 0, !out.isEmpty { break }
             out.append(l)
         }
         return out.reversed()
+    }
+
+    /// Where the row of a line starts in its file.
+    static func place(_ l: Line) -> UInt64? { l.id.split(separator: ".").first.flatMap { UInt64($0) } }
+
+    /// Whether a row can hold anything of a talk. Most of a file cannot, by size too: pictures,
+    /// and what the harness keeps for itself.
+    static func counts(_ d: Data) -> Bool {
+        guard d.count <= OldTalkReader.longestLine else { return false }
+        return d.withUnsafeBytes { raw in
+            guard let p = raw.bindMemory(to: UInt8.self).baseAddress else { return false }
+            func has(_ s: StaticString, _ n: Int) -> Bool { memmem(p, n, s.utf8Start, s.utf8CodeUnitCount) != nil }
+            return has("\"type\":\"user\"", raw.count) || has("\"type\":\"assistant\"", raw.count) || has("\"type\":\"response_item\"", raw.count)
+                || has("\"queued_command\"", min(raw.count, 1_024))
+        }
     }
 
     /// For an agent whose transcript AgentBar does not read: the little its hooks told.

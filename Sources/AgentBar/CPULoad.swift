@@ -11,6 +11,8 @@ enum CPULoad {
     struct Ticks: Equatable {
         var busy: UInt64
         var total: UInt64
+        /// Of `busy`, what macOS itself took.
+        var system: UInt64 = 0
     }
 
     private static let host = mach_host_self()
@@ -27,7 +29,7 @@ enum CPULoad {
         guard result == KERN_SUCCESS else { return nil }
         let user = UInt64(info.cpu_ticks.0), system = UInt64(info.cpu_ticks.1)
         let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
-        return Ticks(busy: user + system + nice, total: user + system + idle + nice)
+        return Ticks(busy: user + system + nice, total: user + system + idle + nice, system: system)
     }
 
     /// The busy percent between two readings; nil when no time passed between them.

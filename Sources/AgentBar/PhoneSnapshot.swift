@@ -10,7 +10,7 @@ enum PhoneSnapshot {
                     project: s.project.isEmpty ? (s.cwd as NSString).lastPathComponent : s.project,
                     branch: s.gitBranch, startedAt: s.startedAt > 0 ? s.startedAt : s.ts, ts: s.ts, prompt: cut(s.prompt, 600),
                     recap: cut(s.recap, 2_000), activity: s.activity, model: s.modelChip,
-                    context: s.contextPercent, cost: s.costUsd, todoDone: s.todo?.done, todoTotal: s.todo?.total,
+                    context: s.contextPercent, cost: s.costUsd, todoDone: s.todo?.done, todoTotal: s.todo?.total, step: s.todo.flatMap { $0.now.isEmpty ? nil : plain($0.now) },
                     subagents: s.subagentCount, collision: s.collision != nil, cloud: s.entrypoint == "cloud",
                     scene: scene(s), promptBlock: promptBlock, stuck: s.stuck.map { LinkStuck(id: $0.id, text: $0.text) })
     }
@@ -106,14 +106,57 @@ enum PhoneSnapshot {
     }
 
     /// What a phone asks for by name: "today", "yesterday" for an evening's word opened the
-    /// morning after, "week", "month", "year". One this Mac does not know is today.
+    /// morning after, "week", "month", "year", "year-2026" for
+    /// one that is over, "all". One this Mac does not know is today.
     static func recap(_ name: String, buckets: [CostLedger.Key: CostLedger.Bucket], now: Date = Date(), calendar: Calendar = .current) -> LinkDay {
+        var d = told(name, buckets: buckets, now: now, calendar: calendar)
+        guard !["today", "yesterday"].contains(d.range) else { return d }
+        let days = DayLog.read()
+        CommitLog.refresh(days: days, atMostEvery: 600, within: 4)
+        d.cells = cells(of: d, days: days, buckets: buckets, commits: CommitLog.perDay(CommitLog.read(), calendar: calendar), calendar: calendar)
+        return d
+    }
+
+    /// Every day of a recap something happened on. The hours of a week or a month are its own
+    /// bars, so that the two never disagree.
+    static func cells(of d: LinkDay, days: [DayLog.Day], buckets: [CostLedger.Key: CostLedger.Bucket], commits: [String: Int], calendar: Calendar = .current) -> [LinkCell] {
+        // Commits are known from before AgentBar was: everything has to hold at least what its first year does.
+        let from = d.range == "all" ? Date(timeIntervalSince1970: Wrapped.yearStart(d.start, calendar).start) : calendar.startOfDay(for: Date(timeIntervalSince1970: d.start)), to = Date(timeIntervalSince1970: d.end)
+        let lines = Dictionary(days.map { ($0.day, $0) }, uniquingKeysWith: { _, b in b })
+        let spent = Dictionary(CostSummary.make(buckets, from: from, to: to, calendar: calendar).days.map { ($0.day, $0) }, uniquingKeysWith: { _, b in b })
+        var keys: [String] = [], day = from
+        while day <= to {
+            keys.append(DayLog.key(day.timeIntervalSince1970, calendar))
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        let own = ["week", "month"].contains(d.range) && d.bins.count == keys.count
+        return keys.enumerated().compactMap { i, k in
+            func some(_ n: Int?) -> Int? { n.flatMap { $0 > 0 ? $0 : nil } }
+            let l = lines[k], s = spent[k], seconds = own ? d.bins[i] : l?.agentSeconds ?? 0
+            let c = LinkCell(day: k, seconds: seconds >= 1 ? seconds.rounded() : nil, sessions: some(l?.sessions), prompts: some(l?.prompts), tokens: some(s?.tokens),
+                             cost: s.flatMap { $0.tokens > $0.unpriced && $0.cost > 0 ? $0.cost : nil }, commits: some(commits[k]),
+                             project: l?.projects.filter { $0.value >= 60 }.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { cut($0.key, 60) })
+            return c == LinkCell(day: k) ? nil : c
+        }
+    }
+
+    private static func told(_ name: String, buckets: [CostLedger.Key: CostLedger.Bucket], now: Date, calendar: Calendar) -> LinkDay {
         switch name {
         case "year": return year(Wrapped.load(buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar), calendar: calendar)
+        case "all": return year(Wrapped.load(.all, buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar), range: name)
+        case let past where pastYear(past) != nil:
+            return year(Wrapped.load(pastYear(past).map { .year($0) }, buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar), range: name)
         case "yesterday":
             return yesterday(DayWrap.load(.today, buckets: buckets, now: endOfYesterday(now, calendar), calendar: calendar), calendar: calendar)
         default: return day(DayWrap.load(DayWrap.Range(rawValue: name) ?? .today, buckets: buckets, now: now.timeIntervalSince1970, calendar: calendar))
         }
+    }
+
+    /// 2026 for "year-2026".
+    static func pastYear(_ name: String) -> Int? {
+        guard name.hasPrefix("year-"), let y = Int(name.dropFirst(5)), (2001 ... 9999).contains(y) else { return nil }
+        return y
     }
 
     static func endOfYesterday(_ now: Date, _ calendar: Calendar) -> Double { calendar.startOfDay(for: now).timeIntervalSince1970 - 1 }
@@ -127,9 +170,10 @@ enum PhoneSnapshot {
     }
 
     /// A year from its day lines. What they do not keep (files, lines, the longest task) stays nought.
-    static func year(_ w: Wrapped, calendar: Calendar = .current) -> LinkDay {
-        let month = calendar.component(.month, from: Date(timeIntervalSince1970: w.end))
-        var d = LinkDay(range: "year", start: w.start, end: w.end, persona: w.persona.title, personaReason: w.persona.reason,
+    static func year(_ w: Wrapped, range: String = "year", calendar: Calendar = .current) -> LinkDay {
+        // A year has its months up to now; everything so far has as many as it took.
+        let month = range == "all" ? w.months.count : calendar.component(.month, from: Date(timeIntervalSince1970: w.end))
+        var d = LinkDay(range: range, start: w.start, end: w.end, persona: w.persona.title, personaReason: w.persona.reason,
                         personaSymbol: w.persona.symbol, sessions: w.sessions, failed: w.failed, agentSeconds: w.agentSeconds,
                         busySeconds: 0, prompts: w.prompts, peak: w.peak, bins: w.months.prefix(month).map { $0 ?? 0 }, binAgents: [],
                         agents: w.agents.prefix(6).map { .init(id: $0.id, name: $0.name, seconds: $0.seconds, sessions: $0.sessions) },
@@ -138,8 +182,9 @@ enum PhoneSnapshot {
                         answered: w.answered, approvals: w.allowed, denials: w.denied, byRules: w.byRules, waited: w.waited,
                         comebacks: 0, handsOff: w.handsOff, nightSeconds: w.night, awakeSeconds: 0,
                         cost: w.spend?.hasData == true ? w.spend?.knownCost : nil)
-        d.since = w.partial ? w.since : nil
+        d.since = w.partial || range == "all" ? w.since : nil
         d.activeDays = w.activeDays
+        d.partlyUntil = w.partlyUntil
         d.spend = w.spend.map { spend($0, year: w.start) }
         return d
     }
@@ -246,6 +291,7 @@ enum PhoneSnapshot {
         // Shown also with prompts off when some are left: taking one back needs no switch.
         if s.promptsAllowed || !TaskQueue.shared.tasks.isEmpty { s.tasks = TaskQueue.shared.link }
         s.givesYear = true
+        s.years = Wrapped.years(buckets: buckets, now: now)
         Desks.shared.annotate(&s)
         AgentControls.annotate(&s, sessions)
         StopOne.annotate(&s, sessions)

@@ -102,12 +102,17 @@ final class AwakeLog {
         return order.compactMap { byID[$0] }
     }
 
-    /// Drops stretches that ended more than a month ago, and the duplicates. At launch.
+    /// Moves stretches that ended more than a month ago to the archive, and drops the
+    /// duplicates. At launch.
     static func prune(url: URL = AwakeLog.fileURL, now: Date = Date()) {
         let all = read(url: url)
         let kept = all.filter { now.timeIntervalSince($0.end) < maxAge }
         guard let text = try? String(contentsOf: url, encoding: .utf8),
               text.split(separator: "\n").count != kept.count else { return }
+        let gone = all.filter { now.timeIntervalSince($0.end) >= maxAge }.compactMap { s in
+            (try? JSONSerialization.data(withJSONObject: s.json, options: [.sortedKeys])).map { Archive.Line(ts: s.end.timeIntervalSince1970, bytes: $0) }
+        }
+        guard Archive.add(gone, of: url, now: now.timeIntervalSince1970) else { return }
         let lines = kept.compactMap { s -> String? in
             (try? JSONSerialization.data(withJSONObject: s.json, options: [.sortedKeys]))
                 .flatMap { String(data: $0, encoding: .utf8) }

@@ -86,19 +86,22 @@ is no choice; pick one in the agent itself.
 **Stats.** How it went, for today, a week, a month or a year; pick at the top and the page
 follows. How long agents worked and when, what it cost, who you were, and a tap further the
 models, projects, agents, changed lines, and your prompts and answers. The cost is an estimate at
-API prices, not your bill. A year needs AgentBar 1.79.0 on the Mac. **Play** tells it
+API prices, not your bill. A year needs AgentBar 1.79.0 on the Mac.
+Under **Year** pick which one, or **All**, and the **Calendar** shows each day of it by work, prompts,
+commits or cost; tap a day for what was in it. Both need AgentBar 1.84.0 on the Mac. From 1.85.0 the years also hold what your agents' own logs
+still said about the time before AgentBar; hours are in it only where a log had them. **Play** tells it
 as a story and the button beside it shares it. Below are your limits and what the agents did and
 what you decided, with one filter and a search. The search also finds old conversations, by
 what was said or by project, with or without accents: tap one to read it from the line that
 matched. Your Mac does the looking, and covers what looks like a secret. Claude Code and Codex
-keep whole conversations; of the others there is only what AgentBar noted in the last 30 days.
+keep whole conversations; of the others there is only what AgentBar noted.
 The story ends with a card to share, for a story (1080 × 1920), a post
 (1080 × 1350) or a square, as a picture or a silent video of about nine seconds. It is made on the
 phone and goes only where you send it, through iOS's own share sheet. Project names and cost are
 off until you switch them on; prompts, tasks and paths are never on it. A long run and a game
 score can be shared the same way. Instagram may leave a caption out, so copy it if it matters.
 
-**Mac.** How it is doing, and what is on it. What there is nothing of yet is one short list,
+**Mac.** How it is doing, processor, memory, network, battery and disk, and what is on it. What there is nothing of yet is one short list,
 **You can also**, and each line there says what it is and how to begin.
 
 - What keeps it busy, a tap on the card with processor, memory and disk: your agents first, each

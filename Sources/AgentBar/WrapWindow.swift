@@ -20,6 +20,9 @@ final class WrapWindow: NSObject, NSWindowDelegate {
     /// Wrapped is on screen rather than a day, a week or a month.
     private(set) var showingYear = false
     private var rangeControl: NSSegmentedControl!
+    /// Which year, beside **Year**, once there is more than one.
+    private var yearPicker: NSPopUpButton!
+    private var pickedYear: Int?
     private var status: NSTextField!
     private var copyButton: NSButton!
     private var shareButton: NSButton!
@@ -54,7 +57,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         window?.makeFirstResponder(player)
     }
 
-    /// AgentBar Wrapped: this year, as far as the record goes.
+    /// AgentBar Wrapped: this year, as far as the record goes, or the one picked beside it.
     func showYear() {
         leaveReplay()   // WrapWindow+Replay.swift
         leaveRewind()   // WrapWindow+Rewind.swift
@@ -62,6 +65,7 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         leavePage()     // WrapPage.swift
         if window == nil { build() }
         showingYear = true
+        pickedYear = nil
         rangeControl.selectedSegment = Self.ranges.count
         reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -87,12 +91,17 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         player.isHidden = showingYear
         wrapped.isHidden = !showingYear
         let buckets = CostLedger.shared.snapshot
+        let years = Wrapped.years(buckets: buckets), picked = pickedYear ?? years[0]
+        yearPicker.isHidden = !showingYear || years.count < 2
+        yearPicker.removeAllItems()
+        yearPicker.addItems(withTitles: years.reversed().map(String.init))
+        yearPicker.selectItem(withTitle: String(picked))
         if showingYear {
             player.stop()
-            wrapped.load(.placeholder())
+            wrapped.load(.placeholder(year: picked))
             wrapped.stop()
             DispatchQueue.global(qos: .userInitiated).async {
-                let year = Wrapped.load(buckets: buckets)
+                let year = Wrapped.load(.year(picked), buckets: buckets)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, ticket == self.loading else { return }
                     self.wrapped.load(year)
@@ -151,7 +160,15 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         rangeControl.setWidth(52, forSegment: 2)
         rangeControl.setWidth(44, forSegment: 3)
         rangeControl.setToolTip("The last 30 days", forSegment: 2)
-        rangeControl.setToolTip("AgentBar Wrapped: this year, from where AgentBar's record begins", forSegment: 3)
+        rangeControl.setToolTip("AgentBar Wrapped: a year, from where AgentBar's record begins", forSegment: 3)
+
+        yearPicker = NSPopUpButton(frame: .zero, pullsDown: false)
+        yearPicker.controlSize = .regular
+        yearPicker.target = self
+        yearPicker.action = #selector(yearChanged)
+        yearPicker.toolTip = "Which year"
+        yearPicker.setAccessibilityLabel("Which year")
+        yearPicker.isHidden = true
 
         copyButton = NSButton(title: "Copy", target: self, action: #selector(copyCard))
         copyButton.bezelStyle = .rounded
@@ -173,11 +190,11 @@ final class WrapWindow: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [rangeControl, status, spacer, copyButton, shareButton])
+        let bar = NSStackView(views: [rangeControl, yearPicker, status, spacer, copyButton, shareButton])
         bar.orientation = .horizontal
         bar.alignment = .centerY
         bar.spacing = 8
-        bar.setCustomSpacing(12, after: rangeControl)
+        bar.setCustomSpacing(12, after: yearPicker)
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         // A hairline between the card and the bar, the card's own.
@@ -279,6 +296,12 @@ final class WrapWindow: NSObject, NSWindowDelegate {
         }
         reload()
         window?.makeFirstResponder(showingYear ? wrapped : player)
+    }
+
+    @objc private func yearChanged() {
+        pickedYear = yearPicker.titleOfSelectedItem.flatMap { Int($0) }
+        reload()
+        window?.makeFirstResponder(wrapped)
     }
 
     // MARK: - Export

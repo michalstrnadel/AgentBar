@@ -31,6 +31,7 @@ describe('a prompt from the phone', () => {
     await world.clock.advance(9000)
     expect(seen.length).toBe(1)
     expect(seen[0].text).toBe('run the tests')
+    expect(seen[0].wait, 'into the turn that runs, as one typed here').toBe(false)
     expect(sidecarOf(world).prompt_ack).toBe('p1')
     expect(sidecarOf(world).prompts).toBe(true)
   })

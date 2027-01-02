@@ -4,17 +4,24 @@ import Foundation
 ///
 /// The model, and only that — pure sums over the per-day lines in `days.jsonl`
 /// (`DayLog`), held to the rules `DayWrap` keeps: a figure with nothing behind it
-/// gets no slide, nothing is estimated, and **the span is said out loud**. The
-/// journals behind the day lines keep thirty days, so on a Mac that started keeping
-/// them in October the year begins in October, and the card says "since 14 Oct"
-/// rather than letting ten weeks pass for twelve months.
+/// gets no slide, nothing is estimated, and **the span is said out loud**. Days from
+/// before AgentBar was there have their prompts and only some of their hours (`PastWork`), so
+/// on a Mac that began in October the card says "since 14 Oct" rather than letting
+/// ten weeks pass for twelve months.
 struct Wrapped: Equatable {
+    /// What is added up: one calendar year, or everything there is a record of.
+    enum Span: Equatable { case year(Int), all }
+
+    /// Of `Span.all` the year it ends in.
     var year: Int
-    /// 1 January, local, and the moment it was added up.
+    /// 1 January, local, and the moment it was added up: for a year that is over, its last second.
     var start: TimeInterval
     var end: TimeInterval
     /// The first day there is a line for; nil when there is none.
     var since: TimeInterval?
+    /// Until when the hours are only what old logs still knew: the first day AgentBar counted
+    /// itself, or the end where it counted none of it. Nil where it counted all.
+    var partlyUntil: TimeInterval?
     /// The zone the year was added up in, so "since 14 Oct" names the same day
     /// the line is for wherever it is drawn.
     var timeZone: TimeZone = .current
@@ -51,7 +58,8 @@ struct Wrapped: Equatable {
     var longestAgent = ""
     var bestDay: TimeInterval = 0
     var bestDaySeconds: TimeInterval = 0
-    /// Agent time per calendar month, January first. A month before the record
+    /// Agent time per calendar month from the one `start` is in, so January first for a year,
+    /// which always has twelve. A month before the record
     /// began is nil — not zero: nobody was counting.
     var months: [TimeInterval?] = Array(repeating: nil, count: 12)
 
@@ -67,6 +75,11 @@ struct Wrapped: Equatable {
     /// is 1 January itself.
     var partial: Bool { (since ?? start) >= start + 86_400 }
 
+    /// None of it was counted by AgentBar itself.
+    var allFromLogs: Bool { (partlyUntil ?? -.infinity) >= end }
+    /// Where the hours begin to be whole, when that is later than the year does.
+    var countedSince: TimeInterval? { allFromLogs ? nil : partlyUntil ?? (partial ? since : nil) }
+
     static func yearStart(_ now: TimeInterval, _ calendar: Calendar = .current) -> (year: Int, start: TimeInterval) {
         let d = Date(timeIntervalSince1970: now)
         let y = calendar.component(.year, from: d)
@@ -74,9 +87,15 @@ struct Wrapped: Equatable {
         return (y, s.timeIntervalSince1970)
     }
 
-    static func placeholder(now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
-        let (y, s) = yearStart(now, calendar)
-        var w = Wrapped(year: y, start: s, end: now)
+    /// Where a year begins and ends. One that is still going on ends now.
+    static func bounds(_ year: Int, now: TimeInterval, calendar: Calendar = .current) -> (start: TimeInterval, end: TimeInterval) {
+        func first(_ y: Int) -> TimeInterval { (calendar.date(from: DateComponents(year: y, month: 1, day: 1)) ?? Date(timeIntervalSince1970: now)).timeIntervalSince1970 }
+        return (first(year), min(now, first(year + 1) - 1))
+    }
+
+    static func placeholder(year: Int? = nil, now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
+        let y = year ?? yearStart(now, calendar).year, (s, e) = bounds(y, now: now, calendar: calendar)
+        var w = Wrapped(year: y, start: s, end: e)
         w.timeZone = calendar.timeZone
         w.pending = true
         return w
@@ -84,26 +103,42 @@ struct Wrapped: Equatable {
 
     // MARK: - Building (pure)
 
-    static func make(days all: [DayLog.Day], now: TimeInterval = Date().timeIntervalSince1970,
-                     calendar: Calendar = .current) -> Wrapped {
-        let (y, s) = yearStart(now, calendar)
-        var w = Wrapped(year: y, start: s, end: now)
+    /// `span` nil is this year. `since`: where `Span.all` begins when something other than
+    /// the day lines, such as the spending, goes back further.
+    static func make(days all: [DayLog.Day], span: Span? = nil, since: TimeInterval? = nil,
+                     now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
+        let thisYear = yearStart(now, calendar).year
+        var w: Wrapped
+        switch span ?? .year(thisYear) {
+        case .year(let y):
+            let (s, e) = bounds(y, now: now, calendar: calendar)
+            w = Wrapped(year: y, start: s, end: e)
+        case .all:
+            let first = [all.filter { !$0.isEmpty }.map(\.start).min(), since].compactMap { $0 }.min() ?? now
+            w = Wrapped(year: thisYear, start: min(first, now), end: now)
+        }
         w.timeZone = calendar.timeZone
-        let days = all.filter { $0.start >= s && $0.start <= now }.sorted { $0.start < $1.start }
+        let end = w.end
+        let days = all.filter { $0.start >= w.start && $0.start <= end }.sorted { $0.start < $1.start }
+        func months(from a: TimeInterval, to b: TimeInterval) -> Int {
+            let x = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: a)), y = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: b))
+            return ((y.year ?? 0) - (x.year ?? 0)) * 12 + (y.month ?? 0) - (x.month ?? 0)
+        }
+        if span == .all { w.months = Array(repeating: nil, count: months(from: w.start, to: end) + 1) }
         w.since = days.first?.start
         w.activeDays = days.filter { !$0.isEmpty }.count
+        if days.contains(where: \.fromLogs) { w.partlyUntil = days.first { !$0.fromLogs }?.start ?? end }
 
         var byAgent: [String: DayWrap.AgentShare] = [:]
         var byProject: [String: DayWrap.ProjectShare] = [:]
         var waits: [Int] = []
         if let first = w.since {
-            let m0 = calendar.component(.month, from: Date(timeIntervalSince1970: first)) - 1
-            let mNow = calendar.component(.month, from: Date(timeIntervalSince1970: now)) - 1
-            for m in m0...max(m0, mNow) where m < 12 { w.months[m] = 0 }
+            let m0 = months(from: w.start, to: first)
+            for m in m0...max(m0, months(from: w.start, to: end)) where w.months.indices.contains(m) { w.months[m] = 0 }
         }
         for d in days {
-            let m = calendar.component(.month, from: Date(timeIntervalSince1970: d.start)) - 1
-            if (0..<12).contains(m) { w.months[m] = (w.months[m] ?? 0) + d.agentSeconds }
+            let m = months(from: w.start, to: d.start)
+            if w.months.indices.contains(m) { w.months[m] = (w.months[m] ?? 0) + d.agentSeconds }
             w.sessions += d.sessions
             w.timed += d.timed
             w.failed += d.failed
@@ -149,17 +184,18 @@ struct Wrapped: Equatable {
             $0.seconds != $1.seconds ? $0.seconds > $1.seconds
                 : $0.sessions != $1.sessions ? $0.sessions > $1.sessions : $0.name < $1.name
         }.prefix(5))
-        w.arena = AgentArena.make(days: days)
-        w.persona = persona(for: w, calendar: calendar)
+        w.arena = AgentArena.make(days: days.filter { !$0.fromLogs })
+        w.persona = persona(for: w, calendar: calendar, phrase: span == .all ? "so far" : "in \(w.year)")
         return w
     }
 
-    /// Who you were this year — by `DayWrap`'s own table, read with the year's sums,
+    /// Who you were that year — by `DayWrap`'s own table, read with the year's sums,
     /// so a persona means the same thing on every card.
-    static func persona(for y: Wrapped, calendar: Calendar = .current) -> DayWrap.Persona {
+    static func persona(for y: Wrapped, calendar: Calendar = .current, phrase: String? = nil) -> DayWrap.Persona {
         var d = DayWrap(range: .month, start: y.start, end: y.end)
         d.sessions = y.sessions
-        d.timed = y.timed
+        // A few minutes an old log held are not what a year came to.
+        d.timed = y.allFromLogs && y.agentSeconds < Double(y.sessions) * 60 ? 0 : y.timed
         d.agentSeconds = y.agentSeconds
         d.peak = y.peak
         d.peakAt = y.peakAt
@@ -175,7 +211,7 @@ struct Wrapped: Equatable {
         d.handsOffSeconds = y.handsOffAway
         d.handsOffOf = y.handsOffOf
         d.agents = y.agents
-        var p = DayWrap.persona(for: d, calendar: calendar, phrase: "this year")
+        var p = DayWrap.persona(for: d, calendar: calendar, phrase: phrase ?? "in \(y.year)")
         if p.title == "The Orchestrator" {
             p = DayWrap.Persona(title: p.title,
                                 reason: "\(y.peak) agents working at once at \(DayWrap.clock(y.peakAt, calendar)) "
@@ -188,10 +224,37 @@ struct Wrapped: Equatable {
     /// This Mac's year: the day lines brought up to date, then added up. Writes
     /// `days.jsonl` and reads transcripts — off the main queue.
     /// `buckets` as in `DayWrap.load`.
-    static func load(buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
-        var w = make(days: DayLog.refresh(now: now, calendar: calendar), now: now, calendar: calendar)
-        if !buckets.isEmpty { w.spend = CostSummary.year(buckets, now: Date(timeIntervalSince1970: now), calendar: calendar) }
+    static func load(_ span: Span? = nil, buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> Wrapped {
+        // Brought up to date as of now, whichever year is asked for.
+        add(span, days: DayLog.refresh(now: now, calendar: calendar), buckets: buckets, now: now, calendar: calendar)
+    }
+
+    /// The day lines and the spending over one span. Pure.
+    static func add(_ span: Span?, days: [DayLog.Day], buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval, calendar: Calendar = .current) -> Wrapped {
+        let first = span == .all ? buckets.filter { $0.value.weight.total > 0 }.map(\.key.day).min().flatMap(CostLedger.day)?.timeIntervalSince1970 : nil
+        var w = make(days: days, span: span, since: first, now: now, calendar: calendar)
+        if !buckets.isEmpty { w.spend = .make(buckets, from: Date(timeIntervalSince1970: w.start), to: Date(timeIntervalSince1970: w.end), calendar: calendar) }
         return w
+    }
+
+    /// The years there is anything to tell of, newest first; this one always. Shown the other
+    /// way round, as years go; phones know this one as the first.
+    static func years(days: [DayLog.Day], buckets: [CostLedger.Key: CostLedger.Bucket], now: TimeInterval = Date().timeIntervalSince1970, calendar: Calendar = .current) -> [Int] {
+        let this = yearStart(now, calendar).year
+        let told = days.filter { !$0.isEmpty }.map(\.day) + buckets.filter { $0.value.weight.total > 0 }.map(\.key.day)
+        return Set(told.compactMap { Int($0.prefix(4)) }.filter { $0 > 2000 && $0 < this } + [this]).sorted(by: >)
+    }
+
+    private static var known: (key: String, years: [Int])?
+    /// The same for this Mac. Asked with every snapshot, so the file is read again only once
+    /// it or the year has changed. Main queue.
+    static func years(buckets: [CostLedger.Key: CostLedger.Bucket], now: Date = Date()) -> [Int] {
+        let at = (try? FileManager.default.attributesOfItem(atPath: DayLog.fileURL.path))?[.modificationDate] as? Date
+        let key = "\(at?.timeIntervalSince1970 ?? 0) \(buckets.count) \(yearStart(now.timeIntervalSince1970).year)"
+        if let known, known.key == key { return known.years }
+        let y = years(days: DayLog.read(), buckets: buckets, now: now.timeIntervalSince1970)
+        known = (key, y)
+        return y
     }
 
     // MARK: - Sharing
@@ -220,8 +283,8 @@ struct Wrapped: Equatable {
 
     /// "2026" or "2026 · since 14 Oct" — what the card's header says about its span.
     var spanLine: String {
-        guard partial, let since else { return "\(year)" }
-        return "\(year) · since \(Self.shortDate(since, in: timeZone))"
+        if allFromLogs { return "\(year) · from old logs" }
+        return countedSince.map { "\(year) · since \(Self.shortDate($0, in: timeZone))" } ?? "\(year)"
     }
 
     static func shortDate(_ t: TimeInterval, in zone: TimeZone = .current) -> String {
@@ -242,7 +305,7 @@ struct Wrapped: Equatable {
 
 extension AgentArena {
     /// This Mac's arena over the span a recap covers, from the journals directly —
-    /// for a day, a week or a month, all still inside their thirty days. Reads
+    /// for a day, a week or a month, all still inside the journals' thirty days. Reads
     /// transcripts: off the main queue.
     static func load(_ range: DayWrap.Range, now: TimeInterval = Date().timeIntervalSince1970,
                      calendar: Calendar = .current) -> AgentArena {

@@ -123,9 +123,9 @@ enum MachineLoad {
         return Result(cpu: cpu, agents: sessions.sorted(by: before), apps: Array(others.prefix(most)), more: more, rest: max(0, rest))
     }
 
-    /// The busiest first; among those that do nothing to speak of, the largest.
+    /// The busiest first, as the phone writes it, to the tenth; among the same, the largest.
     static func before(_ a: LinkMachine.Taker, _ b: LinkMachine.Taker) -> Bool {
-        let x = a.cpu < 0.5 ? 0 : a.cpu, y = b.cpu < 0.5 ? 0 : b.cpu
+        let x = (a.cpu * 10).rounded(), y = (b.cpu * 10).rounded()
         return x != y ? x > y : (a.memory ?? 0) != (b.memory ?? 0) ? (a.memory ?? 0) > (b.memory ?? 0) : a.id < b.id
     }
 

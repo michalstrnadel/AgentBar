@@ -697,7 +697,8 @@ which agents did what, your top projects and who you were this year. It plays on
 in the window and saves as a 9:16 video and GIF, or as one card. History keeps a
 month of detail, so AgentBar also keeps one line of totals per day
 (`~/.agentbar/days.jsonl`: counts and project names, no prompts or commands), and
-the card says where that record begins.
+the card says where that record begins. That record is never deleted: once there is more than
+one year, a menu beside **Year** opens the ones before.
 
 **Agent Arena** puts your agents side by side on this Mac — median turn, how often
 a turn waited on you, errors, cost per working hour where it is known. Agents with
