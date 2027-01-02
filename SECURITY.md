@@ -382,6 +382,8 @@ listens on TCP 47831 and answers only a phone it was paired with.
   Anything already running as you could write that file and `mods/config.json` too, and
   so prompt a session that has the mod; it could equally edit Claude Code's own
   settings, so this is not a boundary AgentBar claims to hold.
+  It enters the turn that runs, after the command it is on, as one typed in the terminal would;
+  Claude Code still treats it as a plugin's, so it gives nobody's consent to anything.
 - **A prompt by voice** is the same prompt: the same command, signature, switch and refusals, and
   the same five minutes of one Face ID. Speech never allows, denies, answers or resumes
   anything; in a note or an answer it only fills the field you read and send. The microphone opens
@@ -927,3 +929,18 @@ AgentBar puts text into a terminal. Here is what it can and cannot do:
   The person still writes the instruction and submits it.
 - **Only on a drop.** No link, rule or timer reaches this code. The clipboard it
   borrowed is restored about a second later.
+
+## What is kept, and what is read for it
+
+- **Nothing AgentBar recorded is deleted unless you say so.** What is older than 30 days moves from
+  `history.jsonl`, `decisions.jsonl`, `usage-history.jsonl` and `awake.jsonl` to
+  `~/.agentbar/archive/` (folder 0700, files 0600). Settings ▸ Approvals ▸ **Keep the record for**
+  writes `~/.agentbar/keep.json` and, asked first, deletes what is older. `agentbar forget` empties
+  the decisions in the archive too.
+- **The time before AgentBar** is read from the agents' own logs: Claude Code's and Codex's
+  `history.jsonl` and transcripts, and Gemini's `tmp` folder. Times, session ids and folders are
+  taken, never a word of what was written. Into `days.jsonl` go counts and project names;
+  `past.json` (0600) keeps the folders, to ask git for your commits there. None of it leaves the
+  Mac but as the sums a paired iPhone asks for.
+- **Older pages of a running conversation** go to the iPhone only behind Prompts and tasks from the
+  iPhone, as old conversations do, with what looks like a secret covered.

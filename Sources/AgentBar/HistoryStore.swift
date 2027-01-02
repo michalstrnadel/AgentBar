@@ -23,8 +23,8 @@ import Foundation
 final class HistoryStore {
     static let fileURL = AgentBarHome.url("history.jsonl")
 
-    /// Dropped on launch. A month is long enough for "what did I do this sprint"
-    /// and short enough that the file stays a file rather than an archive.
+    /// Moved to the archive on launch (`Archive`). A month is long enough for "what did I do
+    /// this sprint" and short enough that the file, read whole each time, stays quick.
     static let maxAge: TimeInterval = 30 * 86_400
     /// A hard stop independent of age, in case a single day goes very wrong.
     static let maxRecords = 5_000
@@ -288,6 +288,18 @@ final class HistoryStore {
         return order.compactMap { byID[$0] }
     }
 
+    /// The archive and the journal together, oldest first: every session there ever was. For
+    /// something somebody waits for and asked for; the journal alone is for all the rest.
+    static func everything(url: URL = HistoryStore.fileURL) -> [Record] {
+        var byID: [String: Record] = [:], order: [String] = []
+        for r in Archive.lines(of: url).compactMap({ Record(jsonLine: String(decoding: $0, as: UTF8.self)) }) + read(url: url) {
+            // One that went on after it was put away has the later line.
+            if let old = byID[r.sessionId] { if old.endedAt > r.endedAt { continue } } else { order.append(r.sessionId) }
+            byID[r.sessionId] = r
+        }
+        return order.compactMap { byID[$0] }
+    }
+
     /// `read()` memoised on the file's own `(mtime, size)`.
     ///
     /// The menu can afford a full parse — it happens when someone opens it. The
@@ -336,6 +348,12 @@ final class HistoryStore {
         var kept = all.filter { now - $0.endedAt <= maxAge }
         if kept.count > maxRecords { kept = Array(kept.suffix(maxRecords)) }
         guard kept.count != lines else { return }
+        let stay = Set(kept.map(\.sessionId))
+        let gone = all.filter { !stay.contains($0.sessionId) }.compactMap { r in
+            (try? JSONSerialization.data(withJSONObject: r.json, options: [.sortedKeys])).map { Archive.Line(ts: r.endedAt, bytes: $0) }
+        }
+        // What could not be put away stays where it is.
+        guard Archive.add(gone, of: url, now: now) else { return }
 
         let body = kept.compactMap { r -> String? in
             guard let d = try? JSONSerialization.data(withJSONObject: r.json, options: [.sortedKeys])

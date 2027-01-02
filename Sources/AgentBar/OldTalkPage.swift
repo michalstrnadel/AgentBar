@@ -4,6 +4,8 @@ import Foundation
 /// direction, whatever the size of the whole.
 enum OldTalkPage {
     static let most = 50, budget = 48_000, textLimit = 6_000
+    /// Read on from there, as one scrolls: more at once, so that a night of work is a few pages.
+    static let mostOn = 160, budgetOn = 96_000
     /// Looked through for something to show before it says "go on" with nothing.
     static let window: UInt64 = 384 << 10, farthest: UInt64 = 16 << 20
 
@@ -13,8 +15,8 @@ enum OldTalkPage {
         defer { try? h.close() }
         let size = (try? h.seekToEnd()) ?? 0, at = min(ask.at, size)
         var before: [LinkTalk.Line] = [], after: [LinkTalk.Line] = []
-        if ask.part != .after { (before, out.earlier) = side(h, f, from: at, size: size, back: true, most: ask.part == .around ? most / 2 : most) }
-        if ask.part != .before { (after, out.later) = side(h, f, from: at, size: size, back: false, most: ask.part == .around ? most / 2 : most) }
+        if ask.part != .after { (before, out.earlier) = side(h, f, from: at, size: size, back: true, most: ask.part == .around ? most / 2 : mostOn) }
+        if ask.part != .before { (after, out.later) = side(h, f, from: at, size: size, back: false, most: ask.part == .around ? most / 2 : mostOn) }
         out.lines = before + after
         if ask.part == .around {
             // The words came from this line; a run of tools may begin it.
@@ -26,7 +28,7 @@ enum OldTalkPage {
     }
 
     /// Where in the file a line's row starts.
-    static func place(_ l: LinkTalk.Line) -> UInt64? { l.id.split(separator: ".").first.flatMap { UInt64($0) } }
+    static func place(_ l: LinkTalk.Line) -> UInt64? { PhoneTalk.place(l) }
 
     private static func side(_ h: FileHandle, _ f: OldTalks.File, from: UInt64, size: UInt64, back: Bool, most: Int) -> ([LinkTalk.Line], UInt64?) {
         var edge = from, all: [LinkTalk.Line] = [], step = window
@@ -41,7 +43,7 @@ enum OldTalkPage {
             step = min(step * 2, 4 << 20)
         }
         // Whole rows only: one that is cut in two could not be gone on from.
-        var left = budget, kept: [LinkTalk.Line] = [], stopped: UInt64?
+        var left = most > Self.most ? budgetOn : budget, kept: [LinkTalk.Line] = [], stopped: UInt64?
         for l in back ? all.reversed() : all {
             left -= l.text.utf8.count
             if !kept.isEmpty, kept.count >= most || left < 0, place(l) != place(kept.last!) { stopped = place(back ? kept.last! : l); break }

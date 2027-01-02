@@ -3,6 +3,54 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.85.0 - 2027-01-02
+
+### Added
+- **iPhone: the whole conversation.** Everything the agent wrote and everything you said is there,
+  back to the beginning: scroll up and it goes on. The turn that runs is shown as it happens; earlier
+  ones are what you asked and what came of it, with the rest a tap away. Reading further back needs
+  Prompts and tasks from the iPhone switched on.
+- **The time before AgentBar.** Your prompts, conversations and projects come out of the logs Claude
+  Code, Codex and Gemini already kept on this Mac, and so does what they cost. Hours are there only
+  where a log still says them: nothing is estimated, and the year says from when they are whole.
+- **iPhone: how the Mac is doing, as tiles**: processor, memory, network, battery and disk.
+- **iPhone: the calendar counts prompts too.**
+- **Settings ▸ Approvals ▸ Keep the record for**: everything, a year, 90 or 30 days.
+
+### Changed
+- **Everything is kept, for everybody.** What was dropped after 30 days, conversations, decisions,
+  usage limits and hours awake, now moves to `~/.agentbar/archive`. Only your own setting deletes.
+- **A prompt from the iPhone reaches an agent at work at once**, after the command it is on, as one
+  typed in the terminal does. It waited for the end of the turn. "Send after this turn" still does.
+- **iPhone: a command says what it is for**, and its code stands under it.
+- **iPhone: what an agent changed, serves and wrote is one row** under the conversation.
+- **iPhone: years go 2026, 2027, All.**
+
+### Fixed
+- **iPhone: long output and pictures no longer push the agent's words out of the conversation.**
+- **iPhone: what you wrote while the agent was at work was missing from the conversation.**
+- **iPhone: what keeps the Mac busy is told to a tenth of a percent.** Rounded to whole ones of the
+  whole Mac, nearly every open app said 0%.
+- **iPhone: the calendar's last month no longer lies under its legend.**
+- **Servers a test run opens for itself are no longer listed as an agent's pages.**
+
+## 1.84.0 - 2027-01-01
+
+### Added
+- **iPhone: every year in Stats.** Under Year you pick 2027, 2026 or All, and each can be played and
+  shared: My year 2026, All my time. Needs this version on the Mac.
+- **iPhone: a calendar of your work** for a week, a month, a year or everything: the brighter the day,
+  the more there was. Switch it between work, cost and commits. Tap a day for its hours, cost,
+  tokens, commits, sessions and main project.
+- **Commits are counted** in the projects agents worked in: only when you made them, read from git
+  on this Mac (`~/.agentbar/commits.json`).
+- **Your Day ▸ Year** has a menu with the years before this one.
+- **iPhone: a row says what the agent is on**, its step or what you asked for, beside what it does.
+
+### Changed
+- **Nothing in your statistics is ever deleted.** Days were kept for 800 days and costs for 400.
+- **iPhone: "Scheming…" and "Running tests" stay in English** in every language, as in the terminal.
+
 ## 1.83.1 - 2026-12-31
 
 ### Changed

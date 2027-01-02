@@ -235,21 +235,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // it leaves its verdict for `agentbar ledger verify`, which has no key.
         DispatchQueue.global(qos: .utility).async {
             LedgerSeal.shared.warm()
-            // The year's day lines first, from the thirty days the prune is about
-            // to start forgetting (`DayLog`).
-            DayLog.refresh()
+            // The year's day lines first, from the journals the prune is about to
+            // shorten (`DayLog`).
+            CommitLog.refresh(days: DayLog.refresh())
             HistoryStore.prune()
             DecisionLedger.prune()
+            Archive.trim()
             LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
+            // Last, since it may read for minutes: the days from before AgentBar.
+            if PastWork.bringIn() { CommitLog.refresh(days: DayLog.read()) }
         }
         // And again every six hours: a menu bar app runs for weeks, and the Claude
         // Code mod writes a ledger row per tool call, so the ceilings only held
         // across a restart.
         Timer.scheduledTimer(withTimeInterval: 6 * 3_600, repeats: true) { _ in
             DispatchQueue.global(qos: .utility).async {
-                DayLog.refresh()
+                CommitLog.refresh(days: DayLog.refresh())
                 HistoryStore.prune()
                 DecisionLedger.prune()
+                Archive.trim()
                 LedgerSeal.shared.verifyAndRecord(url: DecisionLedger.fileURL)
             }
         }

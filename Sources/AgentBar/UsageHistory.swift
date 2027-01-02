@@ -1,8 +1,8 @@
 import Foundation
 
 /// The quota windows over time: one sample whenever a window's percentage moved,
-/// or every ten minutes while it holds, kept for five weeks in
-/// `~/.agentbar/usage-history.jsonl`. It is what lets the report draw how a window
+/// or every ten minutes while it holds, five weeks of them in
+/// `~/.agentbar/usage-history.jsonl` and the older ones in the archive (`Archive`). It is what lets the report draw how a window
 /// burned down against an even pace, and what the menu's meters cannot show: the
 /// windows that already reset.
 ///
@@ -68,10 +68,13 @@ final class UsageHistory {
         let cutoff = now.addingTimeInterval(-Double(Self.keepDays) * 86400).timeIntervalSince1970
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         let decoder = JSONDecoder()
-        let kept = text.split(separator: "\n").compactMap { try? decoder.decode(Sample.self, from: Data($0.utf8)) }
-            .filter { $0.t >= cutoff }
-        // Rewritten once per launch so the file never outgrows its five weeks.
-        if kept.count < text.split(separator: "\n").count { rewrite(kept) }
+        let lines = text.split(separator: "\n")
+        let all = lines.compactMap { l in (try? decoder.decode(Sample.self, from: Data(l.utf8))).map { (line: l, sample: $0) } }
+        let kept = all.map(\.sample).filter { $0.t >= cutoff }
+        // Shortened once per launch so the file never outgrows its five weeks.
+        if kept.count < lines.count, Archive.add(all.filter { $0.sample.t < cutoff }.map { .init(ts: $0.sample.t, bytes: Data($0.line.utf8)) }, of: url, now: now.timeIntervalSince1970) {
+            rewrite(kept)
+        }
         cache = kept
         for s in kept { last[s.p + "|" + s.w] = s }
         return kept

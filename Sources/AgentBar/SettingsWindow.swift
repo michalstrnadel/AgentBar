@@ -172,6 +172,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var quotaToken: NSButton!
     private var quotaConnect: NSButton!
     private var rememberBox: NSSwitch!
+    private var keepPopup: NSPopUpButton!
     private var notifyApprovalsBox: NSSwitch!
     private var notifyFailuresBox: NSSwitch!
     private var notifyQuietBox: NSSwitch!
@@ -527,6 +528,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             + "AgentBar and is used for nothing but reading your usage."
 
         rememberBox = SettingsChrome.toggle(target: self, action: #selector(toggleRemember))
+        keepPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        keepPopup.controlSize = .small
+        for c in Keep.choices { keepPopup.addItem(withTitle: c.name); keepPopup.lastItem?.tag = c.days ?? 0 }
+        keepPopup.target = self
+        keepPopup.action = #selector(keepChanged)
+        keepPopup.translatesAutoresizingMaskIntoConstraints = false
+        keepPopup.widthAnchor.constraint(equalToConstant: 104).isActive = true
         rulesBox = SettingsChrome.toggle(target: self, action: #selector(toggleRules))
         exportButton = SettingsChrome.smallButton("Export…", target: self,
                                                   action: #selector(exportDecisions))
@@ -795,6 +803,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        + "“Allowed 23× here”, and so a rule can be offered "
                                        + "from it.",
                                        control: rememberBox),
+                    SettingsChrome.row("Keep the record for",
+                                       "Conversations with their last prompt, decisions, usage limits. "
+                                       + "On this Mac only, in ~/.agentbar. The totals of each "
+                                       + "day in your year always stay.",
+                                       control: keepPopup),
                     SettingsChrome.row("Hold Allow for far-reaching requests",
                                        "Deleting, pushing, the network, secrets, anything outside "
                                        + "the project: Allow on the island is held until it fills. "
@@ -1050,6 +1063,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         claudeQuotaBox.state = ClaudeQuota.enabled ? .on : .off
         syncQuota()
         rememberBox.state = DecisionLedger.enabled ? .on : .off
+        syncKeep()
         rulesBox.state = RulesStore.enabled ? .on : .off
         rulesView.reload()
         suggestionsView.reload()
@@ -1239,6 +1253,31 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         onChange?()
     }
 
+    private func syncKeep() {
+        let days = Keep.days() ?? 0
+        // A number written into the file by hand is shown as it is.
+        if keepPopup.itemArray.first(where: { $0.tag == days }) == nil { keepPopup.addItem(withTitle: "\(days) days"); keepPopup.lastItem?.tag = days }
+        keepPopup.selectItem(withTag: days)
+    }
+
+    /// Less than before deletes what is older, for good, so it is asked about first.
+    @objc private func keepChanged() {
+        let new = keepPopup.selectedTag(), old = Keep.days() ?? 0
+        guard new != old else { return }
+        guard new != 0, old == 0 || new < old, let window else { Keep.set(new == 0 ? nil : new); return }
+        let alert = NSAlert()
+        alert.messageText = "Delete everything older than \(keepPopup.titleOfSelectedItem?.lowercased() ?? "\(new) days")?"
+        alert.informativeText = "Older conversations, decisions and usage limits are deleted from this Mac now and from here on. This can't be undone. The totals of each day stay."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Keep Them")
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .alertSecondButtonReturn else { self?.syncKeep(); return }
+            Keep.set(new)
+            DispatchQueue.global(qos: .utility).async { Archive.trim() }
+        }
+    }
+
     /// The master switch. Off means no rule fires and none is deleted — the list
     /// stays exactly as it was, which is the difference between "pause" and the
     /// thing people are afraid a switch will do.
@@ -1246,14 +1285,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// the user's own record, and where it goes is their decision like everything
     /// else about it.
     @objc private func exportDecisions() {
-        let all = DecisionLedger.read()
+        let all = DecisionLedger.everything()
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "agentbar-approvals.csv"
         panel.allowedContentTypes = [.commaSeparatedText, .json]
         panel.allowsOtherFileTypes = true
         panel.message = all.isEmpty
             ? "Nothing has been decided yet — this writes the headings only."
-            : "\(all.count) decision\(all.count == 1 ? "" : "s") in ~/.agentbar/decisions.jsonl."
+            : "\(all.count) decision\(all.count == 1 ? "" : "s") in ~/.agentbar."
         // What and how much: a spreadsheet, or every field as JSON Lines for an
         // auditor's tools; the last week, month, or everything kept.
         let format = NSPopUpButton()

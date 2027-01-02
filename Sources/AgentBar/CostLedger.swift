@@ -14,8 +14,9 @@ final class CostLedger {
 
     /// How far back a first scan reaches, by file modification time.
     static let horizonDays = 35
-    /// Days older than this are dropped from the buckets.
-    static let keepDays = 400
+    /// Days older than this are dropped from the buckets: as long as `DayLog` keeps its
+    /// lines, so that a year looked back on still says what it cost.
+    static let keepDays = DayLog.maxDays
 
     struct Key: Hashable, Codable {
         var day: String        // yyyy-MM-dd, local time
@@ -80,6 +81,8 @@ final class CostLedger {
         /// Whether Codex's cache writes were taken out of its input, and what forked sessions
         /// had brought along was taken off again (`mendCodex`).
         var codexMended: Bool?
+        /// Whether logs from before `horizonDays` were read too (`readOld`).
+        var old: Bool?
     }
 
     /// A quarter of an hour of one session with one model.
@@ -179,10 +182,16 @@ final class CostLedger {
             }
             state.files[file.path] = mark
         }
+        if state.old == nil {
+            let new = Set(logs.map(\.0.path))
+            changed = readOld(Self.logFiles(modifiedAfter: .distantPast).filter { !new.contains($0.0.path) }) || changed
+            state.old = true
+        }
         // Forget files that left the horizon so the state does not grow forever;
-        // what they spent stays in the buckets.
+        // what they spent stays in the buckets. Not Codex's: its totals say nothing of what
+        // was counted, and a session taken up again would count from the start.
         let before = state.files.count
-        state.files = state.files.filter { live.contains($0.key) }
+        state.files = state.files.filter { live.contains($0.key) || ($0.key as NSString).lastPathComponent.hasPrefix("rollout-") }
         if state.files.count != before { changed = true }
         let cutoff = Self.dayString(now.addingTimeInterval(-Double(Self.keepDays) * 86400))
         let kept = state.buckets.filter { ($0.key.split(separator: "\u{1F}").first.map(String.init) ?? "") >= cutoff }
@@ -289,6 +298,35 @@ final class CostLedger {
         guard model != "<synthetic>", !w.isEmpty else { return nil }
         let id = field(line, #""id":""#, after: #""message":{"#).map { hash($0 + "|" + (field(line, #""requestId":""#, last: true) ?? "")) }
         return (id, at, model, field(line, #""cwd":""#, last: true).map(projectName), w)
+    }
+
+    /// Once: what was spent before the ledger began, from logs that are still there. A day, model
+    /// and project that has a figure already was counted then, and is left as it is.
+    private func readOld(_ files: [(URL, String)]) -> Bool {
+        let known = Set(state.buckets.keys)
+        var changed = false
+        func take(_ key: Key, _ w: Weight, _ at: Date, _ session: String) {
+            guard !known.contains(Self.encode(key)) else { return }
+            add(key, w, at: at, session: session); changed = true
+        }
+        for (file, provider) in files {
+            let session = Self.sessionID(file)
+            if provider == "Codex" {
+                guard state.files[file.path] == nil else { continue }
+                var mark = FileMark(offset: 0)
+                Self.codex(file, mark: &mark) { take($0, $1, $2, session) }
+                state.files[file.path] = mark
+            } else {
+                var last = ""
+                _ = Self.lines(in: file, from: 0) { line in
+                    guard let m = Self.message(line) else { return }
+                    if let id = m.id { guard seen.insert(id).inserted else { return } }
+                    last = m.project ?? last
+                    take(Key(day: Self.dayString(m.at), provider: "Claude", model: m.model, project: last), m.weight, m.at, session)
+                }
+            }
+        }
+        return changed
     }
 
     private static let needleHour = Data(#""ephemeral_1h_input_tokens":"#.utf8)
@@ -707,6 +745,12 @@ struct CostSummary: Equatable {
     /// Everything since 1 January, for the year in Your Day.
     static func year(_ buckets: [CostLedger.Key: CostLedger.Bucket], now: Date = Date(), calendar: Calendar = .current) -> CostSummary {
         make(buckets, days: calendar.ordinality(of: .day, in: .year, for: now) ?? 1, now: now, calendar: calendar)
+    }
+
+    /// Every day from the one holding `from` to the one holding `to`.
+    static func make(_ buckets: [CostLedger.Key: CostLedger.Bucket], from: Date, to: Date, calendar: Calendar = .current) -> CostSummary {
+        let n = calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? 0
+        return make(buckets, days: max(0, n) + 1, now: to, calendar: calendar)
     }
 
     /// `provider` nil is every provider. `days` counts today, so 30 is today and the 29 before.

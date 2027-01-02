@@ -66,7 +66,7 @@ import Testing
 
     @Test func onlyTheEndIsSentAndItFitsAFrame() {
         let many = (0 ..< 200).map { LinkTalk.Line(id: "\($0)", kind: .said, text: "hi") }
-        #expect(PhoneTalk.tail(many).map(\.id) == (140 ..< 200).map(String.init))
+        #expect(PhoneTalk.tail(many).map(\.id) == (120 ..< 200).map(String.init))
         let big = (0 ..< 200).map { LinkTalk.Line(id: "\($0)", kind: .said, text: String(repeating: "ž", count: 1_500)) }
         let sent = LinkProtocol.encode(MacMessage.talk(LinkTalk(session: "s", lines: PhoneTalk.tail(big))))
         #expect(sent.count < 160_000 && PhoneTalk.tail(big).last?.id == "199")
@@ -117,5 +117,85 @@ import Testing
         #expect(got.last?.lines.map(\.text) == ["one", "two"])
         #expect(got.last?.lines.first?.id == got.first?.lines.first?.id)
         f.stop()
+    }
+
+    // MARK: - All of it
+
+    private func said(_ t: String) -> String { #"{"type":"assistant","message":{"content":[{"type":"text","text":"\#(t)"}]}}"# + "\n" }
+    private func ran(_ n: Int, _ out: String) -> String {
+        #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t\#(n)","name":"Bash","input":{"command":"ls \#(n)"}}]}}"# + "\n"
+            + #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t\#(n)","content":"\#(out)"}]}}"# + "\n"
+    }
+    private func queued(_ t: String, _ origin: String = #"{"kind":"human"}"#, mode: String = "prompt") -> String {
+        #"{"parentUuid":"x","isSidechain":false,"attachment":{"type":"queued_command","prompt":\#(t),"commandMode":"\#(mode)","origin":\#(origin)},"type":"attachment"}"# + "\n"
+    }
+    private func file(_ s: String) throws -> URL {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("talk-\(UUID().uuidString).jsonl")
+        try s.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    /// What a person adds while the agent works, here or from the phone, is theirs all the same.
+    @Test func wordsSaidInTheMiddleOfATurnAreThere() {
+        let picture = #"[{"type":"text","text":"and this"},{"type":"image","source":{"data":"\#(String(repeating: "A", count: 9_000))"}}]"#
+        let all = queued(#""also that""#) + queued(picture) + queued(#""from the phone""#, #"{"kind":"plugin","name":"agentbar","asUser":true}"#)
+            + queued(#""a plugin's own""#, #"{"kind":"plugin","name":"x"}"#) + queued(#""<task-notification>""#, #"{"kind":"task-notification"}"#, mode: "task-notification")
+        let lines = PhoneTalk.claude(all.split(separator: "\n").enumerated().map { .init(at: UInt64($0), text: $1) })
+        #expect(lines.map(\.text) == ["also that", "and this", "from the phone"] && lines.allSatisfy { $0.kind == .you && $0.verb == LinkTalk.Line.mid })
+    }
+
+    @Test func aCommandSaysWhatItIsForAndAPasteIsJustItsWords() {
+        let s = #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"ls","description":"List the files"}}]}}"# + "\n"
+            + #"{"type":"user","message":{"content":[{"type":"text","text":"<pasted_content id=\"72\">\nold words\n</pasted_content>\nswap it"}]}}"# + "\n" + #"{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}"#
+        let l = PhoneTalk.claude(s.split(separator: "\n").enumerated().map { .init(at: UInt64($0), text: $1) })
+        #expect(l.count == 2 && l[0].note == "List the files" && l[0].text == "ls" && l[1].text == "old words\nswap it")
+    }
+
+    /// Pictures and a hundred commands later, what was said is still what is sent.
+    @Test func theWorkNeverPushesOutTheWords() throws {
+        var s = said("before all")
+        for i in 0 ..< 30 { s += said("step \(i)"); for j in 0 ..< 4 { s += ran(i * 10 + j, String(repeating: "o", count: 690)) } }
+        s += #"{"type":"api-request-blob","x":"\#(String(repeating: "A", count: 3_000_000))"}"# + "\n"
+        let url = try file(s); defer { try? FileManager.default.removeItem(at: url) }
+        let w = try #require(TalkWindow(url, codex: false)), words = w.lines.filter { $0.kind == .said }.map(\.text)
+        #expect(words.suffix(24) == (6 ..< 30).map { "step \($0)" }[...] && w.lines.contains { $0.kind == .output })
+        #expect(LinkProtocol.encode(MacMessage.talk(LinkTalk(session: "s", lines: w.lines))).count < 200_000)
+    }
+
+    @Test func fromItsEndAllTheWayToItsBeginning() throws {
+        let all = (0 ..< 900).map { said("line \($0)") }.joined()
+        let url = try file(all); defer { try? FileManager.default.removeItem(at: url) }
+        let w = try #require(TalkWindow(url, codex: false))
+        #expect(w.lines.last?.text == "line 899" && w.earlier > 0 && w.earlier == w.lines.first.flatMap(PhoneTalk.place))
+        var got = w.lines, at: UInt64? = w.earlier, pages = 0
+        let f = OldTalks.File(url: url, agent: "claude", changed: 0)
+        while let a = at, a > 0, pages < 30 { let p = OldTalkPage.read(f, .init(id: "x", at: a, part: .before)); got = p.lines + got; at = p.earlier; pages += 1 }
+        #expect(got.map(\.text) == (0 ..< 900).map { "line \($0)" } && pages < 8)
+    }
+
+    /// Read on, it is what reading it anew would be; half a line waits for its other half.
+    @Test func whatIsAddedIsReadOnce() throws {
+        let url = try file(said("one") + ran(1, "out")); defer { try? FileManager.default.removeItem(at: url) }
+        let w = try #require(TalkWindow(url, codex: false))
+        #expect(w.earlier == 0 && w.lines.count == 3)
+        let more = #"{"type":"user","message":{"content":"two"}}"# + "\n" + ran(2, "more"), h = try FileHandle(forWritingTo: url)
+        defer { try? h.close() }
+        try h.seekToEnd(); try h.write(contentsOf: Data(more.utf8.prefix(30)))
+        #expect(w.grew(url) && w.lines.count == 3)
+        try h.write(contentsOf: Data(more.utf8.dropFirst(30)))
+        #expect(w.grew(url) && w.lines == TalkWindow(url, codex: false)?.lines && w.lines.count == 6)
+        try Data(said("anew").utf8).write(to: url)
+        #expect(!w.grew(url))
+    }
+
+    @Test func theChangeCarriesWhereItBegan() throws {
+        let a = LinkTalk(session: "s", lines: [.init(id: "5.0", kind: .said, text: "a")], earlier: 5), b = LinkTalk(session: "s", lines: a.lines + [.init(id: "9.0", kind: .said, text: "b")], earlier: 0)
+        #expect(try #require(LinkTalkChange(from: a, to: b)).applied(to: a) == b)
+    }
+
+    @Test func aTestRunnersServerIsNobodysPage() {
+        let o = AgentPorts.Owner(id: "s", pid: 10, cwd: "/p", ts: 1)
+        func ports(_ name: String) -> [String: [Int]] { AgentPorts.match(listeners: [.init(pid: 20, port: 5_173, cwd: "/p", name: name)], owners: [o], parent: { $0 == 20 ? 10 : nil }) }
+        #expect(ports("node") == ["s": [5_173]] && ports("swiftpm-testing-helper").isEmpty && ports("xctest").isEmpty && ports("AgentBarPackageTests").isEmpty)
     }
 }

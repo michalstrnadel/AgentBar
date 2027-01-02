@@ -18,9 +18,9 @@ enum ListeningSockets {
         for pid in allPids() where pid > 0 {
             let ports = listeningPorts(of: pid)
             guard !ports.isEmpty else { continue }
-            let dir = cwd(of: pid)
+            let dir = cwd(of: pid), name = name(of: pid)
             for port in ports where seen.insert("\(pid):\(port)").inserted {
-                out.append(.init(pid: pid, port: port, cwd: dir))
+                out.append(.init(pid: pid, port: port, cwd: dir, name: name))
             }
         }
         return out
@@ -75,6 +75,11 @@ enum ListeningSockets {
             if port > 0, !ports.contains(port) { ports.append(port) }
         }
         return ports
+    }
+
+    private static func name(of pid: Int32) -> String {
+        var buffer = [CChar](repeating: 0, count: 256)
+        return proc_name(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : ""
     }
 
     static func cwd(of pid: Int32) -> String? {

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Keeps the conversation one phone has open up to date: a look at the transcript's
-/// size every second and a half, a read only when it changed. Ends with the connection.
+/// Keeps the conversation one phone has open up to date: a look at the transcript every second
+/// and a half, which reads only what was added (`TalkWindow`). Ends with the connection.
 final class PhoneTalkFollow {
     let session: String
     private let find: () -> Session?
@@ -14,8 +14,7 @@ final class PhoneTalkFollow {
     // Only on `queue`.
     private var url: URL?
     private var lookedAt = Date.distantPast
-    private var size: UInt64?
-    private var read: [LinkTalk.Line] = []
+    private var window: TalkWindow?
 
     static func transcript(_ s: Session) -> URL? {
         guard s.agentID == "codex" else { return WeightReader.transcript(sessionId: s.id, cwd: s.cwd) }
@@ -53,7 +52,7 @@ final class PhoneTalkFollow {
             DispatchQueue.main.async {
                 self.busy = false
                 guard self.timer != nil else { return }
-                self.tell(lines.map { LinkTalk(session: s.id, lines: $0) } ?? PhoneTalk.little(s, why: "Its conversation is not on disk yet"))
+                self.tell(lines.map { LinkTalk(session: s.id, lines: $0.lines, earlier: $0.earlier) } ?? PhoneTalk.little(s, why: "Its conversation is not on disk yet"))
             }
         }
     }
@@ -64,22 +63,108 @@ final class PhoneTalkFollow {
         send(t)
     }
 
-    private func lines(_ s: Session) -> [LinkTalk.Line]? {
+    private func lines(_ s: Session) -> (lines: [LinkTalk.Line], earlier: UInt64?)? {
         if url == nil || !FileManager.default.fileExists(atPath: url!.path) {
             // Finding a rollout walks a tree of folders.
             guard Date().timeIntervalSince(lookedAt) > 15 else { return nil }
-            lookedAt = Date(); size = nil
+            lookedAt = Date(); window = nil
             url = locate(s)
         }
-        guard let url, let now = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 else { return nil }
-        if now == size { return read }
-        size = now
-        // One huge result can fill a small window, so look further back when little came.
-        for bytes in [384 * 1024, 4 * 1024 * 1024] {
-            let rows = PhoneTalk.rows(url, bytes: bytes)
-            read = PhoneTalk.tail(s.agentID == "claude" ? PhoneTalk.claude(rows) : PhoneTalk.codex(rows))
-            if read.count >= 20 || now <= UInt64(bytes) { break }
+        guard let url else { return nil }
+        // Written anew, it is read anew.
+        if window?.grew(url) != true { window = TalkWindow(url, codex: s.agentID == "codex") }
+        guard let window else { return nil }
+        // Older pages are read like any old conversation, behind the same switch.
+        return (window.lines, PhoneFind.allowed() ? window.earlier : nil)
+    }
+}
+
+/// The end of a conversation that is still being written: read backwards once until enough was
+/// said in it, and from then on only what was added. Only on its follower's queue.
+final class TalkWindow {
+    /// So much said is a page of its own; and how far back it looks for it.
+    static let enough = 24, farthest: UInt64 = 24 << 20, step: UInt64 = 1 << 20
+
+    private(set) var lines: [LinkTalk.Line] = []
+    /// As `LinkTalk.earlier`.
+    private(set) var earlier: UInt64 = 0
+    /// Up to here every whole line has been read.
+    private var end: UInt64 = 0
+    private var commands: Set<String> = []
+    private let isCodex: Bool
+
+    init?(_ url: URL, codex: Bool) {
+        isCodex = codex
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let size = try? h.seekToEnd() else { return nil }
+        var rows: [PhoneTalk.Row] = [], said = 0, from = size
+        // The last line may be half written.
+        var head = Data(), first = true
+        while from > 0, said < Self.enough, size - from < Self.farthest {
+            let lo = from > Self.step ? from - Self.step : 0
+            guard (try? h.seek(toOffset: lo)) != nil, let part = try? h.read(upToCount: Int(from - lo)), !part.isEmpty else { break }
+            var d = part + head
+            if first {
+                guard let nl = d.lastIndex(of: 10) else { head = d; from = lo; continue }
+                end = lo + UInt64(nl - d.startIndex) + 1
+                d = d[...nl]; first = false
+            }
+            // What stands before the first line's end began further back.
+            var start = d.startIndex, at = lo
+            if lo > 0 {
+                guard let nl = d.firstIndex(of: 10) else { head = Data(d); from = lo; continue }
+                start = nl + 1; at = lo + UInt64(start - d.startIndex)
+                head = Data(d[d.startIndex ..< start])
+            }
+            let new = Self.rows(d[start...], at: at)
+            said += new.count { Self.speaks($0) }
+            rows = new + rows
+            from = lo
         }
-        return read
+        lines = read(rows)
+        // In front of the first row that was read whole.
+        keep(more: from > 0)
+    }
+
+    /// Reads on. False when it is not the file it was.
+    func grew(_ url: URL) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        guard let size = try? h.seekToEnd(), size >= end else { return false }
+        guard size > end, (try? h.seek(toOffset: end)) != nil, let d = try? h.readToEnd(), let nl = d.lastIndex(of: 10) else { return true }
+        let new = read(Self.rows(d[...nl], at: end))
+        end += UInt64(nl - d.startIndex) + 1
+        guard !new.isEmpty else { return true }
+        lines += new
+        keep(more: earlier > 0)
+        return true
+    }
+
+    private func read(_ rows: [PhoneTalk.Row]) -> [LinkTalk.Line] { isCodex ? PhoneTalk.codex(rows) : PhoneTalk.claude(rows, .init(), &commands) }
+
+    private func keep(more: Bool) {
+        let all = lines
+        lines = PhoneTalk.tail(all)
+        let cut = lines.first.map { $0.id != all.first?.id } ?? false
+        // A row that was cut in two goes with what is before.
+        if cut, let p = lines.first.flatMap(PhoneTalk.place), let i = all.firstIndex(where: { $0.id == lines.first!.id }), i > 0, PhoneTalk.place(all[i - 1]) == p,
+           let next = lines.firstIndex(where: { PhoneTalk.place($0) != p }) { lines.removeFirst(next) }
+        earlier = more || cut ? lines.first.flatMap(PhoneTalk.place) ?? 0 : 0
+    }
+
+    /// Something said, as far as its first bytes tell: what a tool gave back comes as the person's.
+    private static func speaks(_ r: PhoneTalk.Row) -> Bool {
+        let head = r.text.prefix(4_096)
+        return head.contains("\"type\":\"text\"") || head.contains("\"queued_command\"") || head.contains("\"output_text\"") || head.contains("\"input_text\"")
+    }
+
+    static func rows(_ d: Data, at from: UInt64) -> [PhoneTalk.Row] {
+        var out: [PhoneTalk.Row] = [], start = d.startIndex
+        while start < d.endIndex, let nl = d[start...].firstIndex(of: 10) {
+            if nl > start, PhoneTalk.counts(d[start ..< nl]) { out.append(.init(at: from + UInt64(start - d.startIndex), text: Substring(String(decoding: d[start ..< nl], as: UTF8.self)))) }
+            start = nl + 1
+        }
+        return out
     }
 }

@@ -73,6 +73,9 @@ struct LinkSnapshot: Codable, Equatable {
     var tasks: LinkTasks?
     /// Whether it adds up a year too. An older Mac would answer `wantDay("year")` with today.
     var givesYear: Bool?
+    /// The years it has anything of, newest first, this one among them. With them it also adds
+    /// up "year-2026" and "all". Nil from an older Mac.
+    var years: [Int]?
 
     var waiting: [LinkSession] { sessions.filter(\.waits) }
     var working: [LinkSession] { sessions.filter(\.works) }
@@ -99,6 +102,8 @@ struct LinkSession: Codable, Equatable, Identifiable, Hashable {
     var cost: Double?
     var todoDone: Int?
     var todoTotal: Int?
+    /// The step of its plan it is on, in its own words. Nil when it says none, and from an older Mac.
+    var step: String?
     var subagents: Int
     var collision: Bool
     var cloud: Bool
@@ -227,13 +232,20 @@ struct LinkTalk: Codable, Equatable {
         var kind: Kind
         var text: String
         /// For `tool`: "Read", "Run", "Edit"…
+        /// For `you`: `mid` when it was said while the agent was at work, and began no turn.
         var verb = ""
         var ts: Double?
+        static let mid = "mid"
+        /// What a command is for, in the agent's own words. Nil where it did not say, and from an older Mac.
+        var note: String?
     }
     var session: String
     var lines: [Line] = []
     /// Why there is nothing to read, in a person's words.
     var missing: String?
+    /// Where what was said before the first of `lines` ends: asked for with `LinkOldAsk`. 0 when
+    /// they begin the conversation; nil where it cannot be had, or from an older Mac.
+    var earlier: UInt64?
 }
 
 /// A recap, already added up by the Mac (`DayWrap`).
@@ -275,10 +287,31 @@ struct LinkDay: Codable, Equatable {
     var costSessions: Int?
     /// What the logs on the Mac say was used. Nil from an older Mac, and where nothing is known.
     var spend: LinkSpend?
-    /// For a year: where the record begins, when it begins later than the year.
+    /// For a year: where the record begins, when it begins later than the year. For all: always.
     var since: Double?
     /// For a year: days with any work on them.
     var activeDays: Int?
+    /// Before this the hours are only what old logs still knew; not before `end` where that is
+    /// so of all of it. Nil where AgentBar counted them, and from an older Mac.
+    var partlyUntil: Double?
+    /// Of anything longer than a day: the days something happened on, oldest first. Nil from an
+    /// older Mac. Empty days are left out.
+    var cells: [LinkCell]?
+}
+
+/// One day in the calendar. What is nil was not measured, or was nought.
+struct LinkCell: Codable, Equatable {
+    /// "2026-11-04", the Mac's.
+    var day: String
+    var seconds: Double?
+    var sessions: Int?
+    var prompts: Int?
+    var tokens: Int?
+    /// As in `LinkSpend.Part`.
+    var cost: Double?
+    var commits: Int?
+    /// What was worked on most.
+    var project: String?
 }
 
 /// Tokens, and dollars at the API's list prices where the model has one: an estimate, never

@@ -31,7 +31,7 @@
 // spelled literally inside a top-level function whose parameter is `$`.
 // Scripts/test/mod-test.sh holds that list to an allow-list.
 
-export const VERSION = "1.83.1";
+export const VERSION = "1.85.0";
 
 // ---- Limits (docs/protocol.md, "mods.d") ------------------------------------
 
@@ -422,7 +422,9 @@ async function takePrompt($) {
     await writeFile($);
     // A write already under way may carry the snapshot from before the receipt.
     schedule($);
-    $.prompt.submit({ text: p.text, asUser: true }).catch(() => {});
+    // Like one typed here: into the turn that runs, after the command it is on. Without it the
+    // words of somebody who wants to change what goes on would wait until it is all done.
+    $.prompt.submit({ text: p.text, asUser: true, wait: false }).catch(() => {});
   } finally {
     S.promptBusy = false;
   }

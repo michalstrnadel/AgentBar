@@ -20,6 +20,14 @@ enum AgentPorts {
         let port: Int
         /// The listening process's working directory; nil when unreadable.
         let cwd: String?
+        /// The program, as the kernel names it.
+        var name = ""
+    }
+
+    /// Servers a test run opens for itself: nobody is to look at them, and they are gone
+    /// before anybody could.
+    static func isTestRunner(_ name: String) -> Bool {
+        name == "xctest" || name.hasPrefix("swiftpm-testing") || name.hasSuffix("PackageTests")
     }
 
     /// What a session contributes to the match, without the rest of `Session`.
@@ -63,7 +71,7 @@ enum AgentPorts {
         let byPid = Dictionary(owners.filter { $0.pid > 0 }.map { ($0.pid, $0) },
                                uniquingKeysWith: { a, b in a.ts >= b.ts ? a : b })
         var out: [String: Set<Int>] = [:]
-        for l in listeners where plausible.contains(l.port) && !debuggers.contains(l.port) && !exclude.contains(l.pid) {
+        for l in listeners where plausible.contains(l.port) && !debuggers.contains(l.port) && !exclude.contains(l.pid) && !isTestRunner(l.name) {
             // The agent's own socket is not a dev server it started: OpenCode and
             // others serve their own UI or an IDE bridge on a port.
             if byPid[l.pid] != nil { continue }

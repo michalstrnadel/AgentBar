@@ -4,7 +4,7 @@ import Foundation
 /// Old conversations on this Mac, found by the words said in them or by their project, and
 /// read page by page. It reads the transcripts Claude Code and Codex already keep, when
 /// somebody asks and at no other time: there is no index and nothing is written. Of agents
-/// whose transcripts AgentBar cannot read there is what it noted itself, for a month: the
+/// whose transcripts AgentBar cannot read there is what it noted itself: the
 /// project and the last prompt (`HistoryStore`).
 ///
 /// Everything that leaves here has its secrets covered (`SecretMask`), and a search is
@@ -28,7 +28,7 @@ final class OldTalks {
             let own = AgentBarHome.isSandbox || PhoneHub.Prefs.testing
             let home = own ? AgentBarHome.url("home", isDirectory: true) : FileManager.default.homeDirectoryForCurrentUser
             return Places(claude: WeightReader.claudeRoots(home: home),
-                          codex: own ? home.appendingPathComponent(".codex") : WeightReader.codexHome(), history: { HistoryStore.read() })
+                          codex: own ? home.appendingPathComponent(".codex") : WeightReader.codexHome(), history: { HistoryStore.everything() })
         }
     }
 

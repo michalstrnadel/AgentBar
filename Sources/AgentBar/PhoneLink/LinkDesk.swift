@@ -133,6 +133,18 @@ struct LinkMac: Codable, Equatable {
     /// Why a page can only be shared with anyone who has the link, or nil.
     var mailBlock: String?
     var computers = LinkComputers()
+    // The rest is nil from an older Mac.
+    var cores: Int?
+    /// Of `cpu`, what macOS itself takes.
+    var system: Double?
+    var memoryUsed: Double?    // bytes
+    var memorySize: Double?
+    var pressure: LinkMachine.Memory.Pressure?
+    /// Bytes a second over its own network ports.
+    var netIn: Double?
+    var netOut: Double?
+    /// To empty on the battery, to full on the cable.
+    var batterySeconds: Double?
     /// Whether it answers `wantMachine`; nil from an older Mac, which does not know the word.
     var details: Bool?
 }

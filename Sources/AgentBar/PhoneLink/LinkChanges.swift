@@ -143,15 +143,16 @@ struct LinkTalkChange: Codable, Equatable {
     var session: String
     var lines: LinkShift<LinkTalk.Line>
     var missing: String?
+    var earlier: UInt64?
 
     init?(from old: LinkTalk, to new: LinkTalk) {
         guard old.session == new.session else { return nil }
-        session = new.session; missing = new.missing
+        session = new.session; missing = new.missing; earlier = new.earlier
         lines = LinkShift(from: old.lines, to: new.lines)
         guard applied(to: old) == new else { return nil }
     }
     func applied(to old: LinkTalk) -> LinkTalk? {
         guard old.session == session, let l = lines.applied(to: old.lines) else { return nil }
-        return LinkTalk(session: session, lines: l, missing: missing)
+        return LinkTalk(session: session, lines: l, missing: missing, earlier: earlier)
     }
 }

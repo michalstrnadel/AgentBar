@@ -2,9 +2,9 @@ import Foundation
 
 /// One line per day, kept for as long as a year-in-review needs: `days.jsonl`.
 ///
-/// `history.jsonl` and `decisions.jsonl` keep thirty days — long enough for "what
-/// did I do this sprint", and the right length for files that carry prompts and
-/// command lines. A year needs something else: the totals of each day, and nothing
+/// `history.jsonl` and `decisions.jsonl` hold thirty days and move the rest to the archive
+/// (`Archive`): they are read whole each time, and carry prompts and command lines. A year
+/// needs something else: the totals of each day, and nothing
 /// a stranger should not read. So the app writes one aggregate line per local day,
 /// once that day is over, from the same history and ledger Your Day reads:
 ///
@@ -23,9 +23,9 @@ import Foundation
 enum DayLog {
     static let fileURL = AgentBarHome.url("days.jsonl")
 
-    /// About two years and two months: a "this year" in late December and the whole
-    /// of the year before it, with room to spare.
-    static let maxDays = 800
+    /// A hundred years: every year stays there to look back on, at some 300 KB each. Only a
+    /// bound for a file that went wrong.
+    static let maxDays = 36_600
     /// 2 since a session's work counts on every day it worked. A line of version 1 has only
     /// the sessions that ended that day, and is worked out again while the journals reach it.
     static let version = 2
@@ -64,6 +64,9 @@ enum DayLog {
         /// Local midnight that began it.
         var start: TimeInterval
         var version = DayLog.version
+        /// Put together afterwards from what the agents themselves kept (`PastWork`). Its
+        /// prompts are all there; its hours are only those some agent still had a record of.
+        var fromLogs = false
         /// Those that ended this day, so a session that worked for a week is one, not seven.
         /// What was worked is counted on the day it was, whenever the session ended.
         var sessions = 0
@@ -101,7 +104,7 @@ enum DayLog {
         var longest: TimeInterval = 0
         var longestAgent = ""
 
-        var isEmpty: Bool { sessions == 0 && agentSeconds == 0 && answered == 0 && byRules == 0 && autoRefused == 0 }
+        var isEmpty: Bool { sessions == 0 && prompts == 0 && agentSeconds == 0 && answered == 0 && byRules == 0 && autoRefused == 0 }
     }
 
     // MARK: - Computing a day (pure)
@@ -278,6 +281,26 @@ enum DayLog {
 
     private static let lock = NSLock()
 
+    /// Adds days put together from old logs. One AgentBar counted itself is never touched;
+    /// one from logs gives way only to a fuller one. Returns what is in the file then.
+    @discardableResult
+    static func add(past: [Day], url: URL = DayLog.fileURL) -> [Day] {
+        lock.lock(); defer { lock.unlock() }
+        let old = read(url: url)
+        var byDay = Dictionary(old.map { ($0.day, $0) }, uniquingKeysWith: { _, b in b })
+        for d in past where !d.isEmpty {
+            guard let o = byDay[d.day] else { byDay[d.day] = d; continue }
+            guard o.fromLogs else { continue }
+            // A transcript may be gone by now, and a list of prompts longer.
+            var x = o.agentSeconds + 1 >= d.agentSeconds ? o : d
+            x.prompts = max(o.prompts, d.prompts); x.sessions = max(o.sessions, d.sessions)
+            byDay[d.day] = x
+        }
+        let all = byDay.values.sorted { $0.day < $1.day }
+        if all != old { write(all, url: url) }
+        return all
+    }
+
     /// Brings the file up to date from this Mac's journals and returns every day in
     /// it. Reads the transcripts of the sessions behind the days it computes — off
     /// the main queue. `transcripts` is injectable so tests read no home directory.
@@ -376,6 +399,7 @@ extension DayLog.Day {
             "longest": Int(longest.rounded()),
         ]
         if !longestAgent.isEmpty { o["longestAgent"] = longestAgent }
+        if fromLogs { o["from"] = "logs" }
         return o
     }
 
@@ -389,6 +413,7 @@ extension DayLog.Day {
         func secs(_ k: String) -> TimeInterval { TimeInterval(int(k)) }
         self.init(day: day, start: start)
         version = max(1, int("v"))
+        fromLogs = o["from"] as? String == "logs"
         sessions = int("sessions"); timed = int("timed"); failed = int("failed")
         prompts = int("prompts"); comebacks = int("comebacks")
         agentSeconds = secs("agentSeconds"); busySeconds = secs("busySeconds")

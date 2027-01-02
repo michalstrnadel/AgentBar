@@ -18,7 +18,9 @@ locks. All timestamps (`ts`) are Unix seconds.
   history.jsonl  one line per ended session     (writer: frontends only)
   decisions.jsonl one line per permission decision (writer: frontends only; hash-chained, see "The chain")
   decisions.verified.json  the macOS app's last check of the ledger's seals (writer: the app; reader: the CLI)
-  days.jsonl   one line per local day of totals, kept for the year (writer: the macOS app only)
+  days.jsonl   one line per local day of totals, kept for good (writer: the macOS app only)
+  commits.json  when you committed in the projects agents worked in: Unix seconds and the
+               repositories' roots, nothing else, kept for good (writer: the macOS app only; mode 0600)
   *.jsonl.lock   the journals' flock sidecars (see "Locking the journals"; never written to)
   history-seen.json  the CLI's previous tick, so one-shot commands can diff
   config-changes.json  the macOS installer's last settings writes, as diffs (writer: the app only; mode 0600)
@@ -478,8 +480,10 @@ Rules:
 - `decayed: true` means a frontend watchdog synthesized the ending rather than the
   agent reporting it. A reader that counts those as clean finishes is inventing
   outcomes.
-- Writers prune to **30 days** and a hard cap of **5000 records**, by an atomic
-  replace, and only under the journal lock (below) — as is every append.
+- Writers keep **30 days** and at most **5000 records** in the journal, by an atomic
+  replace, and only under the journal lock (below) — as is every append. What falls off
+  is first moved to the archive (next section), never dropped; a writer that cannot
+  write there MUST leave the journal as it is.
 - `spans` is the session's working time so far, carried whole on every line (the
   last line wins, so it must). `startedAt`–`endedAt` is how long the session was
   *open*; a reader that sums that as work counts a window left open all day as a
@@ -748,6 +752,18 @@ Exports carry the head, not the chain: the JSONL export's header line has a `cha
 object (`head`, `line`, `state`, `summary`, `verify`), and its rows are copies without
 `prev` or `mac`. The Trust Receipt prints the head as of the end of its period.
 
+## archive/ — what the journals no longer hold
+
+`history.jsonl`, `decisions.jsonl`, `usage-history.jsonl` and `awake.jsonl` are read
+whole, often, so they stay short. A line that falls off is appended, byte for byte, to
+`archive/<journal>-<year>.jsonl` (the year of the line; folder 0700, files 0600). A
+crash between the two writes can move a line twice: a reader MUST drop repeats.
+
+`keep.json` holds how long the archive reaches: `{"days": 365}`, at least 30. No file, or
+no number in it, means everything, which is the default. Only the person sets it. It
+never touches `days.jsonl`, `cost.json` or `commits.json`. `agentbar forget` also empties
+the decisions in the archive.
+
 ## days.jsonl — a year of days, as totals
 
 `history.jsonl` and `decisions.jsonl` keep thirty days, the right length for files
@@ -792,7 +808,7 @@ calendar day**, computed from those two journals the same way Your Day reads the
   `costSeconds` are present only when a session carried `costUsd`: the summed cost
   and the working seconds of exactly those sessions. Absent means *not measured*.
 - **The last line for a `day` wins**; there is one per day in practice. The file is
-  rewritten by an atomic replace, keeps at most 800 days, and has no lock: only the
+  rewritten by an atomic replace, drops no day, and has no lock: only the
   macOS app writes it.
 - A day is written only once the journals cover it **whole** — the first midnight
   after their thirty days began — and only if something happened in it. Today and
@@ -804,6 +820,12 @@ calendar day**, computed from those two journals the same way Your Day reads the
   file begins where this Mac's record began, and a reader MUST say so rather than
   present a short record as a whole year: AgentBar Wrapped prints "since 14 Oct"
   in its header when its first line is later than 1 January.
+- **`"from": "logs"`** marks a day from before AgentBar counted, rebuilt from the agents'
+  own logs: its prompts, conversations and projects are whole as far as those logs go,
+  its hours only what a transcript that still exists says, and nothing in it is
+  estimated. Such a line never replaces one without the key, and a reader MUST say that
+  its hours are not all there were. `past.json` (0600) is the importer's own book: when
+  it last looked, and the folders agents worked in.
 - Losing the file loses the past and nothing else; the next refresh back-fills
   whatever the journals still hold. The Linux CLI neither writes nor reads it.
 
@@ -1022,9 +1044,15 @@ types in `LinkDesk.swift`. What the types do not say:
 - `wantMac` is answered with `mac` at once and then every 5 seconds until 15 have passed since
   the last `wantMac`. A page that stays open asks again every 10; one that closes just stops.
   A dev server's `title` comes with the answer after the one that first names its port.
+- `session.step` is the step of its plan an agent is on, in its own words; absent when it says none.
 - `wantDay(range)` is answered once with `day`: "today", "week" (the last seven days), "month"
   (the last thirty) and, where the snapshot has `givesYear`, "year" and "yesterday". A Mac
-  without `givesYear` answers an unknown range with today, so a phone does not ask it. `spend`
+  without `givesYear` answers an unknown range with today, so a phone does not ask it. The same
+  holds for `snapshot.years`, the years there is a record of, newest first and this one always:
+  with it a phone may ask for "year-2026", a year that is over, and "all", everything so far,
+  whose `bins` are its months, the last one now. Anything longer than a day may carry `cells`,
+  the days something happened on with their hours, sessions, prompts, tokens, cost, commits and
+  main project; a day left out was empty. `spend`
   is what the logs say was used: whole cents at API list prices, `unpriced` for the tokens no
   known price covers, and `bins` (days, or months of a year), `models`, `projects` and `agents`,
   each of which adds up to `all`. It is absent from an older Mac. A year has no files, lines or

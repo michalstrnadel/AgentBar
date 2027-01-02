@@ -88,7 +88,7 @@ const decisionsFile = path.join(base, "decisions.jsonl");
 const rulesFile = path.join(base, "rules.json");
 const seenFile = path.join(base, "history-seen.json");
 const PRESENCE_TTL = 60; // seconds a heartbeat stays valid (hooks use the same value)
-const HISTORY_MAX_AGE = 30 * 86400; // long enough for a sprint, short enough to stay a file
+const HISTORY_MAX_AGE = 30 * 86400; // the journal's own; older lines move to archive/
 const HISTORY_MAX = 5000;
 
 // The clock, in one place. `AGENTBAR_NOW` (epoch seconds) pins it, which exists
@@ -438,6 +438,27 @@ function printHistory(argv, json) {
   console.log("\n" + parts.join(" · "));
 }
 
+// What falls off history.jsonl is moved to archive/history-<year>.jsonl, not deleted
+// (docs/protocol.md, "The archive"). keep.json says when the person wants less than
+// everything. False when it could not be written: then the journal keeps the lines.
+const archiveDir = path.join(base, "archive");
+function archive(name, rows, at) {
+  try {
+    const days = Number((readJSON(path.join(base, "keep.json")) || {}).days);
+    const edge = days > 0 ? now() - Math.max(30, days) * 86400 : -Infinity;
+    const byYear = new Map();
+    for (const r of rows) {
+      if (!(at(r) >= edge)) continue;
+      const y = String(new Date(at(r) * 1000).getUTCFullYear()).padStart(4, "0");
+      byYear.set(y, (byYear.get(y) || "") + JSON.stringify(r) + "\n");
+    }
+    if (!byYear.size) return true;
+    fs.mkdirSync(archiveDir, { recursive: true, mode: 0o700 });
+    for (const [y, text] of byYear) fs.appendFileSync(path.join(archiveDir, `${name}-${y}.jsonl`), text, { mode: 0o600 });
+    return true;
+  } catch { return false; }
+}
+
 // Only under the journal lock — see withJournalLock.
 function pruneHistoryLocked() {
   try {
@@ -449,6 +470,8 @@ function pruneHistoryLocked() {
     let lines = 0;
     try { lines = fs.readFileSync(historyFile, "utf8").split("\n").filter((l) => l.trim()).length; } catch {}
     if (kept.length === lines) return;
+    const stay = new Set(kept);
+    if (!archive("history", all.filter((r) => !stay.has(r)), (r) => r.endedAt || 0)) return;
     const t = historyFile + "." + process.pid + ".tmp";
     fs.writeFileSync(t, kept.length ? kept.map((r) => JSON.stringify(r)).join("\n") + "\n" : "");
     fs.renameSync(t, historyFile);
@@ -1448,7 +1471,14 @@ function printRules(json) {
 // Empties the ledger. Deliberately not "prune": this is the answer to "I would
 // rather not keep that", so it removes everything and says how much it removed.
 function forget() {
-  const n = readDecisions().length;
+  let n = readDecisions().length;
+  // The older ones, moved out of the way of the journal: forgotten with it.
+  let old = []; try { old = fs.readdirSync(archiveDir).filter((f) => /^decisions-\d+\.jsonl$/.test(f)); } catch {}
+  for (const f of old) {
+    const p = path.join(archiveDir, f);
+    try { const k = fs.readFileSync(p, "utf8").split("\n").filter((l) => l.trim()).length; fs.rmSync(p); n += k; }
+    catch (e) { console.error(`Could not remove ${p}: ${e.message}`); process.exitCode = 1; }
+  }
   // Locked like a prune, so a row the app is appending lands before the removal
   // or after it, and is never half of either. What is left is one line that keeps
   // no decision: a checkpoint saying the record was emptied, when, of how many

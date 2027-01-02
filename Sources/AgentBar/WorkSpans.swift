@@ -316,6 +316,14 @@ enum WorkSpans {
         return entry.scan.result
     }
 
+    /// The same from one file, read once and not remembered: for old ones, which nobody
+    /// asks for twice (`PastWork`).
+    static func claude(file: URL) -> Read {
+        var scan = ClaudeScan()
+        _ = CostLedger.lines(in: file, from: 0) { l in l.withUnsafeBytes { scan.feed($0) } }
+        return scan.result
+    }
+
     // MARK: - Shared
 
     /// Sorted, with overlapping or nearly touching stretches made one.

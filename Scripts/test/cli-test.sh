@@ -95,6 +95,19 @@ seed_session h6 tool $$
 seed_session h6 done $$
 "$CLI" status >/dev/null 2>&1
 check "a CLI line keeps the app's cost" '[ "$(tail -1 "$HOME/.agentbar/history.jsonl" | grep -c "\"costUsd\":4.25")" = 1 ]'
+# What falls off the journal is moved, never deleted, unless the person wants less kept.
+fresh_home
+mkdir -p "$HOME/.agentbar"
+printf '{"agent":"claude","sessionId":"h7","state":"done","startedAt":1,"endedAt":2}\n' > "$HOME/.agentbar/history.jsonl"
+seed_session h8 tool $$; "$CLI" status >/dev/null 2>&1; seed_session h8 done $$; "$CLI" status >/dev/null 2>&1
+ARCH="$HOME/.agentbar/archive"
+check "an old line moves to the archive"    'grep -q "\"sessionId\":\"h7\"" "$ARCH/history-1970.jsonl"'
+check "the archive is the person's alone"   '[ "$(ls -ld "$ARCH" | cut -c1-10)" = "drwx------" ] && [ "$(ls -l "$ARCH/history-1970.jsonl" | cut -c1-10)" = "-rw-------" ]'
+fresh_home
+mkdir -p "$HOME/.agentbar"; echo '{"days":90}' > "$HOME/.agentbar/keep.json"
+printf '{"agent":"claude","sessionId":"h7","state":"done","startedAt":1,"endedAt":2}\n' > "$HOME/.agentbar/history.jsonl"
+seed_session h8 tool $$; "$CLI" status >/dev/null 2>&1; seed_session h8 done $$; "$CLI" status >/dev/null 2>&1
+check "less is kept where that was asked"   '[ ! -e "$HOME/.agentbar/archive" ] && ! grep -q h7 "$HOME/.agentbar/history.jsonl"'
 # Crossed paths (Flyby): two live sessions on one file minutes apart say so on the
 # row; a third on another file does not.
 fresh_home
@@ -513,9 +526,12 @@ check "an edited row breaks the chain (1)"  '[ "$RC" = "1" ]'
 check "and verify names the line after it" 'echo "$OUT" | grep -q "Broken at line 2"'
 cp "$TESTROOT/ledger-copy" "$LEDGER"; rm -f "$LEDGER.bak"
 
-check "forget empties the ledger"           '"$CLI" forget | grep -q "Forgot 2 decisions" && [ -z "$("$CLI" approvals --export --format jsonl | sed 1d)" ]'
+# Older decisions, moved to the archive, are forgotten with the rest.
+mkdir -p "$HOME/.agentbar/archive"; printf '{"id":"old"}\n{"id":"older"}\n' > "$HOME/.agentbar/archive/decisions-2026.jsonl"; printf '{"sessionId":"stays"}\n' > "$HOME/.agentbar/archive/history-2026.jsonl"
+check "forget empties the ledger"           '"$CLI" forget | grep -q "Forgot 4 decisions" && [ -z "$("$CLI" approvals --export --format jsonl | sed 1d)" ]'
+check "forget empties its archive only"     '[ ! -e "$HOME/.agentbar/archive/decisions-2026.jsonl" ] && [ -s "$HOME/.agentbar/archive/history-2026.jsonl" ]'
 # …and leaves one line that says so, linked to nothing and keeping no decision.
-check "forget leaves only its checkpoint"   '[ "$(wc -l < "$LEDGER" | tr -d " ")" = "1" ] && grep -q "\"reason\":\"forget\"" "$LEDGER" && grep -q "\"dropped\":2" "$LEDGER"'
+check "forget leaves only its checkpoint"   '[ "$(wc -l < "$LEDGER" | tr -d " ")" = "1" ] && grep -q "\"reason\":\"forget\"" "$LEDGER" && grep -q "\"dropped\":4" "$LEDGER"'
 OUT="$("$CLI" ledger verify)"
 check "verify reports the emptying"        'echo "$OUT" | grep -q "emptied by agentbar forget"'
 

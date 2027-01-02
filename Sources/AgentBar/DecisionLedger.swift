@@ -33,7 +33,8 @@ final class DecisionLedger {
 
     static let fileURL = AgentBarHome.url("decisions.jsonl")
 
-    /// The same span and ceiling `history.jsonl` keeps, for the same reasons.
+    /// The same span and ceiling `history.jsonl` keeps, for the same reasons. What goes
+    /// beyond them is moved to the archive, not deleted (`Archive`).
     static let maxAge: TimeInterval = 30 * 86_400
     static let maxRecords = 5_000
 
@@ -768,6 +769,12 @@ final class DecisionLedger {
         return all(url: url).filter { $0.event.isEmpty }
     }
 
+    /// The archive and the journal together: every decision there is a record of.
+    static func everything(url: URL = DecisionLedger.fileURL) -> [Record] {
+        (Archive.lines(of: url).compactMap { Record(jsonLine: String(decoding: $0, as: UTF8.self)) }.filter { $0.event.isEmpty } + read(url: url))
+            .enumerated().sorted { ($0.element.ts, $0.offset) < ($1.element.ts, $1.offset) }.map(\.element)
+    }
+
     /// Every row that parses, decisions and events alike, oldest first.
     static func all(url: URL = DecisionLedger.fileURL) -> [Record] {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
@@ -893,6 +900,10 @@ final class DecisionLedger {
         // Back in file order: the two ceilings choose what stays, not where it sits.
         let kept = (own + claude).sorted { $0.offset < $1.offset }.map(\.element)
         guard kept.count != all.count else { return }
+        let stay = Set(kept.map(\.line)), bytes = Dictionary(lines.map { ($0.number, $0.bytes) }, uniquingKeysWith: { a, _ in a })
+        // Word for word, with the seal each had. What could not be put away stays.
+        guard Archive.add(all.filter { !stay.contains($0.line) }.compactMap { r in bytes[r.line].map { .init(ts: r.record.ts, bytes: $0) } },
+                          of: url, now: now) else { return }
         // Linked again from a checkpoint that names what went and how the record
         // stood before it did (`LedgerSeal.pruned`), so a pruned file still verifies.
         let out = seal.pruned(old: data, unread: unread,
