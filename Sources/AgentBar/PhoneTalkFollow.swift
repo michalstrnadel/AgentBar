@@ -7,6 +7,8 @@ final class PhoneTalkFollow {
     private let find: () -> Session?
     private let send: (LinkTalk) -> Void
     private let locate: (Session) -> URL?
+    /// Whether older pages may be asked for.
+    private let older: () -> Bool
     private var timer: Timer?
     private var last: LinkTalk?
     private var busy = false
@@ -23,8 +25,8 @@ final class PhoneTalkFollow {
     }
 
     init(session: String, find: @escaping () -> Session?, locate: @escaping (Session) -> URL? = PhoneTalkFollow.transcript,
-         send: @escaping (LinkTalk) -> Void) {
-        self.session = session; self.find = find; self.locate = locate; self.send = send
+         older: @escaping () -> Bool = { PhoneFind.allowed() }, send: @escaping (LinkTalk) -> Void) {
+        self.session = session; self.find = find; self.locate = locate; self.older = older; self.send = send
     }
 
     func start() {
@@ -75,7 +77,7 @@ final class PhoneTalkFollow {
         if window?.grew(url) != true { window = TalkWindow(url, codex: s.agentID == "codex") }
         guard let window else { return nil }
         // Older pages are read like any old conversation, behind the same switch.
-        return (window.lines, PhoneFind.allowed() ? window.earlier : nil)
+        return (window.lines, older() ? window.earlier : nil)
     }
 }
 

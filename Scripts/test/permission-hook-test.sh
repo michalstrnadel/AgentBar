@@ -11,6 +11,10 @@ NODE="${NODE:-node}"
 # check, contract, fresh_home, wait_req, ANSWER_TIMEOUT, $TESTROOT and summary.
 . Scripts/test/lib/harness.sh
 
+# An answer lands whole, as every frontend writes it: the hook polls, and a file that is
+# still empty reads as junk.
+answer() { cat > "$HOME/.agentbar/answer.tmp" && mv "$HOME/.agentbar/answer.tmp" "$HOME/.agentbar/answers.d/$REQ"; }
+
 EVENT='{"session_id":"testsess","prompt_id":"p1","tool_name":"Bash","tool_input":{"command":"git push origin main"},"permission_suggestions":[{"type":"rule","rule":"Bash(git push:*)"}]}'
 
 # 1. allow round-trip
@@ -21,7 +25,7 @@ wait_req
 check "request file written"        '[ -n "$REQ" ]'
 check "request carries display"     'grep -q "Bash: git push origin main" "$HOME/.agentbar/requests.d/$REQ"'
 check "state flipped to permission" 'grep -q "\"state\":\"permission\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 check "allow decision on stdout"    'grep -q "\"behavior\":\"allow\"" "$HOME/out.json"'
 check "request cleaned up"          '[ ! -e "$HOME/.agentbar/requests.d/$REQ" ]'
@@ -36,7 +40,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "multiedit context carries the rest" 'grep -q "\"rest\":\[{\"old\":\"c\",\"new\":\"d\"}\]" "$HOME/.agentbar/requests.d/$REQ" && grep -q "\"all\":true" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 fresh_home
 printf 'one\ntwo\nthree\n' > "$HOME/existing.txt"
@@ -45,7 +49,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "write over a file says how long it was" 'grep -q "\"lines\":2,\"exists\":true,\"oldLines\":3" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 fresh_home
 W_EVENT='{"session_id":"testsess","prompt_id":"p1g","tool_name":"Write","tool_input":{"file_path":"'"$HOME"'/new.txt","content":"x"}}'
@@ -53,7 +57,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "write of a new file says so" 'grep -q "\"lines\":1,\"exists\":false" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 1b. the agent's own description rides along in the bash context; none, none written
@@ -63,14 +67,14 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "bash context carries description" 'grep -q "\"description\":\"Run the test suite\"" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
 check "no description, none invented" '! grep -q "\"description\"" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 2. deny round-trip
@@ -78,7 +82,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 check "deny decision on stdout"     'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 # The request is gone with the hook, and a denied tool fires no PostToolUse: the
@@ -93,7 +97,7 @@ printf '{"sessionId":"testsess","agent":"claude","state":"tool","label":"Running
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 check "allow: row back to the tool"  'grep -q "\"state\":\"tool\"" "$HOME/.agentbar/state.d/testsess.json" && grep -q "\"label\":\"Running command\"" "$HOME/.agentbar/state.d/testsess.json"'
 check "allow: other fields kept"     'grep -q "\"cwd\":\"/tmp/proj\"" "$HOME/.agentbar/state.d/testsess.json"'
@@ -105,7 +109,7 @@ hookpid=$!
 wait_req
 printf '{"sessionId":"testsess","agent":"claude","state":"done","label":"Finished","ts":2}' \
   > "$HOME/.agentbar/state.d/testsess.json"
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 check "deny: newer state not clobbered" 'grep -q "\"state\":\"done\"" "$HOME/.agentbar/state.d/testsess.json"'
 
@@ -114,7 +118,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(git push:*)"}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(git push:*)"}}' | answer
 wait "$hookpid"
 check "always returns allow"        'grep -q "\"behavior\":\"allow\"" "$HOME/out.json"'
 check "always carries the rule"     'grep -q "git push:" "$HOME/out.json"'
@@ -124,7 +128,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"defer"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"defer"}' | answer
 wait "$hookpid"
 check "defer produces no output"    '[ ! -s "$HOME/out.json" ]'
 
@@ -175,7 +179,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"always","rule":{"rule":"Bash(git push:*)","type":"rule"}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"always","rule":{"rule":"Bash(git push:*)","type":"rule"}}' | answer
 wait "$hookpid"
 check "reordered rule keys still accepted" 'grep -q "updatedPermissions" "$HOME/out.json"'
 
@@ -184,7 +188,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(*)"}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(*)"}}' | answer
 wait "$hookpid"
 check "forged rule downgrades to plain allow" \
   'grep -q "\"behavior\":\"allow\"" "$HOME/out.json" && ! grep -q "updatedPermissions" "$HOME/out.json"'
@@ -203,7 +207,7 @@ check "request carries the cwd"      'grep -q "\"cwd\":\"/tmp/proj\"" "$HOME/.ag
 # The file an edit names, as its own field: toolInputPretty is cut at 4 KB and a
 # cut is not JSON, so a large edit's path could not be read back out of it.
 check "request carries the file"     'grep -q "\"filePath\":\"/tmp/proj/Sources/App/File.swift\"" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 11a. A host that sends no cwd leaves the field OUT rather than empty. An empty
@@ -216,7 +220,7 @@ hookpid=$!
 wait_req
 check "no cwd: the field is absent"  '! grep -q "\"cwd\"" "$HOME/.agentbar/requests.d/$REQ"'
 check "no file: the field is absent" '! grep -q "\"filePath\"" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 12. AskUserQuestion with no decodable options -> "question" state, immediate
@@ -241,7 +245,7 @@ check "question: request written"    '[ -n "$REQ" ]'
 check "question: context kind"       'grep -q "\"kind\":\"question\"" "$HOME/.agentbar/requests.d/$REQ"'
 check "question: options carried"    'grep -q "\"label\":\"Blue\"" "$HOME/.agentbar/requests.d/$REQ"'
 check "question: state flipped"      'grep -q "\"state\":\"question\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"answer","answers":[["Blue"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Blue"]]}' | answer
 wait "$hookpid"
 check "question: deny decision out"  'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 check "question: message has answer" 'grep -q "User answered \\\\\"Blue\\\\\"" "$HOME/out.json"'
@@ -254,7 +258,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["Green"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Green"]]}' | answer
 wait "$hookpid"
 check "forged answer: silent"        '[ ! -s "$HOME/out.json" ]'
 check "forged answer: state stays"   'grep -q "\"state\":\"question\"" "$HOME/.agentbar/state.d/testsess.json"'
@@ -264,14 +268,14 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[[]],"words":["Neither,\\n use teal"]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[[]],"words":["Neither,\\n use teal"]}' | answer
 wait "$hookpid"
 check "own words: reach the model"   'grep -q "User answered \\\\\"Neither, use teal\\\\\"" "$HOME/out.json"'
 fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["Red"]],"words":["and teal"]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Red"]],"words":["and teal"]}' | answer
 wait "$hookpid"
 check "own words: not beside a single choice" '[ ! -s "$HOME/out.json" ]'
 
@@ -282,7 +286,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "edit: its lines"              'grep -q "\"at\":\[3,0\]" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 12c. multiSelect + two questions -> enumerated message, one line per question
@@ -291,7 +295,7 @@ QM_EVENT='{"session_id":"testsess","prompt_id":"p5","tool_name":"AskUserQuestion
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QM_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["API","DB"],["Yes"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["API","DB"],["Yes"]]}' | answer
 wait "$hookpid"
 check "multi: deny decision out"     'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 check "multi: first answer listed"   'grep -q "Layers: API, DB" "$HOME/out.json"'
@@ -302,7 +306,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["Red","Blue"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Red","Blue"]]}' | answer
 wait "$hookpid"
 check "overfull answer: silent"      '[ ! -s "$HOME/out.json" ]'
 
@@ -311,7 +315,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"defer"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"defer"}' | answer
 wait "$hookpid"
 check "question defer: silent"       '[ ! -s "$HOME/out.json" ]'
 
@@ -321,11 +325,11 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=10 "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 sleep 1
 check "legacy verb: swallowed"        '[ ! -e "$HOME/.agentbar/answers.d/$REQ" ]'
 check "legacy verb: still waiting"    'kill -0 "$hookpid" 2>/dev/null && [ -e "$HOME/.agentbar/requests.d/$REQ" ]'
-printf '{"behavior":"answer","answers":[["Red"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Red"]]}' | answer
 wait "$hookpid"
 check "legacy verb: real answer lands" 'grep -q "User answered \\\\\"Red\\\\\"" "$HOME/out.json"'
 
@@ -340,7 +344,7 @@ hookpid=$!
 wait_req
 sleep 1
 check "stale answer: not consumed"    'kill -0 "$hookpid" 2>/dev/null && [ ! -s "$HOME/out.json" ]'
-printf '{"behavior":"answer","answers":[["Blue"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Blue"]]}' | answer
 wait "$hookpid"
 check "stale answer: fresh one lands" 'grep -q "User answered \\\\\"Blue\\\\\"" "$HOME/out.json"'
 
@@ -721,7 +725,7 @@ hookpid=$!
 wait_req
 check "permission: task fields survive" \
   'grep -q "\"prompt\":\"fix the auth bug\"" "$HOME/.agentbar/state.d/testsess.json" && grep -q "\"started_at\":2222" "$HOME/.agentbar/state.d/testsess.json" && grep -q "\"model\":\"claude-opus-5\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # 18. ExitPlanMode -> plan context carried whole; deny = keep-planning message.
@@ -737,7 +741,7 @@ check "plan: context kind"          'grep -q "\"kind\":\"plan\"" "$HOME/.agentba
 check "plan: markdown carried"      'grep -q "Edit \`auth.ts\`" "$HOME/.agentbar/requests.d/$REQ"'
 check "plan: display line"          'grep -q "Plan ready for review" "$HOME/.agentbar/requests.d/$REQ"'
 check "plan: state is permission"   'grep -q "\"state\":\"permission\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 check "plan: deny -> deny decision" 'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 check "plan: keep-planning message" 'grep -q "keep planning" "$HOME/out.json"'
@@ -749,7 +753,7 @@ start=$(date +%s)
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=3 "$NODE" "$HOOK" <<<"$PLAN_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"; end=$(date +%s)
 check "plan: allow swallowed"       '[ ! -s "$HOME/out.json" ]'
 check "plan: waited out the clock"  '[ $((end-start)) -ge 2 ]'
@@ -900,7 +904,7 @@ r.update({"toolName": "Bash", "display": "Bash: echo successor", "hookPid": 9999
 json.dump(r, open(p, "w"))
 PYEOF
 # The answer now belongs to the successor; the lingering hook must not eat it.
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$lingering"
 check "successor request survives"  '[ -e "$HOME/.agentbar/requests.d/$REQ" ]'
 check "successor answer survives"   '[ -e "$HOME/.agentbar/answers.d/$REQ" ]'
@@ -913,11 +917,11 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=10 "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow","hookPid":999999}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow","hookPid":999999}' | answer
 sleep 1
 check "foreign hookPid: swallowed, still waiting" \
   '[ ! -e "$HOME/.agentbar/answers.d/$REQ" ] && kill -0 "$hookpid" 2>/dev/null'
-printf '{"behavior":"allow","hookPid":%s}' "$hookpid" > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow","hookPid":%s}' "$hookpid" | answer
 wait "$hookpid"
 check "own hookPid: answer lands"   'grep -q "\"behavior\":\"allow\"" "$HOME/out.json"'
 
@@ -944,7 +948,7 @@ hookpid=$!
 wait_req
 check "pretty cut: utf16-clean" \
   'python3 -c "import json,sys;json.load(open(sys.argv[1]))[\"toolInputPretty\"].encode(\"utf-8\")" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 
@@ -961,10 +965,10 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=10 "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["Red"]],"hookPid":999999}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Red"]],"hookPid":999999}' | answer
 sleep 1
 check "question: foreign hookPid swallowed" '[ ! -e "$HOME/.agentbar/answers.d/$REQ" ] && kill -0 "$hookpid" 2>/dev/null && grep -q "\"state\":\"question\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"answer","answers":[["Blue"]],"hookPid":%s}' "$hookpid" > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["Blue"]],"hookPid":%s}' "$hookpid" | answer
 wait "$hookpid"
 check "question: own hookPid answer lands"  'grep -q "User answered \\\\\"Blue\\\\\"" "$HOME/out.json"'
 
@@ -973,7 +977,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=6 "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf 'not json at all' > "$HOME/.agentbar/answers.d/$REQ"
+printf 'not json at all' | answer
 wait "$hookpid"
 check "junk answer: silent defer"        '[ ! -s "$HOME/out.json" ]'
 check "junk answer: request cleaned"     '[ ! -e "$HOME/.agentbar/requests.d/$REQ" ]'
@@ -995,7 +999,7 @@ check "copilot: camelCase payload decoded" 'grep -q "Bash: echo hello-agentbar" 
 check "copilot: request names the agent"   'grep -q "\"agent\":\"copilot\"" "$HOME/.agentbar/requests.d/$REQ"'
 check "copilot: session id from sessionId" '[ -f "$HOME/.agentbar/state.d/copsess.json" ]'
 check "copilot: state row is copilot"      'grep -q "\"agent\":\"copilot\"" "$HOME/.agentbar/state.d/copsess.json"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 # Bare {behavior}, NOT Claude's hookSpecificOutput wrapper.
 check "copilot: bare allow on stdout"      '[ "$(cat "$HOME/out.json")" = "{\"behavior\":\"allow\"}" ]'
@@ -1005,7 +1009,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_AGENT=copilot AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TI
   "$NODE" "$HOOK" <<<"$COPILOT_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 check "copilot: bare deny on stdout"       '[ "$(cat "$HOME/out.json")" = "{\"behavior\":\"deny\"}" ]'
 
@@ -1018,7 +1022,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_AGENT=copilot AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TI
   "$NODE" "$HOOK" <<<"$COPILOT_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(echo:*)"}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(echo:*)"}}' | answer
 wait "$hookpid"
 check "copilot: always is a one-shot allow" '[ "$(cat "$HOME/out.json")" = "{\"behavior\":\"allow\"}" ]'
 
@@ -1045,7 +1049,7 @@ hookpid=$!
 wait_req
 check "copilot: unmapped tool keeps its id" 'grep -q "\"toolName\":\"view\"" "$HOME/.agentbar/requests.d/$REQ"'
 check "copilot: unmapped tool still reads"  'grep -q "view: /tmp/x/README.md" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 
 # And the Claude dialect must be untouched by all of the above: still wrapped.
@@ -1053,7 +1057,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 check "claude: still wrapped in hookSpecificOutput" 'grep -q "hookSpecificOutput" "$HOME/out.json"'
 check "claude: still files under claude"   'grep -q "\"agent\":\"claude\"" "$HOME/.agentbar/state.d/testsess.json"'
@@ -1078,7 +1082,7 @@ check "codex: carries the command"     'grep -q "Bash: git push origin main" "$H
 check "codex: carries its cwd"         'grep -q "\"cwd\":\"/repo\"" "$HOME/.agentbar/requests.d/$REQ"'
 # No suggestion channel upstream, so the frontend must not offer an Always.
 check "codex: no rule suggestion"      'grep -q "\"ruleSuggestion\":null" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 check "codex: allow in claude envelope" 'grep -q "\"hookEventName\":\"PermissionRequest\"" "$HOME/out.json" && grep -q "\"behavior\":\"allow\"" "$HOME/out.json"'
 check "codex: request cleaned up"      '[ ! -e "$HOME/.agentbar/requests.d/$REQ" ]'
@@ -1087,7 +1091,7 @@ fresh_home
 env "${CODEX_ENV[@]}" AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$CODEX_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny"}' | answer
 wait "$hookpid"
 check "codex: deny answered"           'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 
@@ -1096,7 +1100,7 @@ fresh_home
 env "${CODEX_ENV[@]}" AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$CODEX_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(git push:*)"}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"always","rule":{"type":"rule","rule":"Bash(git push:*)"}}' | answer
 wait "$hookpid"
 check "codex: always degrades to allow" 'grep -q "\"behavior\":\"allow\"" "$HOME/out.json" && ! grep -q "updatedPermissions" "$HOME/out.json"'
 
@@ -1121,7 +1125,7 @@ hookpid=$!
 wait_req
 check "claude: name still unprefixed"  '[ "$REQ" = "testsess-p1.json" ]'
 check "claude: row still unprefixed"   '[ -f "$HOME/.agentbar/state.d/testsess.json" ]'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 check "claude: still wrapped as before" 'grep -q "hookSpecificOutput" "$HOME/out.json"'
 
@@ -1165,7 +1169,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf 'junk not json' > "$HOME/.agentbar/answers.d/$REQ"
+printf 'junk not json' | answer
 wait "$hookpid"
 contract "F7 junk answer"          '[ ! -s "$HOME/out.json" ]'
 
@@ -1173,7 +1177,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"defer"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"defer"}' | answer
 wait "$hookpid"
 contract "F8 defer"                '[ ! -s "$HOME/out.json" ]'
 
@@ -1181,10 +1185,10 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"allow","hookPid":999999}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow","hookPid":999999}' | answer
 sleep 1
 contract "F9 another hook's answer" 'kill -0 "$hookpid" 2>/dev/null && [ ! -s "$HOME/out.json" ]'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 
 fresh_home
@@ -1198,7 +1202,7 @@ d = json.load(open(f))
 d["hookPid"] = 999999          # a successor claimed it
 json.dump(d, open(f, "w"))
 PY
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 contract "F10 request is not ours" '[ ! -s "$HOME/out.json" ]'
 
@@ -1259,7 +1263,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$QO_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"answer","answers":[["NotAnOption"]]}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"answer","answers":[["NotAnOption"]]}' | answer
 wait "$hookpid"
 contract "F14 an answer nobody offered" '[ ! -s "$HOME/out.json" ]'
 
@@ -1290,7 +1294,7 @@ hookpid=$!
 wait_req
 check "codex: the row names itself"    'grep -q "\"sessionId\":\"codex-cdx1\"" "$HOME/.agentbar/state.d/codex-cdx1.json"'
 check "codex: and the request agrees"  'grep -q "\"sessionId\":\"codex-cdx1\"" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 
 # An agent with no prefix is byte-unchanged: the id is the id.
@@ -1299,7 +1303,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 check "claude: the row still names itself" 'grep -q "\"sessionId\":\"testsess\"" "$HOME/.agentbar/state.d/testsess.json"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 
 # --- 32. Payloads nobody sane would send ---------------------------------------
@@ -1428,7 +1432,7 @@ wait_req
 check "a request with a lone surrogate is readable" \
   'utf8_clean "$HOME/.agentbar/requests.d"'
 check "and it still carries the command" 'grep -q "echo" "$HOME/.agentbar/requests.d/$REQ"'
-printf '{"behavior":"allow"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"allow"}' | answer
 wait "$hookpid"
 
 # Deny with a note: the one channel that steers rather than stops. The note goes
@@ -1438,7 +1442,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":"use pnpm here,\\nnot npm"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"use pnpm here,\\nnot npm"}' | answer
 wait "$hookpid"
 check "note: still a deny"              'grep -q "\"behavior\":\"deny\"" "$HOME/out.json"'
 check "note: carried as the message"    'grep -q "said: \\\\\"use pnpm here, not npm\\\\\"" "$HOME/out.json"'
@@ -1448,7 +1452,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":"   "}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"   "}' | answer
 wait "$hookpid"
 check "note: blank note = bare deny"    '! grep -q "message" "$HOME/out.json"'
 
@@ -1456,7 +1460,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":{"x":1}}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":{"x":1}}' | answer
 wait "$hookpid"
 check "note: non-string note = bare deny" '! grep -q "message" "$HOME/out.json"'
 
@@ -1465,7 +1469,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <
 hookpid=$!
 wait_req
 LONG="$(printf 'x%.0s' $(seq 900))"
-printf '{"behavior":"deny","message":"%s"}' "$LONG" > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"%s"}' "$LONG" | answer
 wait "$hookpid"
 # The ellipsis has to be there AND the run of x before it has to be short: either
 # alone passes with no cap at all (no "…" left grep empty, and empty counted as 0).
@@ -1480,7 +1484,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":"stop \\ud83d here"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"stop \\ud83d here"}' | answer
 wait "$hookpid"
 check "note: a lone surrogate is dropped" '! grep -qi "ud83d" "$HOME/out.json" && grep -q "stop here" "$HOME/out.json"'
 
@@ -1489,7 +1493,7 @@ fresh_home
 AGENTBAR_FORCE_APP=1 AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TIMEOUT "$NODE" "$HOOK" <<<"$PLAN_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":"split step 2 into two commits"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"split step 2 into two commits"}' | answer
 wait "$hookpid"
 check "plan note: keeps planning"       'grep -q "keep planning" "$HOME/out.json"'
 check "plan note: feedback carried"     'grep -q "split step 2 into two commits" "$HOME/out.json"'
@@ -1500,7 +1504,7 @@ AGENTBAR_FORCE_APP=1 AGENTBAR_AGENT=copilot AGENTBAR_APPROVAL_TIMEOUT=$ANSWER_TI
   "$NODE" "$HOOK" <<<"$COPILOT_EVENT" >"$HOME/out.json" &
 hookpid=$!
 wait_req
-printf '{"behavior":"deny","message":"not on main"}' > "$HOME/.agentbar/answers.d/$REQ"
+printf '{"behavior":"deny","message":"not on main"}' | answer
 wait "$hookpid"
 check "copilot note: bare deny + message" 'grep -q "^{\"behavior\":\"deny\",\"message\":\".*not on main" "$HOME/out.json"'
 
